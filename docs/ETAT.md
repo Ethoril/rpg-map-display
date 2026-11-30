@@ -2111,8 +2111,9 @@ d'acceptation du §11.
 >   `tests/liaisonOutilMj.test.mjs`.
 > - **`891c298` — le rendu** : un trait droit de la case de l'attaquant à celle de la cible, une couleur
 >   par issue, le chiffre des dégâts près de la cible, 700 ms (`js/render/layers/fx.js`,
->   `js/app/gm.js`, `js/app/player.js`) ; 9 tests ajoutés (`tests/fx.test.mjs` 8, `tests/fx.spec.mjs` 1).
->   ⛔ **Les deux extrémités doivent être vues des joueurs au moment du coup**, sinon rien n'est
+>   `js/app/gm.js`, `js/app/player.js`) ; 10 tests ajoutés (`tests/fx.test.mjs` 8, `tests/fx.spec.mjs` 2 : cible vue, cible hors de vue).
+>   ⛔ **Les deux extrémités doivent être vues des joueurs, test refait à chaque image** (H-4) :
+>   une attaque qui devient visible pendant ses 700 ms apparaît, une qui cesse de l'être disparaît ; sinon rien n'est
 >   dessiné sur la tablette — une extrémité dans le clair trahirait la direction d'un attaquant non
 >   vu ; l'écran MJ, lui, joue toujours l'attaque.
 > - ⚠ Le rendu est **provisoire** : le vocabulaire visuel des cinq issues n'est pas arbitré par le
