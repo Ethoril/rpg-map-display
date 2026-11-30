@@ -2048,24 +2048,34 @@ d'acceptation du §11.
 > l'émission. ⛔ Le branchement dans `gm.js` n'est couvert par aucun test automatique.
 > ⏳ **À éprouver à la table** avec l'outil MJ connecté : annuler après une Course, l'Action du Tour doit être rendue.
 
-> ### ⏳ Lot C4 — point d'impact d'un sort de zone, liaison version 3 — codé le 23/11/2026, **non publié**
+> ### ⏳ Lot C4 — point d'impact d'un sort de zone, liaison version 3 — codé le 23/11/2026, **publié le 27/11/2026** des deux côtés (version 3 dans `main` ici depuis `12c0732` et suivants, `main` de l'outil MJ qui envoie `mj.impactQuery`, carte déployée sur Pages), visé **en deux temps** depuis le 27/11/2026 (`bafacfc`)
 >
 > Retour R16 du MJ (« cibler une case, pas un combattant ») : contrat §10.1, révision du 23/11,
 > recopié avec `donnees-communes.js` (`version: 3`). `mj.impactQuery` arme l'outil `impact-pick` de
 > l'écran MJ (`panel.armImpactPick`) : bandeau « Point d’impact : <label> · rayon N cases — clique
 > une case ; Échap annule », aperçu du cercle sous le pointeur (vue MJ seule), outil en cours
-> désarmé. Le clic envoie **un seul** `map.impact { queryId, levelId, cell, refs }` (`impactRefs`,
-> `js/app/mjLink.js` : `distanceBetweenFootprints`, même géométrie que `map.distance`) et laisse un
-> gabarit cercle ordinaire visible des joueurs. Quitter le mode autrement (Échap, autre outil,
-> palette, « Ranger ») = `cancelled` ; demande remplacée = `cancelled` ; `mj.impactCancel` et la
-> déconnexion = sortie sans réponse. Étage : celui du lanceur posé, sinon l'étage affiché ; si le
+> désarmé. ⭐ **Visé en deux temps depuis le 27/11/2026** (`bafacfc`, contrat §10.1 révisé le 27/11) :
+> le clic **pose** le gabarit cercle sur la table, visible des joueurs, et ne répond rien ; un autre
+> clic ou un glisser le replace, accroché au centre de la case ; c'est **Entrée** — ou le bouton
+> « Valider · Entrée » du bandeau — qui envoie **un seul** `map.impact { queryId, levelId, cell, refs }`
+> (`impactRefs`, `js/app/mjLink.js` : `distanceBetweenFootprints`, même géométrie que `map.distance`),
+> les cibles étant calculées sur la **case finale** (le cercle validé reste sur la table). Tout
+> abandon (Échap, autre outil, palette, « Ranger », demande remplacée, `mj.impactCancel`,
+> déconnexion) **retire le cercle de la table** ; Échap et demande remplacée répondent `cancelled`,
+> `mj.impactCancel` et la déconnexion = sortie sans réponse. Étage : celui du lanceur posé, sinon
+> l'étage affiché ; si le
 > MJ en regarde un autre, le bandeau le dit et le clic ne répond pas (l'écran ne bascule pas).
 > Rayon 0 : gabarit de 0,5 case (le schéma refuse un rayon nul). Tests : `tests/liaisonOutilMj.test.mjs`
-> (7) et `tests/pointImpact.spec.mjs` (2) ; 20 mutations de l'effet, toutes vues rouges.
-> ⚠ Version 3 d'un seul côté = liaison coupée : à publier avec l'outil MJ (lot G4), le même jour.
-> ⏳ **À éprouver à la table** : un sort de zone lancé dans l'outil, la case visée sur la carte.
+> (7) et `tests/pointImpact.spec.mjs` (3) ; 20 mutations de l'effet vues rouges sur la version
+> initiale, 4 sur le visé en deux temps, toutes vues rouges.
+> ✅ Version 3 publiée des deux côtés le 27/11/2026 (`main` ici depuis `12c0732` et suivants, `main`
+> de l'outil MJ qui envoie `mj.impactQuery`, carte déployée sur Pages) : la liaison est entière.
+> ⏳ **À éprouver à la table** : un sort de zone lancé dans l'outil, le cercle posé sur la table puis
+> déplacé et validé par Entrée — la passe sur le vrai matériel (Mac + Galaxy Tab S9 FE castée vers la
+> TV) est listée dans `docs/RECETTE-TABLE-2026-11-27.md` et **reste à faire** (sept épreuves conformes
+> en passe Chromium locale les 27-28/11/2026, aucune encore vue sur le matériel réel).
 
-> ### ⏳ Lot C5 — la carte se souvient de la case des pions retirés — codé le 24/11/2026 sur `carte-c5`, **non poussé**
+> ### ⏳ Lot C5 — la carte se souvient de la case des pions retirés — codé le 24/11/2026 sur `carte-c5`, **poussé dans `main`** (`63a6a9e`, `12c0732`)
 >
 > Recette du 24/11 : « Terminer le combat » puis annuler (ou « Recommencer ») renvoyait les pions non PJ
 > par `token.add`, tous dans la réserve (« À poser » de 4 à 26) : leur placement était perdu. Décision
@@ -2091,6 +2101,28 @@ d'acceptation du §11.
 > - ⏳ **À éprouver à la table** avec l'outil MJ connecté : poser des pions, « Terminer le combat »,
 >   annuler ; puis la même chose avec un rechargement de la carte entre les deux.
 
+> ### ⏳ Attaque (contrat §9.3) — consommée et dessinée le 27/11/2026, rien ne l'émet encore
+>
+> - **`4543b87` — la liaison** : la carte consomme `fx.attack { attackerRef, targetRef, outcome, damage? }`
+>   (cinq issues `hit | miss | critical | parried | dodged`, pas de `fumble`), résout les deux `ref` en
+>   pions puis en cases, exige que les deux soient sur le **même étage**, et republie vers la tablette
+>   l'événement réseau `attack { from, to, levelId, outcome, damage? }` — des cases, jamais de `ref`
+>   (`js/app/mjLink.js`) ; un message périmé est ignoré comme `fx.wound`. 5 tests ajoutés dans
+>   `tests/liaisonOutilMj.test.mjs`.
+> - **`891c298` — le rendu** : un trait droit de la case de l'attaquant à celle de la cible, une couleur
+>   par issue, le chiffre des dégâts près de la cible, 700 ms (`js/render/layers/fx.js`,
+>   `js/app/gm.js`, `js/app/player.js`) ; 9 tests ajoutés (`tests/fx.test.mjs` 8, `tests/fx.spec.mjs` 1).
+>   ⛔ **Les deux extrémités doivent être vues des joueurs au moment du coup**, sinon rien n'est
+>   dessiné sur la tablette — une extrémité dans le clair trahirait la direction d'un attaquant non
+>   vu ; l'écran MJ, lui, joue toujours l'attaque.
+> - ⚠ Le rendu est **provisoire** : le vocabulaire visuel des cinq issues n'est pas arbitré par le
+>   mainteneur, il est à éprouver à la table.
+> - ⚠ **Rien n'émet `fx.attack` pour l'instant** : l'outil MJ ne l'envoie pas (chantier en cours de son
+>   côté, branche `claude/fx-attack`, non publiée).
+> - ⏳ **À éprouver à la table** : la passe sur le vrai matériel (Mac + Galaxy Tab S9 FE castée vers la
+>   TV) listée dans `docs/RECETTE-TABLE-2026-11-27.md` est **encore à faire** — sept épreuves conformes
+>   en passe Chromium locale les 27-28/11/2026, mais aucune encore vue sur le matériel réel.
+>
 > ### ⏳ Correctif C5bis — pion posé PENDANT son Tour : annuler divergeait entre les deux vues — 24/11/2026, `carte-c5`, **non poussé**
 >
 > Recette du 24/11 (ligne c5) : Tour démarré sur un pion encore en réserve, le MJ le pose, le joueur le
