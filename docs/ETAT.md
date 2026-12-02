@@ -2118,8 +2118,13 @@ d'acceptation du §11.
 >   vu ; l'écran MJ, lui, joue toujours l'attaque.
 > - ⚠ Le rendu est **provisoire** : le vocabulaire visuel des cinq issues n'est pas arbitré par le
 >   mainteneur, il est à éprouver à la table.
-> - ⚠ **Rien n'émet `fx.attack` pour l'instant** : l'outil MJ ne l'envoie pas (chantier en cours de son
->   côté, branche `claude/fx-attack`, non publiée).
+> - ✅ **L'outil MJ émet `fx.attack` depuis le 30/11/2026**, version 4.3.0 (`612cbc65`) : la chaîne est
+>   entière de bout en bout. ⚠ **Warhammer seulement** — Imperium Maledictum et Cthulhu partagent le
+>   protocole mais ne l'émettent pas (décision du mainteneur : Warhammer d'abord), et les attaques
+>   **magiques** (`applyCasting`) non plus. ⚠ Un écart assumé côté outil MJ, à éprouver à la table :
+>   un double réussi qui perd l'opposition rend quand même `critical` et non `dodged`/`parried`,
+>   parce que la cible saigne dans le moteur. Raccord éprouvé sur les messages réellement émis
+>   (golden de l'outil MJ passé à `planMjMessage`), pas seulement sur deux lectures du contrat.
 > - ⏳ **À éprouver à la table** : la passe sur le vrai matériel (Mac + Galaxy Tab S9 FE castée vers la
 >   TV) listée dans `docs/RECETTE-TABLE-2026-11-27.md` est **encore à faire** — sept épreuves conformes
 >   en passe Chromium locale les 27-28/11/2026, mais aucune encore vue sur le matériel réel.

@@ -284,8 +284,12 @@ lui donne. La frontière du §1 ne bouge pas.
   jour : un trait droit de l'attaquant à la cible, une couleur par issue, le chiffre des dégâts près
   de la cible, 700 ms. ⚠ **Rendu provisoire**, demandé tel quel par le mainteneur : le **vocabulaire
   visuel** des cinq issues reste à arbitrer et s'éprouve à la table (§11 point 12) — changer une
-  couleur ne casse aucun test, c'est voulu. Aucun fichier neuf n'a été nécessaire. ⛔ L'outil MJ, lui, **n'émet pas encore**
-  `fx.attack` : sa copie du contrat n'est pas répliquée, et la réplication passe par le mainteneur.
+  couleur ne casse aucun test, c'est voulu. Aucun fichier neuf n'a été nécessaire.
+- ⚠ **Où en est le code (30/11/2026).** L'outil MJ **émet** `fx.attack` depuis sa version 4.3.0
+  (`612cbc65`), pour **Warhammer seulement** : Imperium Maledictum et Cthulhu partagent ce protocole
+  mais ne l'émettent pas encore, et les attaques **magiques** (`applyCasting`) non plus. La chaîne
+  est donc entière de bout en bout pour une attaque Warhammer ordinaire. ⏳ **Rien n'a encore été vu
+  à la table** : ni le trait, ni le vocabulaire visuel des cinq issues.
 
 ## 10. Retours de la carte vers l'outil MJ
 
