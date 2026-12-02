@@ -302,6 +302,10 @@ rpg-map-display/                  racine du dépôt — les deux postes de déve
 │   ├─ pointImpact.spec.mjs       [Liaison v3] point d'impact d'un sort de zone (contrat de liaison §10.1, amendement n° 10) : bandeau, aperçu, map.impact, abandons
 │   ├─ memoireCases.test.mjs      [Liaison v3] mémoire des cases (contrat de liaison §7, amendement n° 11) : retrait, repose, case prise, étage supprimé, borne, PJ, monture, enregistrement et schéma
 │   ├─ memoireCases.spec.mjs      [Liaison v3] mémoire des cases : fin de rencontre puis annulation, avec et sans rechargement de la page MJ, tablette cohérente
+│   ├─ contratLiaison.test.mjs    [Liaison v3] tests de contrat avec l'outil MJ (02/12/2026) : le récepteur traite chaque message exemple de l'outil MJ, avec l'effet attendu, et tout ce qu'émet la carte passe la validation de forme
+│   ├─ contratLiaisonExemples.mjs [Liaison v3] ⚙ COPIE des messages exemples du contrat de liaison et de leur validation de
+│   │                                  forme (tests/fixtures/liaison-carte-exemples.mjs de l'outil MJ, source unique). Ne pas
+│   │                                  modifier ici : tools/recopier-donnees-communes.mjs de l'outil MJ
 │                                      *.test.mjs → node:test (logique pure)
 │                                      *.spec.mjs → Playwright (navigateur, vrai Canvas)
 │                                      mountStage.mjs, mountTransport.mjs → sondes chargées
