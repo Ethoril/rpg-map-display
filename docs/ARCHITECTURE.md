@@ -369,6 +369,20 @@ rpg-map-display/                  racine du dépôt — les deux postes de déve
     │                              écriture, et ce qui reste bon. La règle qu'il installe vaut
     │                              pour tout le produit : rien ne se déplace dans le dos de
     │                              personne
+    ├─ PLAN-UX-TABLETTE-2026-11-21.md plan validé le 21/11/2026 : quatre améliorations
+    │                              tactiles de la vue joueurs (tablette partagée, diffusée sur la TV)
+    ├─ CADRAGE-SYNCHRO-CONFORT-AIDE-JOUEURS-2026-11-21.md cadrage des suites tablette :
+    │                              synchronisation, confort de jeu et aide visuelle
+    ├─ BRIEF-GEMINI-TUTORIELS-JOUEURS-2026-11-21.md brief d'exécution des fiches de l'Aide de
+    │                              jeu de la vue joueurs, critères à vérifier fiche par fiche
+    ├─ RETOUR-GEMINI-TUTORIELS-JOUEURS-2026-11-21.md les quatre écarts à corriger après la
+    │                              première implémentation des tutoriels
+    ├─ PASSATION-AUDIT-H-2026-11-27.md passation du chantier de l'audit externe du 26/11/2026
+    │                              (H-1 à H-15) ; le registre fait foi dans QUESTIONS-EN-ATTENTE.md
+    ├─ RECETTE-TABLE-2026-11-27.md recette à faire sur le vrai matériel de ce qui est en
+    │                              ligne au 27/11/2026
+    ├─ Fiche-Interface-MJ-2026-11-27.pdf fiche imprimable du panneau MJ : piloter la carte
+    │                              en séance
     └─ ETAT.md                    avancement, reprise, corrections du plan
 ```
 
