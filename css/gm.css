@@ -294,6 +294,16 @@ html, body {
   color: var(--gm-laiton-vif);
 }
 
+.gm-markers-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  color: var(--gm-texte-2);
+  cursor: pointer;
+}
+
 .gm-topbar-actions {
   display: flex;
   align-items: center;
