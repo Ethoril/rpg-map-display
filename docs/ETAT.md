@@ -2035,7 +2035,7 @@ d'acceptation du §11.
 > sélectionné, et après être descendu de cheval il faut taper ailleurs avant que le bouton
 > d'escalier n'apparaisse.
 
-> ### ⏳ Lot C1 — `map.turnReset`, liaison version 2 — codé le 22/11/2026, **non publié**
+> ### ✅ Lot C1 — `map.turnReset`, liaison version 2 — codé le 22/11/2026, publié sur main (`e367f7b`)
 >
 > Décision du MJ (22/11) : l'annulation du mouvement du tour remonte à l'outil MJ. L'écran MJ
 > (`gm.js`, au traitement de `turn.undo` appliqué, jamais sur un événement rejoué) émet **un seul**
@@ -2101,7 +2101,7 @@ d'acceptation du §11.
 > - ⏳ **À éprouver à la table** avec l'outil MJ connecté : poser des pions, « Terminer le combat »,
 >   annuler ; puis la même chose avec un rechargement de la carte entre les deux.
 
-> ### ⏳ Attaque (contrat §9.3) — consommée et dessinée le 27/11/2026, rien ne l'émet encore
+> ### ✅ Attaque (contrat §9.3) — consommée et dessinée le 27/11/2026, émise par l'outil MJ depuis le 30/11/2026 (Warhammer)
 >
 > - **`4543b87` — la liaison** : la carte consomme `fx.attack { attackerRef, targetRef, outcome, damage? }`
 >   (cinq issues `hit | miss | critical | parried | dodged`, pas de `fumble`), résout les deux `ref` en
@@ -2129,7 +2129,7 @@ d'acceptation du §11.
 >   TV) listée dans `docs/RECETTE-TABLE-2026-11-27.md` est **encore à faire** — sept épreuves conformes
 >   en passe Chromium locale les 27-28/11/2026, mais aucune encore vue sur le matériel réel.
 >
-> ### ⏳ Correctif C5bis — pion posé PENDANT son Tour : annuler divergeait entre les deux vues — 24/11/2026, `carte-c5`, **non poussé**
+> ### ✅ Correctif C5bis — pion posé PENDANT son Tour : annuler divergeait entre les deux vues — 24/11/2026, poussé sur main (`5f853db`)
 >
 > Recette du 24/11 (ligne c5) : Tour démarré sur un pion encore en réserve, le MJ le pose, le joueur le
 > déplace puis annule → le MJ revenait à la case de pose, la tablette restait à l'arrivée.

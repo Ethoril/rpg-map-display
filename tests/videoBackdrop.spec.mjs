@@ -6,7 +6,12 @@ import { test, expect } from '@playwright/test';
 import { installBrowserTransport, waitForApp } from './browserTestTransport.mjs';
 
 /**
- * Fond animé — la carte réellement publiée, pas une maquette.
+ * Fond animé — une scène publiée figée dans `fixtures/`, jamais le pool `maps/` (FIXTURES.md §2bis).
+ *
+ * La scène vient de `fixtures/scenes/testvideo-3.scene.json` ; ses deux médias sont interceptés :
+ * la vidéo par `fixtures/videos/diag-court.webm` (VP9 qui bouge), l'affiche par
+ * `fixtures/images/seconde-image.webp` (vert uni, donc jamais noir). La vidéo « illisible »
+ * est un 404 explicite, pas l'absence d'un fichier du pool.
  *
  * Ce que ces scénarios prouvent, et qu'aucun test unitaire ne peut prouver :
  *
@@ -21,7 +26,8 @@ import { installBrowserTransport, waitForApp } from './browserTestTransport.mjs'
  */
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const scenePath = path.join(__dirname, '..', 'maps', 'generated', 'testvideo-3.scene.json');
+const racine = path.join(__dirname, '..');
+const scenePath = path.join(racine, 'fixtures', 'scenes', 'testvideo-3.scene.json');
 const scene = JSON.parse(fs.readFileSync(scenePath, 'utf8'));
 /** @type {any} */
 const niveauAnime = scene.levels[0];
@@ -54,6 +60,14 @@ function snapshot(override = {}) {
  */
 async function ouvrir(browser, vue, snap) {
   const context = await browser.newContext();
+  // ⛔ Rien n'est lu dans maps/ : les URL de la scène figée sont servies depuis fixtures/.
+  await context.route('**/maps/generated/testvideo-3.webm', (route) =>
+    route.fulfill({ path: path.join(racine, 'fixtures', 'videos', 'diag-court.webm'), contentType: 'video/webm' })
+  );
+  await context.route('**/maps/generated/testvideo-3.webp', (route) =>
+    route.fulfill({ path: path.join(racine, 'fixtures', 'images', 'seconde-image.webp'), contentType: 'image/webp' })
+  );
+  await context.route('**/maps/generated/inexistante-404.webm', (route) => route.fulfill({ status: 404 }));
   const page = await context.newPage();
   /** @type {string[]} */
   const erreurs = [];
@@ -353,10 +367,11 @@ test('vue joueurs : le brouillard couvre le fond animé', async ({ browser }) =>
     return somme / (d.length / 4);
   }, capture.toString('base64'));
 
-  // Le sable de cette carte est très clair (~180). Sous brouillard opaque, on doit être
-  // très bas. Le seuil est volontairement large : il ne mesure pas une teinte, il
-  // distingue « on voit la carte » de « on ne la voit pas ».
-  expect(clarte).toBeLessThan(60);
+  // Relevé le 03/12/2026 sur les fixtures : 0 sous brouillard opaque, ~74 si la vidéo de
+  // fixture passe au-dessus du canvas (elle est plus sombre que l'ancienne carte du pool,
+  // d'où le seuil à 20). Il ne mesure pas une teinte, il distingue « on voit la carte »
+  // de « on ne la voit pas ».
+  expect(clarte).toBeLessThan(20);
   expect(erreurs).toEqual([]);
   await context.close();
 });
