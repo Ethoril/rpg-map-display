@@ -7,6 +7,7 @@ import * as store from '../../state/store.js';
  * @typedef {import('../../transport/Transport.js').Transport} Transport
  * @typedef {import('../../import/catalog.js').CatalogMap} CatalogMap
  * @typedef {import('../../core/types.js').SceneLibraryEntry} SceneLibraryEntry
+ * @typedef {import('../../core/types.js').Level} Level
  */
 
 /**
@@ -57,6 +58,32 @@ export async function createSceneLibrary(container, options = {}) {
     statusEl.classList.remove('gm-ok', 'gm-err', 'gm-muted');
     statusEl.classList.add(kind === 'ok' ? 'gm-ok' : kind === 'error' ? 'gm-err' : 'gm-muted');
     statusEl.textContent = message;
+  }
+
+  /**
+   * Pluriel français : c'est `n > 1` qui choisit le pluriel, donc 0 reste singulier.
+   *
+   * @param {number} n
+   * @param {string} un
+   * @param {string} plu
+   * @returns {string}
+   */
+  const plur = (n, un, plu) => `${n} ${n > 1 ? plu : un}`;
+
+  /**
+   * Bilan murs / portes / lumières d'un étage de la scène chargée (G-3) : il se compte sur
+   * `normalizedData.levels` — la scène que la table va jouer —, jamais sur le catalogue,
+   * qui peut être d'avant G-3 ou simplement faux.
+   *
+   * @param {Level} level
+   * @returns {string}
+   */
+  function bilanNiveau(level) {
+    return [
+      plur(level.walls.length, 'mur', 'murs'),
+      plur(level.portals.length, 'porte', 'portes'),
+      plur(level.lights.length, 'lumière', 'lumières'),
+    ].join(', ');
   }
 
   /**
@@ -185,11 +212,19 @@ export async function createSceneLibrary(container, options = {}) {
         }
       }
 
+      // G-3 : un étage seul donne son bilan ; plusieurs donnent « nom : bilan » à la suite.
+      const bilan =
+        normalizedData.levels.length === 1
+          ? bilanNiveau(normalizedData.levels[0])
+          : normalizedData.levels
+              .map((/** @type {Level} */ level) => `${level.name} : ${bilanNiveau(level)}`)
+              .join(' ; ');
+
       setStatus(
         'ok',
         mode === 'load'
-          ? `✓ « ${mapEntry.name} » chargée — ${mapEntry.features.walls} murs, ${mapEntry.features.portals} portes`
-          : `✓ « ${mapEntry.name} » ajoutée comme étage`
+          ? `✓ « ${mapEntry.name} » chargée — ${bilan}`
+          : `✓ « ${mapEntry.name} » ajoutée comme étage — ${bilan}`
       );
 
       btn.textContent = '✓ Fait';
@@ -289,6 +324,23 @@ export async function createSceneLibrary(container, options = {}) {
         }),
         nomEl
       );
+
+      // G-3 : les comptes de l'étage, quand le catalogue les porte. Absent (catalogue
+      // publié avant G-3) : aucun span, rien n'est affiché — la donnée n'est jamais réécrite.
+      if (level.features) {
+        const compteursEl = document.createElement('span');
+        compteursEl.className = 'scene-card-level-counters gm-muted';
+        compteursEl.textContent = [
+          plur(level.features.walls, 'mur', 'murs'),
+          plur(level.features.portals, 'porte', 'portes'),
+          plur(level.features.lights, 'lumière', 'lumières'),
+        ].join(' · ');
+        // La ligne est en `nowrap` : le compteur ne rétrécit pas, c'est le nom qui ellipsera.
+        compteursEl.style.flexShrink = '0';
+        compteursEl.style.marginLeft = '4px';
+        item.appendChild(compteursEl);
+      }
+
       listeEl.appendChild(item);
     }
 
@@ -317,8 +369,6 @@ export async function createSceneLibrary(container, options = {}) {
     countersEl.className = 'scene-card-counters gm-muted';
 
     const feats = mapEntry.features;
-    const plur = (/** @type {number} */ n, /** @type {string} */ un, /** @type {string} */ plu) =>
-      `${n} ${n > 1 ? plu : un}`;
     const parts = [
       plur(feats.walls, 'mur', 'murs'),
       plur(feats.portals, 'porte', 'portes'),

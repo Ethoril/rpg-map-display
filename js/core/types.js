@@ -330,6 +330,9 @@
  * @property {GridType} gridType
  * @property {'uvtt'|'image'} source
  * @property {number} updatedAt
+ * @property {{ walls: number, portals: number, lights: number }} [features] - Comptes de
+ *   l'étage (G-3). Absent dans les catalogues publiés avant G-3 : rien n'est affiché, et la
+ *   donnée n'est jamais réécrite.
  */
 
 /**

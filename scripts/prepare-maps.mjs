@@ -1805,6 +1805,12 @@ export async function prepareMaps(options = {}) {
           gridType: level.grid.type,
           source: provenance.source,
           updatedAt: provenance.updatedAt,
+          // G-3 : les comptes de CET étage, pour le bilan par étage de la bibliothèque.
+          features: {
+            walls: level.walls.length,
+            portals: level.portals.length,
+            lights: level.lights.length,
+          },
         });
       }
 

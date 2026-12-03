@@ -159,6 +159,25 @@ export function validateCatalog(obj) {
           if (typeof level.updatedAt !== 'number' || !Number.isFinite(level.updatedAt)) {
             errors.push(`${levelPrefix} : updatedAt invalide`);
           }
+          // G-3 : `features` est facultatif — absent dans les catalogues publiés avant G-3,
+          // et cette absence reste valide — mais quand il est là il est tenu au contrat :
+          // un objet dont walls, portals et lights sont trois entiers non négatifs.
+          if (level.features !== undefined && level.features !== null) {
+            const feat = level.features;
+            const compteValide = (/** @type {unknown} */ v) =>
+              typeof v === 'number' && Number.isInteger(v) && v >= 0;
+            if (
+              !feat ||
+              typeof feat !== 'object' ||
+              !compteValide(feat.walls) ||
+              !compteValide(feat.portals) ||
+              !compteValide(feat.lights)
+            ) {
+              errors.push(
+                `${levelPrefix} : features doit être un objet dont walls, portals et lights sont des entiers non négatifs`
+              );
+            }
+          }
         }
       }
     }

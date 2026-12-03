@@ -422,27 +422,27 @@ test('G-2 — pendant le chargement du fond, la vignette est peinte, FLOUE', asy
 
 test('G-2 — fond chargé mais froid et sans doublure : la vignette, jamais la pleine taille ; chaud : la carte seule', async () => {
   const { layer, image } = monterAvecVignette();
-  const chargement = layer.load('maps/generated/a.webp');
-  layer.loadPreview('maps/generated/a.thumb.webp');
-  image('maps/generated/a.thumb.webp').onload?.();
-  image('maps/generated/a.webp').onload?.();
+  const chargement = layer.load('maps/generated/froid.webp');
+  layer.loadPreview('maps/generated/froid.thumb.webp');
+  image('maps/generated/froid.thumb.webp').onload?.();
+  image('maps/generated/froid.webp').onload?.();
   await chargement;
 
   const froid = createFilterCtx();
   layer.render(/** @type {any} */ (froid), 1000, 1000, { role: 'players' });
-  assert.deepEqual(froid.draws.map((d) => d.source), [image('maps/generated/a.thumb.webp')]);
+  assert.deepEqual(froid.draws.map((d) => d.source), [image('maps/generated/froid.thumb.webp')]);
 
-  image('maps/generated/a.webp').resolveDecode();
+  image('maps/generated/froid.webp').resolveDecode();
   await laisserFilerLesPromesses();
   const chaud = createFilterCtx();
   layer.render(/** @type {any} */ (chaud), 1000, 1000, { role: 'players' });
-  assert.deepEqual(chaud.draws.map((d) => d.source), [image('maps/generated/a.webp')], 'la carte, sans vignette dessous ni dessus');
+  assert.deepEqual(chaud.draws.map((d) => d.source), [image('maps/generated/froid.webp')], 'la carte, sans vignette dessous ni dessus');
   assert.equal(chaud.draws[0].filter, 'none', 'et la carte n’est pas floutée');
 });
 
 test('G-2 — vignette en échec, fond en échec, ou vignette retirée : le comportement d’avant', async () => {
   const { layer, image } = monterAvecVignette();
-  void layer.load('maps/generated/a.webp');
+  void layer.load('maps/generated/echec.webp');
   layer.loadPreview('maps/generated/a.thumb.webp');
   image('maps/generated/a.thumb.webp').onerror?.(new Error('404'));
   await laisserFilerLesPromesses();
