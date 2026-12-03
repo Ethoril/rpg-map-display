@@ -1318,19 +1318,19 @@ async function espionnerReperes(page) {
     const w = /** @type {any} */ (window);
     w.__G4__ = { images: 0, lampes: 0, portes: 0 };
     const lm = LightMarkersLayer.prototype.render;
-    LightMarkersLayer.prototype.render = function (...args) {
+    LightMarkersLayer.prototype.render = function (/** @type {any[]} */ ...args) {
       const n = lm.apply(this, /** @type {any} */ (args));
       w.__G4__.lampes += n;
       return n;
     };
     const pr = PortalsLayer.prototype.render;
-    PortalsLayer.prototype.render = function (...args) {
+    PortalsLayer.prototype.render = function (/** @type {any[]} */ ...args) {
       const r = pr.apply(this, /** @type {any} */ (args));
       w.__G4__.portes += r.renderedCount;
       return r;
     };
     const wr = WallsLayer.prototype.render;
-    WallsLayer.prototype.render = function (...args) {
+    WallsLayer.prototype.render = function (/** @type {any[]} */ ...args) {
       w.__G4__.images++;
       return wr.apply(this, /** @type {any} */ (args));
     };
@@ -1452,7 +1452,7 @@ test('G-4 : un stockage local illisible vaut « repères affichés »', async ({
   const sessionId = `g4-ls-${Date.now()}`;
   await page.addInitScript(() => {
     const get = Storage.prototype.getItem;
-    Storage.prototype.getItem = function (k) {
+    Storage.prototype.getItem = function (/** @type {string} */ k) {
       if (String(k).includes('repere')) throw new Error('stockage refusé');
       return get.call(this, k);
     };

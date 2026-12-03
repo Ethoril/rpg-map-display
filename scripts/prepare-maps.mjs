@@ -1151,6 +1151,68 @@ function ecrireJsonAtomique(filePath, data) {
   }
 }
 
+// ── G-6 : déduction de l'empilement des étages depuis les noms de fichiers ──────────
+//
+// Une suggestion silencieuse est un ordre déguisé : quand on déduit un ordre, on le dit
+// (`orderNote` sur la scène, répercuté dans les avertissements de `prepareMaps`).
+
+/** Mots-clés de sous-sol : rang négatif. */
+const MOTS_CAVE = new Set(['cave', 'caves', 'cellier', 'cellar', 'basement', 'soussol']);
+/** Mots-clés de rez-de-chaussée : rang 0. */
+const MOTS_RDC = new Set(['rdc', 'rez', 'ground', 'gf']);
+/** Mots-clés d'étage, à faire suivre d'un entier : le rang est cet entier. */
+const MOTS_ETAGE = new Set(['etage', 'floor', 'niveau', 'level']);
+/** Mots-clés de grenier : rang 100. */
+const MOTS_GRENIER = new Set(['grenier', 'combles', 'attic', 'toit', 'roof']);
+/** Ordinaux écrits en toutes lettres. @type {Record<string, number>} */
+const MOTS_ORDINAUX = { premier: 1, first: 1, deuxieme: 2, second: 2, troisieme: 3, third: 3 };
+
+/**
+ * Rang d'un étage déduit de la base de son nom de fichier (sans extension) : minuscules,
+ * accents retirés (NFD + marques combinantes), puis découpage sur `[-_.\s]+`. Les jetons
+ * sont parcourus de gauche à droite et le premier qui reconnaît une règle donne le rang.
+ *
+ * @param {string} source Nom du fichier source, avec son extension
+ * @returns {number|null} le rang, ou `null` si aucun mot-clé n'est reconnu
+ */
+function rangEtageDepuisNom(source) {
+  const base = path.basename(source, path.extname(source));
+  const normalise = base
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  const jetons = normalise.split(/[-_.\s]+/).filter((j) => j.length > 0);
+  const estEntier = (/** @type {string | undefined} */ j) => j !== undefined && /^\d+$/.test(j);
+
+  for (let i = 0; i < jetons.length; i++) {
+    const j = jetons[i];
+    if (MOTS_CAVE.has(j)) {
+      const n = estEntier(jetons[i + 1]) ? parseInt(jetons[i + 1], 10) : 0;
+      return n >= 1 ? -n : -1;
+    }
+    if (j === 'sous' && jetons[i + 1] === 'sol') {
+      const n = estEntier(jetons[i + 2]) ? parseInt(jetons[i + 2], 10) : 0;
+      return n >= 1 ? -n : -1;
+    }
+    if (MOTS_RDC.has(j)) return 0;
+    if (MOTS_ETAGE.has(j)) {
+      if (estEntier(jetons[i + 1])) return parseInt(jetons[i + 1], 10);
+      continue; // « étage » sans entier derrière ne donne pas de rang
+    }
+    const lettreEtChiffres = /^([ren])(\d+)$/.exec(j);
+    if (lettreEtChiffres) return parseInt(lettreEtChiffres[2], 10);
+    const ordinal = /^(\d+)(er|re|e|eme|st|nd|rd|th)$/.exec(j);
+    if (ordinal) return parseInt(ordinal[1], 10);
+    if (j in MOTS_ORDINAUX) return MOTS_ORDINAUX[j];
+    if (MOTS_GRENIER.has(j)) return 100;
+  }
+
+  // Repli : aucun mot-clé, mais le dernier jeton est un entier pur.
+  const dernier = jetons[jetons.length - 1];
+  if (estEntier(dernier)) return parseInt(dernier, 10);
+  return null;
+}
+
 /**
  * Lit le manifeste `maps/scenes.json` s'il existe et construit la liste des scènes.
  *
@@ -1159,7 +1221,8 @@ function ecrireJsonAtomique(filePath, data) {
  * @returns {{
  *   id: string,
  *   name: string,
- *   levels: { id: string, name: string, source: string, order: number }[]
+ *   levels: { id: string, name: string, source: string, order: number }[],
+ *   orderNote?: string
  * }[]}
  */
 function readSceneManifest(mapsDir, availableFiles) {
@@ -1188,11 +1251,31 @@ function readSceneManifest(mapsDir, availableFiles) {
             assignedFiles.add(l.source);
           }
           if (levels.length > 0) {
-            scenes.push({
+            /** @type {{ id: string, name: string, levels: { id: string, name: string, source: string, order: number }[], orderNote?: string }} */
+            const scene = {
               id: s.id,
               name: s.name || displayNameFromSlug(s.id),
               levels,
-            });
+            };
+            // G-6 : si AUCUN étage de la scène n'a d'`order` imposé et qu'il y en a au
+            // moins 2, l'empilement se déduit des noms de fichiers — seulement si chaque
+            // rang est reconnu et que tous sont distincts. Sinon, l'ordre de déclaration.
+            // Quand la déduction s'applique, elle SE DIT via `orderNote`.
+            const ordreImpose = s.levels.some((/** @type {any} */ l) => l && typeof l.order === 'number');
+            if (!ordreImpose && levels.length >= 2) {
+              /** @type {(number | null)[]} */
+              const rangs = levels.map((l) => rangEtageDepuisNom(l.source));
+              if (rangs.every((r) => r !== null) && new Set(rangs).size === rangs.length) {
+                levels.forEach((l, k) => {
+                  l.order = /** @type {number} */ (rangs[k]);
+                });
+                const deduits = [...levels].sort((a, b) => a.order - b.order);
+                scene.orderNote =
+                  `Étages de « ${scene.name} » : ordre déduit des noms de fichiers ` +
+                  `(${deduits.map((l) => l.name).join(' < ')}) — ajoutez « order » dans maps/scenes.json pour l’imposer.`;
+              }
+            }
+            scenes.push(scene);
           }
         }
       }
@@ -1573,6 +1656,10 @@ export async function prepareMaps(options = {}) {
 
   for (const sceneJob of sceneJobs) {
     try {
+      // G-6 : une déduction d'ordre se dit à CHAQUE passe, même quand la scène est
+      // réutilisée inchangée — une suggestion silencieuse est un ordre déguisé.
+      if (sceneJob.orderNote) allWarnings.push(sceneJob.orderNote);
+
       // 1. Calcul des hashes des sources et du fichier de liaisons
       const sourceHashes = sceneJob.levels.map((lvl) =>
         sourceHashOf(path.join(mapsDir, lvl.source))
