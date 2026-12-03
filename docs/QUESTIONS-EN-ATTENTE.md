@@ -1747,6 +1747,8 @@ autorisation, et la licence des cartes reste le domaine du mainteneur.
 > - **G-6** : oui (ordre des étages déduit du nom des fichiers, dit dans les avertissements).
 > - **G-7**, **G-8** : plus tard (aucun événement §7 créé).
 > - **D-3** : laissé tel quel (rognage silencieux au-delà de 40 cases accepté).
+>
+> 🚚 **Livré le 03/12/2026** sur la branche `claude/project-thread-b8vp9c` : G-2, G-3, G-4 et G-6 (détail dans la table « Suite produit » de `ETAT.md`). En attente du feu vert pour `main`.
 
 ---
 
