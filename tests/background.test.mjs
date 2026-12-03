@@ -2,7 +2,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BackgroundLayer } from '../js/render/layers/background.js';
+import { BackgroundLayer, thumbUrlForLevel } from '../js/render/layers/background.js';
 
 /**
  * Contexte Canvas réduit à ce que `render` en fait, et qui **retient la source** de chaque
@@ -332,4 +332,164 @@ test('BackgroundLayer — une entrée évincée du cache ne devient pas « prés
   layer.render(/** @type {any} */ (ctx), 1000, 1000);
   assert.deepEqual(ctx.sources, [], 'froid, et non présumé chaud');
   assert.equal(img.decodeCalls, 2, 'un décodage est lancé pour retrouver la chaleur');
+});
+
+// ── G-2 (arbitré le 03/12/2026) : la vignette floue plutôt que du noir ──────────────────────
+//
+// ⭐ Tant que le fond n'est pas peignable — chargement, ou image froide sans doublure —, la vue
+// joueurs peint la vignette de 320 px, floue. Jamais pour un fond animé ; un échec de la vignette
+// ou du fond = le comportement d'avant (fond neutre).
+
+
+/** Contexte qui retient la source ET le filtre actif de chaque `drawImage`. */
+function createFilterCtx() {
+  /** @type {{ source: any, filter: string }[]} */
+  const draws = [];
+  const ctx = {
+    draws,
+    filter: 'none',
+    save() {},
+    restore() {},
+    fillRect() {},
+    fillText() {},
+    fillStyle: '',
+    font: '',
+    textAlign: '',
+    textBaseline: '',
+    /** @param {any} source */
+    drawImage(source) {
+      draws.push({ source, filter: ctx.filter });
+    },
+  };
+  return ctx;
+}
+
+/** Couche dont chaque image fabriquée est retrouvable par son URL. */
+function monterAvecVignette() {
+  /** @type {any[]} */
+  const images = [];
+  let temps = 10_000;
+  const layer = new BackgroundLayer({
+    imageFactory: () => {
+      const img = createMockImage();
+      images.push(img);
+      return /** @type {any} */ (img);
+    },
+    clock: () => temps,
+  });
+  return {
+    layer,
+    image: (/** @type {string} */ url) => images.find((i) => i.src === url),
+    avancer: (/** @type {number} */ ms) => { temps += ms; },
+  };
+}
+
+test('G-2 thumbUrlForLevel — la convention de la préparation, et elle seule', () => {
+  assert.equal(
+    thumbUrlForLevel({ id: 'manoir-rdc', imageUrl: 'maps/generated/manoir-rdc.webp', videoUrl: null }),
+    'maps/generated/manoir-rdc.thumb.webp'
+  );
+  assert.equal(
+    thumbUrlForLevel({ id: 'Sable Arène', imageUrl: 'maps/generated/Sable Arène.webp' }),
+    'maps/generated/Sable Arène.thumb.webp'
+  );
+  // Fond animé : jamais de vignette.
+  assert.equal(thumbUrlForLevel({ id: 'a', imageUrl: 'maps/generated/a.webp', videoUrl: 'maps/generated/a.webm' }), null);
+  // Hors convention : image importée, autre nom, autre dossier, rien.
+  for (const imageUrl of ['maps/generated/b.webp', 'maps/a.webp', 'https://x/maps/generated/a.webp', 'data:image/webp;base64,AA', '', null]) {
+    assert.equal(thumbUrlForLevel({ id: 'a', imageUrl }), null, String(imageUrl));
+  }
+});
+
+test('G-2 — pendant le chargement du fond, la vignette est peinte, FLOUE', async () => {
+  const { layer, image } = monterAvecVignette();
+  void layer.load('maps/generated/a.webp');
+  layer.loadPreview('maps/generated/a.thumb.webp');
+  image('maps/generated/a.thumb.webp').onload?.();
+  await laisserFilerLesPromesses();
+
+  const ctx = createFilterCtx();
+  layer.render(/** @type {any} */ (ctx), 1000, 1000, { role: 'players' });
+  assert.equal(ctx.draws.length, 1);
+  assert.equal(ctx.draws[0].source, image('maps/generated/a.thumb.webp'));
+  assert.match(ctx.draws[0].filter, /blur\(/, 'la vignette est floutée');
+
+  // Fond animé (suppressed) : rien, pas même la vignette.
+  const ctx2 = createFilterCtx();
+  layer.render(/** @type {any} */ (ctx2), 1000, 1000, { role: 'players', suppressed: true });
+  assert.equal(ctx2.draws.length, 0);
+});
+
+test('G-2 — fond chargé mais froid et sans doublure : la vignette, jamais la pleine taille ; chaud : la carte seule', async () => {
+  const { layer, image } = monterAvecVignette();
+  const chargement = layer.load('maps/generated/a.webp');
+  layer.loadPreview('maps/generated/a.thumb.webp');
+  image('maps/generated/a.thumb.webp').onload?.();
+  image('maps/generated/a.webp').onload?.();
+  await chargement;
+
+  const froid = createFilterCtx();
+  layer.render(/** @type {any} */ (froid), 1000, 1000, { role: 'players' });
+  assert.deepEqual(froid.draws.map((d) => d.source), [image('maps/generated/a.thumb.webp')]);
+
+  image('maps/generated/a.webp').resolveDecode();
+  await laisserFilerLesPromesses();
+  const chaud = createFilterCtx();
+  layer.render(/** @type {any} */ (chaud), 1000, 1000, { role: 'players' });
+  assert.deepEqual(chaud.draws.map((d) => d.source), [image('maps/generated/a.webp')], 'la carte, sans vignette dessous ni dessus');
+  assert.equal(chaud.draws[0].filter, 'none', 'et la carte n’est pas floutée');
+});
+
+test('G-2 — vignette en échec, fond en échec, ou vignette retirée : le comportement d’avant', async () => {
+  const { layer, image } = monterAvecVignette();
+  void layer.load('maps/generated/a.webp');
+  layer.loadPreview('maps/generated/a.thumb.webp');
+  image('maps/generated/a.thumb.webp').onerror?.(new Error('404'));
+  await laisserFilerLesPromesses();
+  const ctx = createFilterCtx();
+  layer.render(/** @type {any} */ (ctx), 1000, 1000, { role: 'players' });
+  assert.equal(ctx.draws.length, 0, 'vignette introuvable : fond neutre seul');
+
+  // Vignette chargée, puis retirée (étage animé, ou hors convention) : plus rien.
+  const b = monterAvecVignette();
+  void b.layer.load('maps/generated/b.webp');
+  b.layer.loadPreview('maps/generated/b.thumb.webp');
+  b.image('maps/generated/b.thumb.webp').onload?.();
+  b.layer.loadPreview(null);
+  const ctxB = createFilterCtx();
+  b.layer.render(/** @type {any} */ (ctxB), 1000, 1000, { role: 'players' });
+  assert.equal(ctxB.draws.length, 0, 'vignette retirée : rien');
+
+  // Fond en échec : la vignette ne fait pas croire à une carte.
+  const c = monterAvecVignette();
+  const chargement = c.layer.load('maps/generated/c.webp');
+  c.layer.loadPreview('maps/generated/c.thumb.webp');
+  c.image('maps/generated/c.thumb.webp').onload?.();
+  c.image('maps/generated/c.webp').onerror?.(new Error('404'));
+  await chargement.catch(() => {});
+  await laisserFilerLesPromesses();
+  const ctxC = createFilterCtx();
+  c.layer.render(/** @type {any} */ (ctxC), 1000, 1000, { role: 'players' });
+  assert.equal(ctxC.draws.length, 0, 'fond en échec : pas de vignette');
+});
+
+test('G-2 — une vignette qui arrive APRÈS demande une image, et redemander la même ne refabrique rien', async () => {
+  /** @type {any[]} */
+  const images = [];
+  let invalidations = 0;
+  const layer = new BackgroundLayer({
+    invalidate: () => invalidations++,
+    imageFactory: () => {
+      const img = createMockImage();
+      images.push(img);
+      return /** @type {any} */ (img);
+    },
+  });
+  void layer.load('maps/generated/a.webp');
+  layer.loadPreview('maps/generated/a.thumb.webp');
+  layer.loadPreview('maps/generated/a.thumb.webp');
+  assert.equal(images.filter((i) => i.src === 'maps/generated/a.thumb.webp').length, 1, 'une seule image de vignette');
+  const avant = invalidations;
+  images.find((i) => i.src === 'maps/generated/a.thumb.webp').onload?.();
+  assert.ok(invalidations > avant, 'la vignette prête redemande une image');
 });

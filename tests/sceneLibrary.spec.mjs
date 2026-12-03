@@ -615,3 +615,90 @@ test('H-3 — l’étage publié à la table est le NORMALISÉ, le même que cel
 
   expect(errors).toEqual([]);
 });
+
+// ── G-3 (arbitré le 03/12/2026) : le bilan murs / portes / lumières ─────────────────────────
+//
+// ⭐ La ligne de confirmation compte depuis la SCÈNE chargée (normalisée), jamais depuis le
+// catalogue : c'est elle que la table va jouer. Les fixtures ci-dessous donnent exprès au catalogue
+// des comptes FAUX, pour qu'une ligne recopiée du catalogue se voie.
+
+const MUR = [{ cellX: 0, cellY: 0 }, { cellX: 3, cellY: 0 }];
+const LAMPE_G3 = { id: 'l', at: { cellX: 2.5, cellY: 2.5 }, range: 3, intensity: 1, color: '#ffffff', shadows: false, on: true };
+
+/**
+ * @param {string} id @param {string} nom @param {number} ordre
+ * @param {{ murs: number, portes: number, lampes: number }} n
+ */
+function etageCompte(id, nom, ordre, n) {
+  return {
+    ...FAKE_SCENE.levels[0],
+    id, name: nom, order: ordre,
+    imageUrl: ordre === 0 ? 'maps/generated/pied.webp' : `maps/generated/${id}.webp`,
+    walls: Array.from({ length: n.murs }, (_, i) => MUR.map((p) => ({ cellX: p.cellX, cellY: p.cellY + i + 1 }))),
+    portals: Array.from({ length: n.portes }, (_, i) => ({ ...PORTE_FERMEE, id: `${id}-porte-${i}`, a: { cellX: 5, cellY: i }, b: { cellX: 5, cellY: i + 1 } })),
+    lights: Array.from({ length: n.lampes }, (_, i) => ({ ...LAMPE_G3, id: `${id}-lampe-${i}` })),
+  };
+}
+
+test('G-3 — « Charger » une carte à un étage annonce murs, portes ET lumières, comptés sur la scène', async ({ page }) => {
+  const scene = { ...FAKE_SCENE, levels: [{ ...etageCompte('minimal-level', 'Carte minimale', 0, { murs: 2, portes: 1, lampes: 3 }), imageUrl: 'maps/minimal.webp' }] };
+  await setupWithCatalog(page, { scene });
+  await page.click('.scene-card-load');
+  // Le catalogue annonce 3 murs, 2 portes, 1 lumière : la ligne doit dire ce que la scène contient.
+  await expect(page.locator('.scene-library-status')).toContainText('— 2 murs, 1 porte, 3 lumières');
+});
+
+test('G-3 — une carte à plusieurs étages : un bilan par étage, à la confirmation comme dans la fiche', async ({ page }) => {
+  const scene = {
+    ...FAKE_SCENE,
+    campaignId: 'campaign-tour',
+    name: 'Tour de guet',
+    levels: [
+      etageCompte('pied', 'Pied de la tour', 0, { murs: 4, portes: 2, lampes: 0 }),
+      etageCompte('sommet', 'Sommet', 1, { murs: 1, portes: 0, lampes: 1 }),
+    ],
+  };
+  const catalog = {
+    version: 1,
+    maps: [
+      {
+        id: 'tour',
+        name: 'Tour de guet',
+        sourceUrl: ['maps/tour_00.uvtt', 'maps/tour_01.uvtt'],
+        sceneUrl: 'maps/generated/tour.scene.json',
+        imageUrl: 'maps/generated/pied.webp',
+        thumbUrl: 'maps/generated/pied.thumb.webp',
+        levels: [
+          { levelId: 'pied', name: 'Pied de la tour', thumbUrl: 'maps/generated/pied.thumb.webp', gridType: 'square', source: 'uvtt', updatedAt: 1700000000000, features: { walls: 4, portals: 2, lights: 0 } },
+          // Le second étage vient d'un catalogue d'avant G-3 : pas de comptes, donc rien d'affiché.
+          { levelId: 'sommet', name: 'Sommet', thumbUrl: 'maps/generated/sommet.thumb.webp', gridType: 'square', source: 'uvtt', updatedAt: 1700000000001 },
+        ],
+        sourceHash: ['sha256-a', 'sha256-b'],
+        levelCount: 2,
+        features: { walls: 99, portals: 99, lights: 99, bakedLighting: false },
+      },
+    ],
+  };
+  await page.route('**/maps/generated/tour.scene.json', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(scene) })
+  );
+  await setupWithCatalog(page, { catalog });
+
+  // La fiche : les comptes de l'étage qui les porte, et rien pour celui qui ne les porte pas.
+  await expect(page.locator('.scene-card-level[data-level-id="pied"] .scene-card-level-counters'))
+    .toHaveText('4 murs · 2 portes · 0 lumière');
+  await expect(page.locator('.scene-card-level[data-level-id="sommet"] .scene-card-level-counters')).toHaveCount(0);
+
+  await page.click('.scene-card-load');
+  const statut = page.locator('.scene-library-status');
+  await expect(statut).toContainText('Pied de la tour : 4 murs, 2 portes, 0 lumière');
+  await expect(statut).toContainText('Sommet : 1 mur, 0 porte, 1 lumière');
+  await expect(statut).not.toContainText('99');
+});
+
+test('G-3 — « Ajouter étage » donne le même bilan', async ({ page }) => {
+  const scene = { ...FAKE_SCENE, levels: [{ ...etageCompte('minimal-level', 'Carte minimale', 0, { murs: 2, portes: 1, lampes: 3 }), imageUrl: 'maps/minimal.webp' }] };
+  await setupWithCatalog(page, { scene });
+  await page.click('.scene-card-add');
+  await expect(page.locator('.scene-library-status')).toContainText('ajoutée comme étage — 2 murs, 1 porte, 3 lumières');
+});

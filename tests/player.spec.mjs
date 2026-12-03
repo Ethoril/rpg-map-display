@@ -950,3 +950,52 @@ test('B9 : « Connexion impossible » s’efface dès qu’une présence prouve 
   expect(res.apres.mj).toBe('none');
   expect(res.apres.tab).not.toContain('Connexion impossible');
 });
+
+// ── G-2 (arbitré le 03/12/2026) : la tablette demande la vignette de l'étage ─────────────────
+
+/**
+ * @param {import('@playwright/test').Page} page
+ * @param {string|null} videoUrl
+ * @returns {Promise<string[]>} vignettes demandées
+ */
+async function ouvrirTabletteG2(page, videoUrl) {
+  /** @type {string[]} */
+  const vignettes = [];
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+    'base64'
+  );
+  await page.route('**/maps/generated/g2-etage.thumb.webp', (route) => {
+    vignettes.push(route.request().url());
+    return route.fulfill({ status: 200, contentType: 'image/png', body: png });
+  });
+  // Le fond lui-même ne répond jamais : la tablette reste « en chargement ».
+  await page.route('**/maps/generated/g2-etage.webp', () => {});
+  await page.route('**/maps/generated/g2-etage.webm', () => {});
+  await installBrowserTransport(page, `g2-${Date.now()}`, {
+    campaign: {
+      schemaVersion: 2, campaignId: 'c-g2', name: 'G2', links: [], templates: [], tokens: [], settings: {},
+      levels: [{
+        id: 'g2-etage', name: 'Étage', order: 0, imageUrl: 'maps/generated/g2-etage.webp', videoUrl,
+        animatedOverlays: [], pxPerCell: 100, widthCells: 10, heightCells: 8,
+        grid: { type: 'square', offsetX: 0, offsetY: 0, color: '#000000', opacity: 0.25, visible: true },
+        terrainCost: null, walls: [], portals: [], lights: [], ambient: { level: 1, baked: false },
+      }],
+    },
+    activeLevelId: 'g2-etage', selectedTokenId: null, activeHandout: null,
+  });
+  await page.goto('/player.html');
+  await waitForApp(page);
+  return vignettes;
+}
+
+test('G-2 : la tablette charge la vignette de l’étage pendant que le fond se fait attendre', async ({ page }) => {
+  const vignettes = await ouvrirTabletteG2(page, null);
+  await expect.poll(() => vignettes.length).toBeGreaterThan(0);
+});
+
+test('G-2 : un fond animé ne demande aucune vignette', async ({ page }) => {
+  const vignettes = await ouvrirTabletteG2(page, 'maps/generated/g2-etage.webm');
+  await page.waitForTimeout(800);
+  expect(vignettes).toEqual([]);
+});

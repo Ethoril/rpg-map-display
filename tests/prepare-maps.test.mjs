@@ -922,3 +922,138 @@ test('C-1 tranche B : `updatedAt` vient de la source, donc deux publications éc
   const troisieme = JSON.parse(fs.readFileSync(path.join(mapsDir, 'catalog.json'), 'utf-8'));
   assert.equal(troisieme.maps[0].levels[0].updatedAt, Math.round(plusTard.getTime()));
 });
+
+// ── G-6 (arbitré le 03/12/2026) : l'ordre des étages déduit du nom des fichiers ──────────
+//
+// ⭐ Seulement quand le manifeste ne donne AUCUN `order` pour la scène, et seulement si chaque
+// étage a un rang reconnu et distinct. Sinon, rien ne change : l'ordre de déclaration. Et la
+// déduction SE DIT dans les avertissements — une suggestion silencieuse est un ordre déguisé.
+
+/**
+ * @param {string} mapsDir
+ * @param {any[]} levels
+ */
+function ecrireSceneManoir(mapsDir, levels) {
+  fs.writeFileSync(
+    path.join(mapsDir, 'scenes.json'),
+    JSON.stringify({ version: 1, scenes: [{ id: 'manoir', name: 'Manoir', levels }] }),
+    'utf-8'
+  );
+}
+
+test('G-6 : sans `order`, l’empilement se déduit des noms (cave < rdc < étage 1 < 2e), et se dit', async (t) => {
+  const mapsDir = makeTempMapsDir(t);
+  for (const slug of ['manoir-2e', 'manoir-etage-1', 'manoir-cave', 'manoir-rdc']) addMap(mapsDir, slug);
+  // Déclarés dans le désordre, et AUCUN `order`.
+  ecrireSceneManoir(mapsDir, [
+    { source: 'manoir-2e.uvtt' },
+    { source: 'manoir-etage-1.uvtt' },
+    { source: 'manoir-cave.uvtt' },
+    { source: 'manoir-rdc.uvtt' },
+  ]);
+
+  const res = await prepareMaps({ mapsDir });
+  const catalogue = JSON.parse(fs.readFileSync(path.join(mapsDir, 'catalog.json'), 'utf-8'));
+  assert.deepEqual(
+    catalogue.maps[0].levels.map((/** @type {any} */ l) => l.levelId),
+    ['manoir-cave', 'manoir-rdc', 'manoir-etage-1', 'manoir-2e']
+  );
+  const scene = JSON.parse(fs.readFileSync(path.join(mapsDir, 'generated', 'manoir.scene.json'), 'utf-8'));
+  const ordres = scene.levels.map((/** @type {any} */ l) => l.order);
+  assert.deepEqual([...ordres].sort((a, b) => a - b), ordres, 'les `order` de la scène suivent l’empilement');
+  assert.equal(new Set(ordres).size, 4, 'quatre rangs distincts');
+
+  const dit = res.warnings.filter((/** @type {string} */ w) => w.includes('déduit'));
+  assert.equal(dit.length, 1, 'la déduction se dit une fois, dans les avertissements');
+  assert.ok(dit[0].includes('Manoir'), 'en nommant la scène');
+  assert.ok(dit[0].includes('order'), 'et en disant comment l’imposer');
+
+  // Seconde passe, scène réutilisée : la déduction se dit toujours.
+  const res2 = await prepareMaps({ mapsDir });
+  assert.equal(res2.preparedCount, 0);
+  assert.equal(res2.warnings.filter((/** @type {string} */ w) => w.includes('déduit')).length, 1);
+});
+
+test('G-6 : un `order` présent l’emporte, et rien n’est déduit ni dit', async (t) => {
+  const mapsDir = makeTempMapsDir(t);
+  for (const slug of ['manoir-etage-1', 'manoir-rdc']) addMap(mapsDir, slug);
+  ecrireSceneManoir(mapsDir, [
+    { source: 'manoir-rdc.uvtt', order: 1 },
+    { source: 'manoir-etage-1.uvtt', order: 0 },
+  ]);
+  const res = await prepareMaps({ mapsDir });
+  const catalogue = JSON.parse(fs.readFileSync(path.join(mapsDir, 'catalog.json'), 'utf-8'));
+  assert.deepEqual(
+    catalogue.maps[0].levels.map((/** @type {any} */ l) => l.levelId),
+    ['manoir-etage-1', 'manoir-rdc']
+  );
+  assert.equal(res.warnings.filter((/** @type {string} */ w) => w.includes('déduit')).length, 0);
+});
+
+test('G-6 : un nom non reconnu, ou deux rangs égaux, gardent l’ordre de déclaration sans rien dire', async (t) => {
+  const mapsDir = makeTempMapsDir(t);
+  for (const slug of ['manoir-rdc', 'manoir-jardin', 'tour-rdc', 'tour-rez-de-chaussee']) addMap(mapsDir, slug);
+  fs.writeFileSync(
+    path.join(mapsDir, 'scenes.json'),
+    JSON.stringify({
+      version: 1,
+      scenes: [
+        { id: 'manoir', name: 'Manoir', levels: [{ source: 'manoir-jardin.uvtt' }, { source: 'manoir-rdc.uvtt' }] },
+        { id: 'tour', name: 'Tour', levels: [{ source: 'tour-rez-de-chaussee.uvtt' }, { source: 'tour-rdc.uvtt' }] },
+      ],
+    }),
+    'utf-8'
+  );
+  const res = await prepareMaps({ mapsDir });
+  const catalogue = JSON.parse(fs.readFileSync(path.join(mapsDir, 'catalog.json'), 'utf-8'));
+  const parId = Object.fromEntries(catalogue.maps.map((/** @type {any} */ m) => [m.id, m.levels.map((/** @type {any} */ l) => l.levelId)]));
+  assert.deepEqual(parId.manoir, ['manoir-jardin', 'manoir-rdc']);
+  assert.deepEqual(parId.tour, ['tour-rez-de-chaussee', 'tour-rdc']);
+  assert.equal(res.warnings.filter((/** @type {string} */ w) => w.includes('déduit')).length, 0);
+});
+
+// ── G-3 (arbitré le 03/12/2026) : le bilan murs / portes / lumières PAR ÉTAGE ────────────────
+
+test('G-3 : chaque entrée `levels` porte les comptes de SON étage, et leur somme est celle de la carte', async (t) => {
+  const mapsDir = makeTempMapsDir(t);
+  addMap(mapsDir, 'tour_00');
+  addMap(mapsDir, 'tour_01');
+  fs.writeFileSync(
+    path.join(mapsDir, 'scenes.json'),
+    JSON.stringify({
+      version: 1,
+      scenes: [
+        {
+          id: 'tour',
+          name: 'Tour',
+          levels: [
+            { source: 'tour_00.uvtt', id: 'pied', name: 'Pied', order: 0 },
+            { source: 'tour_01.uvtt', id: 'sommet', name: 'Sommet', order: 1 },
+          ],
+        },
+      ],
+    }),
+    'utf-8'
+  );
+
+  await prepareMaps({ mapsDir });
+  const catalogue = JSON.parse(fs.readFileSync(path.join(mapsDir, 'catalog.json'), 'utf-8'));
+  const entree = catalogue.maps[0];
+  const scene = JSON.parse(fs.readFileSync(path.join(mapsDir, 'generated', 'tour.scene.json'), 'utf-8'));
+
+  for (const niveau of entree.levels) {
+    const etage = scene.levels.find((/** @type {any} */ l) => l.id === niveau.levelId);
+    assert.deepEqual(niveau.features, {
+      walls: etage.walls.length,
+      portals: etage.portals.length,
+      lights: etage.lights.length,
+    }, `comptes de l’étage ${niveau.levelId}`);
+  }
+  const somme = (/** @type {'walls'|'portals'|'lights'} */ k) =>
+    entree.levels.reduce((/** @type {number} */ s, /** @type {any} */ l) => s + l.features[k], 0);
+  assert.equal(somme('walls'), entree.features.walls);
+  assert.equal(somme('portals'), entree.features.portals);
+  assert.equal(somme('lights'), entree.features.lights);
+  assert.equal(entree.levels[0].features.walls, 1, 'un étage, pas la carte entière');
+  assert.deepEqual(validateCatalog(catalogue), []);
+});

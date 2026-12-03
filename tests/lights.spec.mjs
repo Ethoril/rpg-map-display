@@ -1296,3 +1296,169 @@ test('D-11 : en hexagonal décalé, la lampe posée est stockée en lecture CARR
   expect(at?.cellX).toBeCloseTo(2.25, 9);
   expect(at?.cellY).toBeCloseTo(4 * (Math.sqrt(3) / 2) + 0.5, 9);
 });
+
+// ── G-4 (arbitré le 03/12/2026) : masquer les repères de portes et de lampes côté MJ ────────
+//
+// ⭐ Réglage LOCAL au poste MJ : aucune publication, effet intact. Et règle 4 : un repère masqué
+// n'est la cible d'aucun geste — un tap ne bascule pas une porte qu'on ne voit pas. Les outils
+// Lampe / Ôter lampe et la palette Murs, armés, les réaffichent.
+
+/**
+ * Espionne le rendu RÉEL des deux couches : on relève ce qu'elles ont dessiné, pas un drapeau.
+ * Les murs servent d'horloge : leur couche passe à chaque image.
+ * @param {import('@playwright/test').Page} page
+ */
+async function espionnerReperes(page) {
+  await page.evaluate(async () => {
+    const [{ LightMarkersLayer }, { PortalsLayer }, { WallsLayer }] = await Promise.all([
+      import('../js/render/layers/lightMarkers.js'),
+      import('../js/render/layers/portals.js'),
+      import('../js/render/layers/walls.js'),
+    ]);
+    const w = /** @type {any} */ (window);
+    w.__G4__ = { images: 0, lampes: 0, portes: 0 };
+    const lm = LightMarkersLayer.prototype.render;
+    LightMarkersLayer.prototype.render = function (...args) {
+      const n = lm.apply(this, /** @type {any} */ (args));
+      w.__G4__.lampes += n;
+      return n;
+    };
+    const pr = PortalsLayer.prototype.render;
+    PortalsLayer.prototype.render = function (...args) {
+      const r = pr.apply(this, /** @type {any} */ (args));
+      w.__G4__.portes += r.renderedCount;
+      return r;
+    };
+    const wr = WallsLayer.prototype.render;
+    WallsLayer.prototype.render = function (...args) {
+      w.__G4__.images++;
+      return wr.apply(this, /** @type {any} */ (args));
+    };
+  });
+}
+
+/**
+ * Remet les compteurs à zéro, force deux images, et rend ce que les couches ont dessiné.
+ * @param {import('@playwright/test').Page} page
+ */
+async function dessinDesReperes(page) {
+  await page.evaluate(() => {
+    const w = /** @type {any} */ (window);
+    w.__G4__ = { images: 0, lampes: 0, portes: 0 };
+    w.__RPG_APP__.frameLoop.requestFrame();
+  });
+  await expect.poll(() => page.evaluate(() => /** @type {any} */ (window).__G4__.images)).toBeGreaterThan(0);
+  return page.evaluate(() => {
+    const g = /** @type {any} */ (window).__G4__;
+    return { lampes: g.lampes, portes: g.portes };
+  });
+}
+
+/** @param {import('@playwright/test').Page} page @param {{x: number, y: number}} mapPos @param {'tap'|'longPress'} [type] */
+function emettre(page, mapPos, type = 'tap') {
+  return page.evaluate(({ m, t }) => {
+    /** @type {any} */ (window).__RPG_APP__.pointerInput.emit({ type: t, screenPos: { x: m.x, y: m.y }, mapPos: m });
+  }, { m: mapPos, t: type });
+}
+
+/** @param {import('@playwright/test').Page} page */
+function etatReperes(page) {
+  return page.evaluate(async () => {
+    const level = (await import('../js/state/store.js')).getCampaign()?.levels[0];
+    return { lampe: level?.lights[0]?.on, lampeAt: level?.lights[0] ? { ...level.lights[0].at } : null, porte: level?.portals[0]?.state };
+  });
+}
+
+test('G-4 : la case « Repères » masque portes et lampes, les rend insaisissables, sans rien publier, et se souvient', async ({ page }) => {
+  const sessionId = `g4-${Date.now()}`;
+  const level = createLevel({
+    id: 'level-g4', name: 'G4', pxPerCell: 100, widthCells: 10, heightCells: 10,
+    ambient: { level: 1, baked: false },
+    lights: [{ id: 'l1', at: { cellX: 5.5, cellY: 5.5 }, range: 4, intensity: 1, color: '#ffffff', shadows: false, on: true }],
+    portals: [{ id: 'd1', a: { cellX: 2, cellY: 1 }, b: { cellX: 2, cellY: 2 }, state: 'closed', freestanding: false }],
+  });
+  await installBrowserTransport(page, sessionId, {
+    campaign: createCampaign({ campaignId: 'c-g4', levels: [level] }),
+    activeLevelId: 'level-g4',
+    selectedTokenId: null,
+  });
+  await page.goto(`/gm.html?session=${sessionId}`);
+  await waitForApp(page);
+  await espionnerReperes(page);
+
+  const caseReperes = page.locator('#gm-topbar #gm-show-markers');
+  await expect(caseReperes, 'cochée par défaut : un poste neuf voit tout').toBeChecked();
+  const visibles = await dessinDesReperes(page);
+  expect(visibles.lampes, 'repères affichés : la lampe est dessinée').toBeGreaterThan(0);
+  expect(visibles.portes, 'et la porte aussi').toBeGreaterThan(0);
+
+  const publiesAvant = await page.evaluate(() => /** @type {any} */ (window).__RPG_TEST_WIRE__.published.length);
+  await caseReperes.uncheck();
+  const masques = await dessinDesReperes(page);
+  expect(masques, 'décochée : ni lampe ni porte dessinée').toEqual({ lampes: 0, portes: 0 });
+  expect(
+    await page.evaluate(() => /** @type {any} */ (window).__RPG_TEST_WIRE__.published.length),
+    'réglage local : rien ne part sur le réseau'
+  ).toBe(publiesAvant);
+
+  // Règle 4 : rien d'invisible ne se saisit — tap sur la lampe, tap et appui long sur la porte.
+  await emettre(page, { x: 550, y: 550 });
+  await emettre(page, { x: 200, y: 150 });
+  await emettre(page, { x: 200, y: 150 }, 'longPress');
+  expect(await etatReperes(page)).toEqual({ lampe: true, lampeAt: { cellX: 5.5, cellY: 5.5 }, porte: 'closed' });
+
+  // Ni glisser : la lampe masquée ne suit pas la souris.
+  const box = await boardBox(page);
+  const depart = await pagePointFor(page, box, { x: 550, y: 550 });
+  const arrivee = await pagePointFor(page, box, { x: 750, y: 650 });
+  await page.mouse.move(depart.x, depart.y);
+  await page.mouse.down();
+  await page.mouse.move(arrivee.x, arrivee.y, { steps: 5 });
+  await page.mouse.up();
+  expect((await etatReperes(page)).lampeAt, 'la lampe masquée n’a pas bougé').toEqual({ cellX: 5.5, cellY: 5.5 });
+  expect(await publishedOfType(page, 'light.move')).toEqual([]);
+  expect(await publishedOfType(page, 'light.toggle')).toEqual([]);
+  expect(await publishedOfType(page, 'portal.toggle')).toEqual([]);
+
+  // Armer « Lampe » les réaffiche ; ranger l'outil les remasque.
+  await page.click('#gm-light-place-arm');
+  const armes = await dessinDesReperes(page);
+  expect(armes.lampes, 'outil Lampe armé : les lampes se revoient').toBeGreaterThan(0);
+  expect(armes.portes).toBeGreaterThan(0);
+  await page.keyboard.press('Escape');
+  expect(await dessinDesReperes(page)).toEqual({ lampes: 0, portes: 0 });
+
+  // La palette Murs armée aussi.
+  await page.click('#gm-rail-wall-editor');
+  await page.evaluate(() => /** @type {any} */ (window).__RPG_APP__.gmPanel.setActiveTool('wall-draw'));
+  expect((await dessinDesReperes(page)).portes, 'palette Murs armée : les portes se revoient').toBeGreaterThan(0);
+  await page.evaluate(() => /** @type {any} */ (window).__RPG_APP__.gmPanel.setActiveTool('none'));
+
+  // Le poste s'en souvient au rechargement.
+  await page.reload();
+  await waitForApp(page);
+  await espionnerReperes(page);
+  await expect(page.locator('#gm-show-markers')).not.toBeChecked();
+  expect(await dessinDesReperes(page)).toEqual({ lampes: 0, portes: 0 });
+
+  // Recochée : tout revient, et le tap sur la lampe la bascule de nouveau.
+  await page.locator('#gm-show-markers').check();
+  expect((await dessinDesReperes(page)).lampes).toBeGreaterThan(0);
+  await emettre(page, { x: 550, y: 550 });
+  expect((await etatReperes(page)).lampe).toBe(false);
+});
+
+test('G-4 : un stockage local illisible vaut « repères affichés »', async ({ page }) => {
+  const sessionId = `g4-ls-${Date.now()}`;
+  await page.addInitScript(() => {
+    const get = Storage.prototype.getItem;
+    Storage.prototype.getItem = function (k) {
+      if (String(k).includes('repere')) throw new Error('stockage refusé');
+      return get.call(this, k);
+    };
+  });
+  await installBrowserTransport(page, sessionId, snapshot);
+  await page.goto(`/gm.html?session=${sessionId}`);
+  await waitForApp(page);
+  await expect(page.locator('#gm-show-markers')).toBeChecked();
+});

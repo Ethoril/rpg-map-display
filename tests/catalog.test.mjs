@@ -387,3 +387,50 @@ test('C-1 tranche B : un levels mal formé est refusé, champ par champ', () => 
     }).some((e) => e.includes('levels doit être un tableau'))
   );
 });
+
+test('G-3 validateCatalog : `levels[].features` est facultatif, et tenu au contrat quand il est là', () => {
+  /** @param {any} [features] */
+  const erreursPour = (features) =>
+    validateCatalog({
+      version: 1,
+      maps: [
+        {
+          id: 'tour',
+          name: 'Tour',
+          sourceUrl: 'maps/tour.uvtt',
+          sceneUrl: 'maps/generated/tour.scene.json',
+          imageUrl: 'maps/generated/tour.webp',
+          levels: [
+            {
+              levelId: 'pied',
+              name: 'Pied',
+              thumbUrl: 'maps/generated/pied.thumb.webp',
+              gridType: 'square',
+              source: 'uvtt',
+              updatedAt: 1700000000000,
+              ...(features === undefined ? {} : { features }),
+            },
+          ],
+          sourceHash: 'sha256-a',
+          levelCount: 1,
+          features: { walls: 3, portals: 2, lights: 1, bakedLighting: false },
+        },
+      ],
+    });
+
+  assert.deepEqual(erreursPour(), [], 'absent : un catalogue d’avant G-3 reste valide');
+  assert.deepEqual(erreursPour({ walls: 3, portals: 2, lights: 1 }), []);
+  for (const mauvais of [
+    'trois',
+    { walls: -1, portals: 0, lights: 0 },
+    { walls: 1.5, portals: 0, lights: 0 },
+    { walls: 1, portals: '2', lights: 0 },
+    { walls: 1, portals: 0 },
+  ]) {
+    const erreurs = erreursPour(mauvais);
+    assert.ok(
+      erreurs.some((e) => e.includes('features')),
+      `${JSON.stringify(mauvais)} doit être refusé, erreurs : ${erreurs.join(' ; ')}`
+    );
+  }
+});
