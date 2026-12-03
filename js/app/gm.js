@@ -801,6 +801,21 @@ export async function bootstrapGMApp(options = {}) {
     );
   }
 
+  /**
+   * Indique si les repères de portes et de lampes sont affichés côté MJ (G-4).
+   * Règle 4 (« rien ne se déplace dans le dos de personne ») : un repère masqué n'est jamais une cible.
+   *
+   * @returns {boolean}
+   */
+  function reperesAffiches() {
+    return (
+      gmPanel?.getMarkersVisible?.() !== false ||
+      ['light-place', 'light-delete', 'wall-draw', 'wall-delete'].includes(
+        gmPanel?.getActiveToolName?.() ?? 'none'
+      )
+    );
+  }
+
   function renderAll() {
     const tStart = typeof performance !== 'undefined' ? performance.now() : Date.now();
     stage.context.save();
@@ -896,6 +911,7 @@ export async function bootstrapGMApp(options = {}) {
         layerDurations.walls = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - lStart;
       },
       portals: () => {
+        if (!reperesAffiches()) return;
         lStart = typeof performance !== 'undefined' ? performance.now() : Date.now();
         const result = portalsLayer.render(stage.context, grid, activeLevel, {
           zoom: camera.zoom,
@@ -1030,6 +1046,7 @@ export async function bootstrapGMApp(options = {}) {
       },
       // ⛔ Vue MJ SEULE (rang 12) : `player.js` ne branche jamais cette couche.
       lightMarkers: () => {
+        if (!reperesAffiches()) return;
         lightMarkersLayer.render(stage.context, grid, activeLevel, {
           zoom: camera.zoom,
           dragPreview: dragLightPreview,
@@ -1855,17 +1872,20 @@ export async function bootstrapGMApp(options = {}) {
       tokenHit = exactToken ? { token: exactToken, dist: 0 } : null;
     }
 
+    // Règle 4 (« rien ne se déplace dans le dos de personne ») : un repère masqué n'est jamais une cible.
+    const reperesVisibles = reperesAffiches();
+
     // Même arbitrage par distance que la vue joueurs (js/ui/player/bootstrap.js) : le plus
     // proche gagne, comparé en unités CARTE — c'est elle qui porte la géométrie. Avant ce
     // chantier, le pion gagnait toujours ici, sans même la borne d'exactitude qu'avait la vue
     // joueurs ; un pion à portée de marge mais plus loin qu'une porte volait la désignation.
-    const portalHit = findHitPortal(grid, state.activeLevel, mapPos, camera.zoom);
+    const portalHit = reperesVisibles ? findHitPortal(grid, state.activeLevel, mapPos, camera.zoom) : null;
 
     // ⭐ La lampe (C-2) est un TROISIÈME candidat dans CETTE MÊME comparaison — ⛔ ne pas la
     // tester « avant » ou « après » les deux autres : c'est précisément l'ordre des branches
     // qui rendait une porte inatteignable derrière un pion, corrigé aujourd'hui, et que le
     // même défaut recréerait ici pour la lampe.
-    const lightHit = findHitLight(grid, state.activeLevel, mapPos, camera.zoom);
+    const lightHit = reperesVisibles ? findHitLight(grid, state.activeLevel, mapPos, camera.zoom) : null;
 
     /** @type {Array<{ kind: 'token'|'light'|'portal', dist: number }>} */
     const candidates = [];
@@ -2388,7 +2408,10 @@ export async function bootstrapGMApp(options = {}) {
       // ⚠ Ne pas « améliorer » cet ordre en départageant par distance ou par ce qui est
       // dessiné au-dessus : la règle doit rester lisible sans mesurer, sinon le MJ ne peut
       // pas prévoir ce que son doigt va faire.
-      const hitPortal = findHitPortal(grid, state.activeLevel, intention.mapPos, camera.zoom);
+      // Règle 4 (« rien ne se déplace dans le dos de personne ») : un repère masqué n'est jamais une cible.
+      const hitPortal = reperesAffiches()
+        ? findHitPortal(grid, state.activeLevel, intention.mapPos, camera.zoom)
+        : null;
       if (hitPortal) {
         const portal = hitPortal.portal;
         const targetState = portal.state === 'locked' ? 'closed' : 'locked';

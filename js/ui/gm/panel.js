@@ -76,7 +76,7 @@ function naturalImageSize(url) {
  *
  * @param {HTMLElement} container Élément HTML conteneur
  * @param {GMPanelOptions} [options]
- * @returns {{hasPendingToken: () => boolean, placePendingTokenAt: (levelId: string, cell: import('../../core/types.js').Cell) => boolean, armRiderPose: (tokenId: string, around: { levelId: string, cell: import('../../core/types.js').Cell, sizeCells: number }) => void, getMode: () => 'play'|'prep', setMode: (mode: 'play'|'prep') => void, tokenMaker: ReturnType<typeof createTokenMaker>, fogTools: ReturnType<typeof createFogTools>|null, wallEditor: ReturnType<typeof createWallEditor>|null, linkEditor: ReturnType<typeof createLinkEditor>|null, templateTools: ReturnType<typeof createTemplateTools>|null, getActiveToolName: () => string, setActiveTool: (toolName: 'none'|'fog-reveal'|'fog-hide'|'wall-draw'|'wall-delete'|'link-place'|'template-place'|'token-place'|'ping'|'measure'|'light-place'|'light-delete') => void, disarmActiveTool: () => void, armImpactPick: (banner: { text: string, hint: string, onLeave: () => void, onValidate?: (() => void)|null }) => void, destroy: () => void}}
+ * @returns {{hasPendingToken: () => boolean, placePendingTokenAt: (levelId: string, cell: import('../../core/types.js').Cell) => boolean, armRiderPose: (tokenId: string, around: { levelId: string, cell: import('../../core/types.js').Cell, sizeCells: number }) => void, getMode: () => 'play'|'prep', setMode: (mode: 'play'|'prep') => void, getMarkersVisible: () => boolean, tokenMaker: ReturnType<typeof createTokenMaker>, fogTools: ReturnType<typeof createFogTools>|null, wallEditor: ReturnType<typeof createWallEditor>|null, linkEditor: ReturnType<typeof createLinkEditor>|null, templateTools: ReturnType<typeof createTemplateTools>|null, getActiveToolName: () => string, setActiveTool: (toolName: 'none'|'fog-reveal'|'fog-hide'|'wall-draw'|'wall-delete'|'link-place'|'template-place'|'token-place'|'ping'|'measure'|'light-place'|'light-delete') => void, disarmActiveTool: () => void, armImpactPick: (banner: { text: string, hint: string, onLeave: () => void, onValidate?: (() => void)|null }) => void, destroy: () => void}}
  */
 export function createGMPanel(container, options = {}) {
   if (!container) {
@@ -178,6 +178,7 @@ export function createGMPanel(container, options = {}) {
       </div>
       <span id="gm-baked-warning" role="status" hidden title="${BAKED_WARNING_TEXT}">${BAKED_WARNING_TEXT}</span>
     </div>
+    <label class="gm-markers-toggle" title="Afficher les repères de portes et de lampes sur la carte du MJ — réglage de ce poste, sans effet sur la table"><input type="checkbox" id="gm-show-markers"> Repères</label>
     <!-- Sélecteur de mode : Jouer / Préparer (UX-03). Il ne gouverne plus que les onglets de
          l'inspecteur : les outils du rail sont là dans les deux modes. -->
     <div id="gm-mode-selector" class="gm-seg" role="group" aria-label="Mode du panneau">
@@ -2584,6 +2585,31 @@ export function createGMPanel(container, options = {}) {
   ambientDayBtn.addEventListener('click', () => setAmbientDay(true), { signal: listeners.signal });
   ambientNightBtn.addEventListener('click', () => setAmbientDay(false), { signal: listeners.signal });
 
+  // ── Repères de portes et de lampes (G-4) ─────────────────────────────────────────────────
+  // Réglage local au poste MJ : lu une fois au montage, jamais publié sur le transport.
+  const CLE_REPERES_MJ = 'rpg_gm_reperes';
+  let markersVisible = true;
+  try {
+    markersVisible = localStorage.getItem(CLE_REPERES_MJ) !== '0';
+  } catch {
+    markersVisible = true;
+  }
+  const showMarkersInput = /** @type {HTMLInputElement} */ (topbar.querySelector('#gm-show-markers'));
+  showMarkersInput.checked = markersVisible;
+  showMarkersInput.addEventListener(
+    'change',
+    () => {
+      markersVisible = showMarkersInput.checked;
+      try {
+        localStorage.setItem(CLE_REPERES_MJ, markersVisible ? '1' : '0');
+      } catch {
+        // Stockage plein ou refusé : le réglage reste actif sur cette séance, sans mémoire au F5.
+      }
+      requestRender();
+    },
+    { signal: listeners.signal }
+  );
+
   // ── Barre d'étage (Lot 3, S-02) ──────────────────────────────────────────────────────────
   const levelBarMount = /** @type {HTMLElement|null} */ (topbar.querySelector('#gm-level-bar'));
   const levelSelector = levelBarMount
@@ -2812,6 +2838,8 @@ export function createGMPanel(container, options = {}) {
     getMode: () => currentMode,
     /** Bascule le mode du panneau ('play' | 'prep') sans désarmer d'outil actif */
     setMode,
+    /** Les repères locaux de portes et de lampes sont-ils cochés ? */
+    getMarkersVisible: () => markersVisible,
     tokenMaker,
     fogTools,
     wallEditor,
