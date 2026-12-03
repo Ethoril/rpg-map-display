@@ -662,9 +662,9 @@ function mergeMount(op, deps) {
 }
 
 /**
- * Séparation (contrat §8.2) : la monture revient sur la case du pion fusionné, le cavalier passe en
- * réserve, à pied, et attend que le MJ touche une case adjacente libre (`onRiderToPlace`). Rien ne
- * bouge seul.
+ * Séparation (contrat §8.2) : la monture revient sur la case du pion fusionné, le cavalier repasse
+ * à pied et se pose sur la case libre adjacente la plus proche ; s'il n'y en a aucune, il attend en
+ * réserve que le MJ touche une case adjacente libre (`onRiderToPlace`).
  *
  * @param {{ riderTokenId: string, mountTokenId: string }} op
  * @param {Parameters<typeof executeMjOperations>[1]} deps

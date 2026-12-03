@@ -11,6 +11,7 @@ Révision du 23/11/2026 : **point d'impact** d'un sort de zone choisi d'un clic 
 Révision du 24/11/2026 : la carte **se souvient** de la case d'un pion lié retiré par `token.remove` et l'y repose s'il revient par `token.add` avec le même `ref` (§7). Comportement de la carte seule : aucun message ni champ ne change, la version du protocole reste **3**.
 Révision du 27/11/2026 : nouveau message `fx.attack { attackerRef, targetRef, outcome, damage? }`, l'issue d'une attaque montrée sur la carte (§9.3). **Ajout compatible** : une carte qui ne le connaît pas l'ignore, un jeu qui ne le fournit pas ne l'envoie pas ; la version du protocole reste **3**. Arbitré par le mainteneur le même jour, nom et cinq issues comprises.
 Révision du 27/11/2026 : le point d'impact se vise en **deux temps** — le clic du MJ **pose** le cercle sur la table, visible des joueurs, qu'il replace autant qu'il veut, et c'est une **validation** qui envoie l'unique `map.impact` (§10.1). Demandée par le mainteneur le même jour. **Comportement de la carte seule** : aucun message ni champ ne change, l'outil MJ attend la même réponse — simplement plus tard — et la version du protocole reste **3**.
+Révision du 04/12/2026 : le texte rejoint le code des deux côtés, sans rien changer aux messages ni aux champs, la version du protocole reste **3** : démontage, le cavalier est posé par la carte sur la case libre adjacente (§8.2, décision du MJ à la recette du 06/11/2026) ; `null` admis pour `sizeCells`, `speedCells`, `runCells` et `visionDim`, émis par L'Appel de Cthulhu et Imperium Maledictum (§4) ; `damage: 0` de `fx.attack` (§9.3) ; Imperium Maledictum et L'Appel de Cthulhu émettent `fx.attack` (outil MJ 4.3.3).
 Copie identique dans les deux dépôts :
 - `Outil MJ Warhammer/docs/CONTRAT_LIAISON_MAP_DISPLAY.md` ;
 - `rpg-map-display/docs/CONTRAT-LIAISON-OUTIL-MJ.md`.
@@ -120,6 +121,7 @@ Les champs se calculent ainsi côté outil MJ :
 | `speedCells` / `runCells` | Marche et Course **effectives**, en cases : Marche = M×2 m, donc M cases ; Course = M×4 m, donc 2M cases. Elles tiennent compte des Traits de déplacement, des états (Enchevêtré = 0…) et du reste, via `creature-movement.js`. Un cavalier monté reçoit les portées de sa monture. Map Display n'applique **pas** son ×2 monté à un pion lié. |
 | `bondCells` | **Optionnel**, entier ≥ 0, présent seulement pour un porteur du Trait Bond : le double de la Course effective (`runCells`), en cases, portée de Charge, de Saut et de Sprint (V5 p.357). **Absent = pas de Bond.** `speedCells` et `runCells` ne changent pas (la poursuite les lit). Un cavalier monté reçoit le `bondCells` de sa monture, jamais le sien. Une carte qui ne connaît pas ce champ l'ignore. |
 | `visionDim` | 1 case par défaut ; **10 cases** avec Vision nocturne (20 m) ; **20 cases** avec Vision dans le noir ou Infravision. Les sens sont détectés par `creature-senses.js`. |
+| `null` (autres jeux) | `sizeCells`, `speedCells`, `runCells` et `visionDim` peuvent valoir `null` : la valeur n'est pas connue du jeu, et la carte **garde celle du pion** (portée saisie à la main, taille et vision de la carte). L'Appel de Cthulhu envoie les quatre à `null` (ni taille de pion, ni vision, Mouvement non converti en cases) ; Imperium Maledictum, qui se joue par Zones, envoie `speedCells`, `runCells` et `visionDim` à `null` (la Vitesse n'est pas convertie en cases), et `sizeCells` d'après la Taille, `null` si elle est inconnue. Warhammer n'envoie `null` que pour `speedCells` et `runCells`, quand le Mouvement du participant est inconnu. |
 | `hp` | `hp` et `maxHp` du participant. Si `maxHp` vaut `null` (PJ persistant), il est recalculé depuis la fiche avant l'envoi. Jamais `null` sur un pion lié. |
 | `health` | `unharmed` si PV = max ; `critical` si PV ≤ ¼ du max ou PV = 0 ; `wounded` sinon. |
 | `markers` | Table du §5. `markerLevels` porte le niveau de chaque marqueur, dès 2. |
@@ -204,7 +206,7 @@ La bascule ne se fait **que depuis l'outil MJ**. Les boutons « monté » de Map
 **Démontage** (volontaire, chute, ou monture tuée) :
 1. L'outil MJ envoie `mount.split { riderRef, mountRef }`.
 2. La monture **reste sur la case** du pion fusionné.
-3. Le cavalier passe en **pose armée** : le MJ touche une case adjacente libre. Rien ne bouge seul.
+3. La carte pose le cavalier, à pied, sur une **case libre adjacente** à la monture, la plus proche d’abord (décision du MJ à la recette du 06/11/2026). S'il n'y en a aucune, il attend en réserve et passe en **pose armée** : le MJ touche une case adjacente libre.
 4. Si la monture est morte, elle reste sur sa case avec le rendu « mort ».
 
 **Remonte** :
@@ -265,7 +267,7 @@ lui donne. La frontière du §1 ne bouge pas.
 - ⛔ **Pas de `fumble`.** Un coup qui se retourne contre son auteur se lira comme un `miss` ; l'outil
   MJ en garde le détail dans sa fiche. Si l'issue mérite d'être vue, c'est la blessure de l'attaquant
   (`fx.wound`) qui la montrera.
-- `damage` est **optionnel** : l'outil MJ décide s'il le chiffre. Absent, la carte ne chiffre rien.
+- `damage` est **optionnel** : l'outil MJ décide s'il le chiffre. Absent, la carte ne chiffre rien. `damage: 0` (un coup qui porte sans blessure, par exemple arrêté par l'armure) est valide ; la carte ne chiffre alors rien non plus.
 - Un `ref` inconnu, un message malformé ou un autre émetteur ne produisent **rien**, comme pour
   `fx.wound` et `fx.death`.
 - ⛔ **Les DEUX extrémités doivent être actuellement visibles** pour que la tablette dessine quoi que
@@ -290,6 +292,15 @@ lui donne. La frontière du §1 ne bouge pas.
   mais ne l'émettent pas encore, et les attaques **magiques** (`applyCasting`) non plus. La chaîne
   est donc entière de bout en bout pour une attaque Warhammer ordinaire. ⏳ **Rien n'a encore été vu
   à la table** : ni le trait, ni le vocabulaire visuel des cinq issues.
+- ⚠ **Où en est le code (04/12/2026).** Depuis la version 4.3.3 de l'outil MJ, **Imperium Maledictum** et
+  **L'Appel de Cthulhu** émettent aussi `fx.attack`, une fois par attaque résolue, avant le `token.state`
+  du même coup. Imperium : coup critique → `critical`, touché → `hit`, test opposé de Mêlée gagné par la
+  cible ou attaque annulée par un bouclier → `parried`, esquive réussie → `dodged`, sinon `miss` ; une
+  balle perdue (option p. 314) part vers la victime. Cthulhu : réussite critique (01) → `critical`,
+  touché → `hit`, esquive gagnante → `dodged`, sinon `miss` ; quand la cible **rend les coups** et
+  l'emporte, le trait part de la cible vers l'attaquant qu'elle touche (`hit`, jamais `critical` : la riposte fait des dégâts ordinaires). `damage` = Blessures
+  subies (Imperium) ou PV perdus (Cthulhu). Les attaques magiques et psychiques n'émettent toujours rien, ni les
+  attaques de véhicules d'Imperium (un véhicule n'a pas de pion sur la carte).
 
 ## 10. Retours de la carte vers l'outil MJ
 
