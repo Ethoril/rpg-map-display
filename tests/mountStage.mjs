@@ -346,6 +346,7 @@ const probe = {
     cell,
     kind,
     elapsed = 0,
+    offsets = [],
   }) => {
     const level = createLevel(levelOverrides);
     const width = level.grid.offsetX + level.widthCells * level.pxPerCell;
@@ -359,8 +360,13 @@ const probe = {
     });
     const p0 = grid.mapFromCellPoint({ cellX: cell.a, cellY: cell.b });
     const p1 = grid.mapFromCellPoint({ cellX: cell.a + 1, cellY: cell.b + 1 });
-    const center = pixelAt(width, height, context.getImageData(0, 0, width, height).data, (p0.x + p1.x) / 2, (p0.y + p1.y) / 2);
-    return { active, center };
+    const pixels = context.getImageData(0, 0, width, height).data;
+    const cx = (p0.x + p1.x) / 2;
+    const cy = (p0.y + p1.y) / 2;
+    const center = pixelAt(width, height, pixels, cx, cy);
+    // H-11 : pixels relevés à des décalages (pixels carte) du centre de la case, pour juger la FORME.
+    const at = offsets.map((/** @type {{dx: number, dy: number}} */ o) => pixelAt(width, height, pixels, cx + o.dx, cy + o.dy));
+    return { active, center, at };
   },
 };
 

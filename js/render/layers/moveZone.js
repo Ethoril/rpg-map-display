@@ -73,24 +73,45 @@ export class MoveZoneLayer {
     const bounds = grid.cellBounds({ cellX: feedback.cell.a, cellY: feedback.cell.b }, 1);
     const centerX = center.x;
     const centerY = center.y;
-    const radius = Math.min(bounds.width, bounds.height) * 0.32;
+    // H-11 : la FORME distingue les deux réponses, pour qu'elles se lisent de loin sur la TV —
+    // une silhouette de pion pour la case occupée, une croix seule pour le refus. La couleur
+    // reste en second signal ; un contour sombre double le tracé clair sur toutes les cartes.
+    const r = Math.min(bounds.width, bounds.height) * 0.38;
     const zoom = Math.max(0.01, options.zoom);
     const progress = elapsed / DESTINATION_FEEDBACK_MS;
+    const couleur = feedback.kind === 'occupied' ? '#f59e0b' : '#f43f5e';
+    const sombre = 'rgba(15, 15, 20, 0.95)';
 
     ctx.save();
     ctx.globalAlpha = 0.9 * (1 - progress);
-    ctx.strokeStyle = feedback.kind === 'occupied' ? '#f59e0b' : '#f43f5e';
-    ctx.lineWidth = 4 / zoom;
     ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
     ctx.beginPath();
-    ctx.arc(centerX, centerY, radius * (0.8 + progress * 0.2), 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(centerX - radius * 0.42, centerY - radius * 0.42);
-    ctx.lineTo(centerX + radius * 0.42, centerY + radius * 0.42);
-    ctx.moveTo(centerX + radius * 0.42, centerY - radius * 0.42);
-    ctx.lineTo(centerX - radius * 0.42, centerY + radius * 0.42);
-    ctx.stroke();
+    if (feedback.kind === 'occupied') {
+      // Tête, puis épaules : une demi-ellipse posée sous la tête.
+      ctx.moveTo(centerX + r * 0.26, centerY - r * 0.4);
+      ctx.arc(centerX, centerY - r * 0.4, r * 0.26, 0, Math.PI * 2);
+      ctx.moveTo(centerX - r * 0.62, centerY + r * 0.62);
+      ctx.ellipse(centerX, centerY + r * 0.62, r * 0.62, r * 0.7, 0, Math.PI, Math.PI * 2);
+      ctx.closePath();
+      ctx.strokeStyle = sombre;
+      ctx.lineWidth = 3 / zoom;
+      ctx.stroke();
+      ctx.fillStyle = couleur;
+      ctx.fill();
+    } else {
+      const d = r * 0.55;
+      ctx.moveTo(centerX - d, centerY - d);
+      ctx.lineTo(centerX + d, centerY + d);
+      ctx.moveTo(centerX + d, centerY - d);
+      ctx.lineTo(centerX - d, centerY + d);
+      ctx.strokeStyle = sombre;
+      ctx.lineWidth = 7 / zoom;
+      ctx.stroke();
+      ctx.strokeStyle = couleur;
+      ctx.lineWidth = 4 / zoom;
+      ctx.stroke();
+    }
     ctx.restore();
     return true;
   }

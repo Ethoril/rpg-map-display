@@ -1915,6 +1915,7 @@ autorisation, et la licence des cartes reste le domaine du mainteneur.
 >
 > - **Formes du retour de destination** (H-11) : la silhouette pour la case occupée et la croix
 >   pour le refus, contour clair doublé de sombre — c'est la proposition de la page 4 du rapport.
+>   ✅ **Livré le 03/12/2026** (`moveZone.js`), à éprouver à la table.
 > - **« Emmener la table » sans transport** (H-10) : afficher « Mode local — aucune table
 >   connectée », et ne pas désactiver le bouton : jouer hors ligne est un usage légitime.
 > - **Le jumeau H-14** est corrigé dans le même lot que H-2 : même cause, et les séparer rouvrirait
