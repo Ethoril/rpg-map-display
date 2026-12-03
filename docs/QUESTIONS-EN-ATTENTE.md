@@ -1737,6 +1737,17 @@ autorisation, et la licence des cartes reste le domaine du mainteneur.
 3. **G-2** est plus petite qu'annoncée (aucun manifeste touché) mais demande deux choix d'affichage.
 4. **G-5, G-7, G-8** touchent le §7 du CdC : ⛔ arrêt, rien ne se démarre sans arbitrage.
 
+> ## ✅ TRANCHÉ le 03/12/2026 — arbitrages du mainteneur sur G-1 à G-8 et D-3
+>
+> - **G-1** : le plafond reste à 1 (la plus forte lumière vaut 1, point 8 du CdC inchangé).
+> - **G-2** : oui. La vue joueurs peint la vignette (`thumbUrl`) pendant le décodage du fond, floue plutôt que du noir ; rien pour un fond animé.
+> - **G-3** : oui (compte murs / portes / lumières par étage, lumières ajoutées à la ligne de confirmation).
+> - **G-4** : oui (case locale au poste MJ pour masquer les repères de portes et de lumières, effet inchangé).
+> - **G-5** : plus tard.
+> - **G-6** : oui (ordre des étages déduit du nom des fichiers, dit dans les avertissements).
+> - **G-7**, **G-8** : plus tard (aucun événement §7 créé).
+> - **D-3** : laissé tel quel (rognage silencieux au-delà de 40 cases accepté).
+
 ---
 
 ## TJ. Tour de jeu, portes et liaisons côté joueurs
