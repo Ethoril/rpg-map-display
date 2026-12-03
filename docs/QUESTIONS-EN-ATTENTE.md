@@ -1678,7 +1678,9 @@ les icônes ; l'effet reste entier.
 **Vérifié** : rien de tel n'existe chez nous. Réglage **local** au poste MJ, aucun événement réseau,
 aucune incidence joueurs. Petit.
 
-### G-5 ⛔ Garder la géométrie par fond, et savoir la reprendre du fichier — touche le §7
+### G-5 ❌ ABANDONNÉ, hors périmètre (03/12/2026) — garder la géométrie par fond, et savoir la reprendre du fichier
+
+> ❌ **Abandonné le 03/12/2026 par le mainteneur : « C'est jamais, il faut complètement le sortir du scope ».** Ce n'est pas un report. ⛔ Ne plus le reproposer. Le texte ci-dessous ne reste que pour l'histoire.
 
 **Aujourd'hui** : l'amendement UX-13 (CdC ~l.1014) dit que `level.replace` remplace le contenu d'un
 étage **« géométrie vidée »**, met les pions en réserve et réinitialise le brouillard.
@@ -1735,7 +1737,7 @@ autorisation, et la licence des cartes reste le domaine du mainteneur.
 2. **G-3, G-4, G-6** sont petites, sans événement réseau ni fichier nouveau : un oui suffit, chacune
    est un chantier court vérifiable par mutation.
 3. **G-2** est plus petite qu'annoncée (aucun manifeste touché) mais demande deux choix d'affichage.
-4. **G-5, G-7, G-8** touchent le §7 du CdC : ⛔ arrêt, rien ne se démarre sans arbitrage.
+4. **G-7, G-8** touchent le §7 du CdC : ⛔ arrêt, rien ne se démarre sans arbitrage. (G-5 : abandonné le 03/12/2026, hors périmètre.)
 
 > ## ✅ TRANCHÉ le 03/12/2026 — arbitrages du mainteneur sur G-1 à G-8 et D-3
 >
@@ -1743,12 +1745,12 @@ autorisation, et la licence des cartes reste le domaine du mainteneur.
 > - **G-2** : oui. La vue joueurs peint la vignette (`thumbUrl`) pendant le décodage du fond, floue plutôt que du noir ; rien pour un fond animé.
 > - **G-3** : oui (compte murs / portes / lumières par étage, lumières ajoutées à la ligne de confirmation).
 > - **G-4** : oui (case locale au poste MJ pour masquer les repères de portes et de lumières, effet inchangé).
-> - **G-5** : plus tard.
+> - **G-5** : ❌ abandonné, hors périmètre (03/12/2026, précisé le soir même : « jamais », pas un report). Ne plus le reproposer.
 > - **G-6** : oui (ordre des étages déduit du nom des fichiers, dit dans les avertissements).
 > - **G-7**, **G-8** : plus tard (aucun événement §7 créé).
 > - **D-3** : laissé tel quel (rognage silencieux au-delà de 40 cases accepté).
 >
-> 🚚 **Livré le 03/12/2026** sur la branche `claude/project-thread-b8vp9c` : G-2, G-3, G-4 et G-6 (détail dans la table « Suite produit » de `ETAT.md`). En attente du feu vert pour `main`.
+> 🚚 **Livré le 03/12/2026** sur la branche `claude/project-thread-b8vp9c` : G-2, G-3, G-4 et G-6 (détail dans la table « Suite produit » de `ETAT.md`), fusionnées sur `main` le 03/12/2026 (`2eb0507`).
 
 ---
 
