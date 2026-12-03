@@ -118,6 +118,22 @@ function createThumbnailAsync(image, entry) {
 }
 
 /**
+ * URL de la vignette préparée (320 px) d'un étage, ou `null` hors convention (G-2, arbitré le 03/12/2026).
+ *
+ * Vignette d'abord sur la vue joueurs : rien pour un fond animé (`videoUrl`), et rien hors de la
+ * convention `maps/generated/<id>.webp` → `maps/generated/<id>.thumb.webp` (échec ou absence =
+ * comportement d'avant, fond neutre).
+ *
+ * @param {{ id: string, imageUrl?: string|null, videoUrl?: string|null }} level
+ * @returns {string|null}
+ */
+export function thumbUrlForLevel(level) {
+  if (!level || !level.id || level.videoUrl) return null;
+  if (level.imageUrl !== `maps/generated/${level.id}.webp`) return null;
+  return `maps/generated/${level.id}.thumb.webp`;
+}
+
+/**
  * Fond de carte Canvas avec état explicite, cache LRU par URL, doublure basse résolution
  * et décodage asynchrone hors du chemin critique de rendu (Chantier P).
  */
@@ -158,6 +174,13 @@ export class BackgroundLayer {
     this.loadVersion = 0;
     /** @type {CacheEntry|null} */
     this.localEntry = null;
+    /** @type {string|null} */
+    this.previewUrl = null;
+    /** @type {HTMLImageElement|null} */
+    this.previewImage = null;
+    /** @type {BackgroundStatus} */
+    this.previewStatus = 'idle';
+    this.previewVersion = 0;
   }
 
   /**
@@ -275,6 +298,69 @@ export class BackgroundLayer {
   retry() {
     if (!this.currentUrl) return Promise.resolve();
     return this.load(this.currentUrl, { retry: true });
+  }
+
+  /**
+   * Charge (ou oublie) la vignette préparée (320 px) affichée tant que le fond plein n'est pas
+   * peignable (G-2, arbitré le 03/12/2026). Un échec de chargement de la vignette retombe en
+   * silence sur le comportement d'avant (fond neutre).
+   *
+   * @param {string|null|undefined} url
+   */
+  loadPreview(url) {
+    const nextUrl = url?.trim() ?? '';
+    if (!nextUrl) {
+      this.previewVersion++;
+      this.previewUrl = null;
+      this.previewImage = null;
+      this.previewStatus = 'idle';
+      return;
+    }
+    if (this.previewUrl === nextUrl) return;
+
+    const version = ++this.previewVersion;
+    this.previewUrl = nextUrl;
+    this.previewImage = null;
+    this.previewStatus = 'loading';
+
+    const image = this.imageFactory();
+    image.onload = () => {
+      if (this.previewVersion !== version || this.previewUrl !== nextUrl) return;
+      this.previewImage = image;
+      this.previewStatus = 'ready';
+      this.invalidate();
+    };
+    image.onerror = () => {
+      if (this.previewVersion !== version || this.previewUrl !== nextUrl) return;
+      // Échec = comportement d'avant : vignette inutilisable, rien de dessiné.
+      this.previewImage = null;
+      this.previewStatus = 'error';
+    };
+    image.src = nextUrl;
+  }
+
+  /**
+   * Peint la vignette préparée (320 px) cadrée comme le fond plein, floue parce qu'étirée (G-2).
+   *
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {number} width
+   * @param {number} height
+   * @private
+   */
+  _drawPreview(ctx, width, height) {
+    if (this.previewStatus !== 'ready' || !this.previewImage) return;
+    const sourceWidth = this.previewImage.naturalWidth || this.previewImage.width;
+    const sourceHeight = this.previewImage.naturalHeight || this.previewImage.height;
+    if (sourceWidth <= 0 || sourceHeight <= 0) return;
+    const scale = Math.min(width / sourceWidth, height / sourceHeight);
+    const drawWidth = sourceWidth * scale;
+    const drawHeight = sourceHeight * scale;
+    const drawX = (width - drawWidth) / 2;
+    const drawY = (height - drawHeight) / 2;
+    // Vignette d'abord (G-2) : floue parce qu'étirée depuis 320 px jusqu'à la taille de la carte.
+    ctx.filter = 'blur(6px)';
+    ctx.drawImage(this.previewImage, drawX, drawY, drawWidth, drawHeight);
+    ctx.filter = 'none';
   }
 
   /**
@@ -397,10 +483,13 @@ export class BackgroundLayer {
           // l'état ne redevient jamais froid, donc la doublure n'apparaît jamais.
           if (entry && entry.decodedAt !== TOUJOURS_CHAUDE) entry.decodedAt = now;
         } else {
-          // Chemin froid. La doublure si elle existe, sinon le fond neutre déjà peint — jamais un
-          // `drawImage` de l'image pleine taille, qui est précisément ce qui décode en synchrone.
+          // Chemin froid. La doublure si elle existe, sinon la vignette floue (G-2) si elle est
+          // prête, sinon le fond neutre déjà peint — jamais un `drawImage` de l'image pleine
+          // taille, qui est précisément ce qui décode en synchrone.
           if (entry.thumbnail) {
             ctx.drawImage(entry.thumbnail, drawX, drawY, drawWidth, drawHeight);
+          } else {
+            this._drawPreview(ctx, width, height);
           }
 
           if (!entry.decodePending) {
@@ -435,6 +524,10 @@ export class BackgroundLayer {
           }
         }
       }
+    } else if (this.status === 'loading') {
+      // Vignette d'abord (G-2, arbitré le 03/12/2026) : tant que le fond charge, on peint la
+      // vignette floue plutôt que l'aplat neutre (échec ou absence = comportement d'avant).
+      this._drawPreview(ctx, width, height);
     } else if (this.status === 'error' && options.role === 'gm') {
       ctx.fillStyle = '#fff';
       ctx.font = '16px sans-serif';

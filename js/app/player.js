@@ -4,7 +4,7 @@ import { initStage, renderLayerStack } from '../render/stage.js';
 import { Camera } from '../render/camera.js';
 import { FrameLoop } from '../render/frame.js';
 import { FrameProbe } from '../render/probe.js';
-import { BackgroundLayer } from '../render/layers/background.js';
+import { BackgroundLayer, thumbUrlForLevel } from '../render/layers/background.js';
 import { VideoBackdrop } from '../render/videoBackdrop.js';
 import { GridLayer } from '../render/layers/gridLayer.js';
 import { LightLayer } from '../render/layers/light.js';
@@ -597,6 +597,9 @@ export async function bootstrapPlayerApp(options = {}) {
     // DÉCOR lui-même qui s'en trouvait étiré, désaligné de la grille.
     const etendue = grid.mapExtent();
     void backgroundLayer.load(activeLevel.imageUrl);
+    // Vignette d'abord (G-2, arbitré le 03/12/2026) : vue joueurs seule, floue tant que le fond
+    // plein n'est pas peignable ; rien pour un fond animé, et un échec retombe sur le fond neutre.
+    backgroundLayer.loadPreview(thumbUrlForLevel(activeLevel));
 
     stage.context.save();
     stage.context.scale(stage.resolution, stage.resolution);
