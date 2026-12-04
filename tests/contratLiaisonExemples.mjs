@@ -32,9 +32,10 @@ export const TYPES_CARTE_VERS_OUTIL = Object.freeze([
   'map.impact', 'mount.accepted', 'mount.refused'
 ]);
 
-/** Les 16 marqueurs du contrat (§5). */
+/** Les 23 marqueurs du contrat (§5). */
 export const MARQUEURS = Object.freeze(['prone', 'stunned', 'unconscious', 'blinded', 'deafened', 'bleeding', 'surprised',
-  'entangled', 'ablaze', 'broken', 'poisoned', 'fatigued', 'tainted', 'fear', 'terror', 'frenzy']);
+  'entangled', 'ablaze', 'broken', 'poisoned', 'fatigued', 'tainted', 'fear', 'terror', 'frenzy',
+  'weakened', 'charmed', 'compelled', 'diseased', 'slowed', 'dazed', 'defenseless']);
 /** Causes de mort (§9.2). */
 export const CAUSES_MORT = Object.freeze(['blood', 'fire', 'magic', 'poison', 'decapitation', 'dismemberment']);
 /** Issues d'une attaque (§9.3), liste fermée : pas de `fumble`. */
@@ -106,7 +107,7 @@ function verifierMarqueurs(o, chemin, porteur) {
   const markers = porteur.markers;
   if (o.c(`${chemin}.markers`, Array.isArray(markers), 'une liste de marqueurs')) {
     markers.forEach((/** @type {unknown} */ m, /** @type {number} */ i) =>
-      o.c(`${chemin}.markers[${i}]`, MARQUEURS.includes(/** @type {string} */ (m)), `un des 16 marqueurs du contrat (§5), reçu ${JSON.stringify(m)}`));
+      o.c(`${chemin}.markers[${i}]`, MARQUEURS.includes(/** @type {string} */ (m)), `un des 23 marqueurs du contrat (§5), reçu ${JSON.stringify(m)}`));
     o.c(`${chemin}.markers`, new Set(markers).size === markers.length, 'une liste sans doublon');
   }
   const levels = porteur.markerLevels;
@@ -391,6 +392,8 @@ export const EXEMPLES = geler(/** @type {Exemple[]} */ ([
     message: deLOutil('token.add', pion({ ref: 'p:g', label: 'Gnoblar sauteur', speedCells: 3, runCells: 6, bondCells: 12, markers: ['prone'], hp: { current: 6, max: 6 } })) },
   { nom: 'token.state : PNJ blessé et sonné', effet: 'la carte met à jour PV, santé, marqueurs et niveaux du pion (§4)',
     message: deLOutil('token.state', { ...orc, hp: { current: 6, max: 10 }, health: 'wounded', markers: ['stunned', 'prone'], markerLevels: { stunned: 2 } }) },
+  { nom: 'token.state : créature de L’Ombre affaiblie et vulnérable', effet: 'la carte affiche les marqueurs des afflictions de L’Ombre du Seigneur Démon (§5)',
+    message: deLOutil('token.state', { ...orc, hp: { current: 4, max: 10 }, health: 'critical', markers: ['weakened', 'defenseless'], markerLevels: {} }) },
   { nom: 'token.state : PJ monté sur son destrier', effet: 'la carte fusionne le cavalier et sa monture en un pion à deux anneaux (§8.1)',
     message: deLOutil('token.state', { ...renaut, sizeCells: 2, speedCells: 8, runCells: 16, mounted: true,
       rider: { ref: 'p:h', label: 'Destrier', imageUrl: 'maps/tokens/destrier.webp', hp: { current: 20, max: 22 }, health: 'wounded', markers: [], markerLevels: {} } }) },
@@ -463,8 +466,8 @@ export const EXEMPLES_INVALIDES = geler(/** @type {ExempleInvalide[]} */ ([
     message: avec(exemple('fx.attack : coup paré, sans dégâts'), { payload: { attackerRef: 'p:o', targetRef: 'pj:c1', outcome: 'fumble' } }) },
   { nom: 'niveau de marqueur 1', erreur: 'payload.markerLevels.ablaze doit être un entier ≥ 2',
     message: avec(pnjBlesse, { payload: { ...pnjBlesse.payload, markers: ['ablaze'], markerLevels: { ablaze: 1 } } }) },
-  { nom: 'marqueur inconnu', erreur: 'payload.markers[0] doit être un des 16 marqueurs',
-    message: avec(pnjBlesse, { payload: { ...pnjBlesse.payload, markers: ['dazed'], markerLevels: {} } }) },
+  { nom: 'marqueur inconnu', erreur: 'payload.markers[0] doit être un des 23 marqueurs',
+    message: avec(pnjBlesse, { payload: { ...pnjBlesse.payload, markers: ['sidere'], markerLevels: {} } }) },
   { nom: 'PV absents', erreur: 'payload.hp doit être un objet', message: avec(pnjBlesse, { payload: { ...pnjBlesse.payload, hp: null } }) },
   { nom: 'champ de pion inconnu', erreur: 'payload.bondcells est un champ inconnu', message: avec(pnjBlesse, { payload: { ...pnjBlesse.payload, bondcells: 12 } }) },
   { nom: 'champ de pion manquant', erreur: 'payload.color doit être présent',

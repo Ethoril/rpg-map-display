@@ -214,6 +214,16 @@ const RECEPTION_CARTE = {
       assert.ok(c.publies.some(([type, payload]) => type === 'token.update' && payload.tokenId === 'o'), 'republié vers la tablette');
     },
   },
+  'token.state : créature de L’Ombre affaiblie et vulnérable': {
+    effet: (c) => {
+      const orc = c.pion('p:o');
+      assert.deepEqual(orc.hp, { current: 4, max: 10 });
+      assert.equal(orc.health, 'critical');
+      assert.deepEqual(orc.markers, ['weakened', 'defenseless']);
+      assert.deepEqual(orc.markerLevels, {});
+      assert.ok(c.publies.some(([type, payload]) => type === 'token.update' && payload.tokenId === 'o'), 'republié vers la tablette');
+    },
+  },
   'token.state : PJ monté sur son destrier': {
     effet: (c) => {
       const renaut = c.pion('pj:c1');

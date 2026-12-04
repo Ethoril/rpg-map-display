@@ -287,7 +287,7 @@ rpg-map-display/                  racine du dépôt — les deux postes de déve
 ├─ maps/                          [1a] images traitées, commitées. ⛔ Le POOL du mainteneur :
 │                                      aucun test ne le lit (FIXTURES.md §2bis)
 ├─ assets/
-│   ├─ icons/status/              [2]  les 16 icônes d'états, une par valeur de
+│   ├─ icons/status/              [2]  les 23 icônes d'états, une par valeur de
 │   │                                  `token.markers`. Le nom de fichier EST l'identifiant.
 │   │                                  Provenance, licence et normalisation : SOURCES.md du
 │   │                                  dossier. Contenu clos — cf. CdC §12 Q7
@@ -318,6 +318,7 @@ rpg-map-display/                  racine du dépôt — les deux postes de déve
 │   ├─ contratLiaisonExemples.mjs [Liaison v3] ⚙ COPIE des messages exemples du contrat de liaison et de leur validation de
 │   │                                  forme (tests/fixtures/liaison-carte-exemples.mjs de l'outil MJ, source unique). Ne pas
 │   │                                  modifier ici : tools/recopier-donnees-communes.mjs de l'outil MJ
+│   ├─ marqueursOmbre.test.mjs    [O0] sept marqueurs de L'Ombre du Seigneur Démon (afflictions du livre de base p. 41-42) : ids, libellés, catégories, icônes et exemples du contrat §5
 │                                      *.test.mjs → node:test (logique pure)
 │                                      *.spec.mjs → Playwright (navigateur, vrai Canvas)
 │                                      mountStage.mjs, mountTransport.mjs → sondes chargées

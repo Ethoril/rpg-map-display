@@ -1,11 +1,11 @@
 # Icônes d'états — provenance et attribution
 
-Les seize icônes de ce dossier viennent de **[game-icons.net](https://game-icons.net)**,
+Les vingt-trois icônes de ce dossier viennent de **[game-icons.net](https://game-icons.net)**,
 sous licence **[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)**.
 
 > Icônes par Carl Olsen, Delapouite, Lorc, Sbed, Skoll — game-icons.net — CC BY 3.0
 
-Quinze sur seize sont attribuables à un auteur nommé ; la seizième (`surprised`) vient
+Vingt-deux sur vingt-trois sont attribuables à un auteur nommé ; la vingt-troisième (`surprised`) vient
 du dossier `badges/` du dépôt, couvert par la même licence mais sans auteur individuel.
 
 Depuis R1-07, l'application publiée expose `attributions.html` depuis l'accueil et la vue MJ.
@@ -16,9 +16,11 @@ d'attribution livrée avec les fichiers.
 ## Table
 
 Le nom de fichier **est** l'identifiant attendu dans `token.markers`. Le jeu de valeurs est
-clos : seize, et le schéma doit rejeter tout le reste (CdC Q7, tranchée le 04/08/2026 à quatorze,
+clos : vingt-trois, et le schéma doit rejeter tout le reste (CdC Q7, tranchée le 04/08/2026 à quatorze,
 rouverte le 04/11/2026 par le contrat de liaison avec l'outil MJ : `fatigued` et `tainted`, dessins
-choisis par le mainteneur le 05/11/2026 ; leur taux d'encre n'a pas été mesuré).
+choisis par le mainteneur le 05/11/2026 ; leur taux d'encre n'a pas été mesuré). Ajoutées pour
+L'Ombre du Seigneur Démon (afflictions du livre de base, p. 41-42), les sept dernières ont leurs
+dessins choisis par le mainteneur le 04/12/2026.
 
 Les dessins ont été revus le 05/08/2026 : **six cases sur quatorze ont changé de tracé** (★),
 cinq sur l'avis de l'illustratrice consultée et la sixième (`bleeding`) après une seconde
@@ -43,6 +45,13 @@ liste close.
 | `terror` ★ | Terreur | [`skoll/burning-skull`](https://game-icons.net/1x1/skoll/burning-skull.html) | Skoll |
 | `fatigued` | Exténué | [`lorc/despair`](https://game-icons.net/1x1/lorc/despair.html) | Lorc |
 | `tainted` | Souillé | [`delapouite/fly`](https://game-icons.net/1x1/delapouite/fly.html) | Delapouite |
+| `weakened` | Affaibli | [`lorc/broken-bone`](https://game-icons.net/1x1/lorc/broken-bone.html) | Lorc |
+| `charmed` | Charmé | [`lorc/charm`](https://game-icons.net/1x1/lorc/charm.html) | Lorc |
+| `compelled` | Contraint | [`lorc/puppet`](https://game-icons.net/1x1/lorc/puppet.html) | Lorc |
+| `diseased` | Malade | [`lorc/vomiting`](https://game-icons.net/1x1/lorc/vomiting.html) | Lorc |
+| `slowed` | Ralenti | [`lorc/snail`](https://game-icons.net/1x1/lorc/snail.html) | Lorc |
+| `dazed` | Stupéfait | [`lorc/brain-freeze`](https://game-icons.net/1x1/lorc/brain-freeze.html) | Lorc |
+| `defenseless` | Vulnérable | [`lorc/broken-shield`](https://game-icons.net/1x1/lorc/broken-shield.html) | Lorc |
 
 Trois lignes de cette table demandent une explication, sans quoi elles se liront comme des
 erreurs :
@@ -78,7 +87,7 @@ erreurs :
 ## Installation
 
 ```sh
-node scripts/install-status-icons.mjs              # les seize
+node scripts/install-status-icons.mjs              # les vingt-trois
 node scripts/install-status-icons.mjs broken fear  # seulement celles-là
 ```
 

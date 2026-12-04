@@ -31,8 +31,8 @@ test('O0 : vingt-trois marqueurs, les seize anciens d’abord et dans le même o
 
 test('O0 : libellé français, catégorie et icône de chaque nouveau marqueur', () => {
   for (const [id, attendu] of Object.entries(NOUVEAUX)) {
-    assert.equal(STATUS_MARKER_LABEL_FR[id], attendu.label, id);
-    assert.equal(STATUS_MARKER_CATEGORY[id], attendu.category, id);
+    assert.equal(/** @type {Record<string, string>} */ (STATUS_MARKER_LABEL_FR)[id], attendu.label, id);
+    assert.equal(/** @type {Record<string, string>} */ (STATUS_MARKER_CATEGORY)[id], attendu.category, id);
     assert.equal(ICONS[id]?.source, attendu.source, id);
     const fichier = new URL(`../assets/icons/status/${id}.svg`, import.meta.url);
     assert.ok(existsSync(fichier), `${id}.svg installé`);
@@ -58,7 +58,10 @@ test('O0 : le contrat de liaison (§5) et ses exemples connaissent les sept marq
   for (const [id, attendu] of Object.entries(NOUVEAUX)) {
     assert.ok(section5.includes(`\`${id}\``) && section5.includes(attendu.label), `contrat §5 : ${id}`);
   }
-  const base = EXEMPLES.find(e => e.nom.startsWith('token.state : PNJ blessé')).message;
+  const exemple = EXEMPLES.find(e => e.nom.startsWith('token.state : PNJ blessé'));
+  assert.ok(exemple);
+  const base = exemple.message;
+  /** @param {string[]} markers */
   const etat = (markers) => ({ ...base, payload: { ...base.payload, markers, markerLevels: {} } });
   assert.deepEqual(validerMessage(etat(['weakened', 'defenseless', 'charmed', 'compelled', 'diseased', 'slowed', 'dazed'])), []);
   assert.ok(validerMessage(etat(['sidere'])).length > 0, 'marqueur inconnu refusé');

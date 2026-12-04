@@ -819,7 +819,7 @@ boule de feu ? » — en le rendant visible de tous sur l'écran partagé.
     speedCells: 6,                      // portée des cases atteignables
     playerMovable: true, locked: false,
     elevation: 0,                       // badge affiché, sans effet géométrique
-    markers: [],                        // ['poisoned', 'prone', …] — jeu clos à 16 marqueurs
+    markers: [],                        // ['poisoned', 'prone', …] — jeu clos à 23 marqueurs
     mounted: false,                     // à cheval : budget ×2, aucun portail ni liaison (§5.3bis, C-9)
     hp: null,                           // ou { current: 14, max: 28 } (Chantier Q)
     health: 'unharmed'                  // 'unharmed'|'wounded'|'critical' (PNJ uniquement)
@@ -1661,7 +1661,11 @@ Critères :
    autorité ; le nom de fichier est l'identifiant. Voir `TRANCHE-L09-MARQUEURS.md`.
    **Rouverte le 04/11/2026** par le contrat de liaison avec l'outil MJ (§11.5) : + exténué
    (`fatigued`) et souillé (`tainted`), seize états ; niveau d'un état cumulable en chiffre sur
-   le badge, dès 2 (`markerLevels`, pion lié).
+   le badge, dès 2 (`markerLevels`, pion lié). Le 04/12/2026, sept marqueurs sont ajoutés pour
+   L'Ombre du Seigneur Démon (afflictions du livre de base p. 41-42) : affaibli (`weakened`),
+   charmé (`charmed`), contraint (`compelled`), malade (`diseased`), ralenti (`slowed`),
+   stupéfait (`dazed`), vulnérable (`defenseless`), vingt-trois états ; icônes choisies par le
+   mainteneur le 04/12/2026.
    > La question demandait d'attendre « une séance réelle ». Elle a été tranchée avant, par le
    > mainteneur, sur les états qu'il voit à sa table — ce qui était l'objet de l'attente. Ce
    > que la séance dira encore : l'**ordre de troncature** quand un pion porte plus de trois

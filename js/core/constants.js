@@ -287,6 +287,13 @@ export const STATUS_MARKER_IDS = /** @type {const} */ ([
   'poisoned',
   'tainted',
   'surprised',
+  'weakened',
+  'charmed',
+  'compelled',
+  'diseased',
+  'slowed',
+  'dazed',
+  'defenseless',
 ]);
 
 /** @typedef {typeof STATUS_MARKER_IDS[number]} StatusMarker */
@@ -315,6 +322,13 @@ export const STATUS_MARKER_CATEGORY = {
   poisoned: 'damage',
   tainted: 'damage',
   surprised: 'control',
+  weakened: 'control',
+  charmed: 'mind',
+  compelled: 'mind',
+  diseased: 'damage',
+  slowed: 'control',
+  dazed: 'control',
+  defenseless: 'control',
 };
 
 /**
@@ -364,6 +378,13 @@ export const STATUS_MARKER_LABEL_FR = {
   poisoned: 'Empoisonné',
   tainted: 'Souillé',
   surprised: 'Surpris',
+  weakened: 'Affaibli',
+  charmed: 'Charmé',
+  compelled: 'Contraint',
+  diseased: 'Malade',
+  slowed: 'Ralenti',
+  dazed: 'Stupéfait',
+  defenseless: 'Vulnérable',
 };
 
 /**
