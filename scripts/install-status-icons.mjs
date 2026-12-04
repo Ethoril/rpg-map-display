@@ -55,6 +55,15 @@ export const ICONS = {
   // Contrat de liaison outil MJ §5 (Q7 rouverte) : dessins choisis par le mainteneur le 05/11/2026.
   fatigued: { label: 'Exténué', source: 'lorc/despair', author: 'Lorc' },
   tainted: { label: 'Souillé', source: 'delapouite/fly', author: 'Delapouite' },
+  // L'Ombre du Seigneur Démon (outil MJ, lot O0) : afflictions du livre de base p. 41-42 sans marqueur ;
+  // dessins choisis par le mainteneur le 04/12/2026.
+  weakened: { label: 'Affaibli', source: 'lorc/broken-bone', author: 'Lorc' },
+  charmed: { label: 'Charmé', source: 'lorc/charm', author: 'Lorc' },
+  compelled: { label: 'Contraint', source: 'lorc/puppet', author: 'Lorc' },
+  diseased: { label: 'Malade', source: 'lorc/vomiting', author: 'Lorc' },
+  slowed: { label: 'Ralenti', source: 'lorc/snail', author: 'Lorc' },
+  dazed: { label: 'Stupéfait', source: 'lorc/brain-freeze', author: 'Lorc' },
+  defenseless: { label: 'Vulnérable', source: 'lorc/broken-shield', author: 'Lorc' },
 };
 
 /**
