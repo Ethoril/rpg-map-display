@@ -1711,8 +1711,11 @@ préparation seulement.
 > **Cadrée** : `docs/CADRAGE-G7-G8-2026-12-04.md` §1, et recensement de 40 cas tirés des livres
 > (Warhammer 4e, Cthulhu 7e, Imperium Maledictum, L'Ombre du Seigneur Démon), livre, page et
 > citation à l'appui : `docs/RECENSEMENT-ZONES-G7-2026-12-04.md`. Mécanique générique : un gabarit
-> cercle qui porte l'identifiant d'un pion. ⛔ Rien de codé ; nom réseau et ordre des lots à
-> trancher (cadrage §3).
+> cercle qui porte l'identifiant d'un pion. ⛔ Rien de codé.
+>
+> ✅ **TRANCHÉ le 04/12/2026** (cadrage §3) : `template.place` étendu (`attachedTo`, `obscures`),
+> aucun nom nouveau ; zone centrée sans mouvement dit : choix du MJ à la pose, « fixe » par
+> défaut ; trois lots (carte seule, ténèbres, liaison `mj.aura` en version 3).
 
 
 Cercle ou carré qui suit le pion, et qui peut cacher les pions à l'intérieur. Utile en combat.
@@ -1721,8 +1724,10 @@ précisément le genre de décision qui s'arrête. Grande, à discuter.
 
 ### G-8 📋 Dessin à main levée du MJ, caché par le brouillard — cadrée le 04/12/2026, au backlog après L'Ombre du Seigneur Démon
 
-> **Cadrée** : `docs/CADRAGE-G7-G8-2026-12-04.md` §2. ⛔ Rien de codé ; noms d'événements à trancher
-> (cadrage §3).
+> **Cadrée** : `docs/CADRAGE-G7-G8-2026-12-04.md` §2. ⛔ Rien de codé.
+>
+> ✅ **TRANCHÉ le 04/12/2026** (cadrage §3) : trait publié au relâcher, gardé par étage, effacé
+> trait par trait ; `drawing.add`, `drawing.remove`, `drawing.clear`.
 
 
 Visible en direct côté joueurs, masqué par le brouillard comme le reste du décor. Cohérent avec une
