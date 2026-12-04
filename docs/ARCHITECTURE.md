@@ -383,6 +383,10 @@ rpg-map-display/                  racine du dépôt — les deux postes de déve
     │                              ligne au 27/11/2026
     ├─ Fiche-Interface-MJ-2026-11-27.pdf fiche imprimable du panneau MJ : piloter la carte
     │                              en séance
+    ├─ CADRAGE-G7-G8-2026-12-04.md cadrage des zones attachées à un pion (G-7) et du dessin
+    │                              à main levée du MJ (G-8) ; au backlog, rien de codé
+    ├─ RECENSEMENT-ZONES-G7-2026-12-04.md les 40 cas de zones attachées tirés des livres,
+    │                              livre, page et citation
     └─ ETAT.md                    avancement, reprise, corrections du plan
 ```
 

@@ -1706,13 +1706,24 @@ moitié : la préparation sait humaniser `manoir-rdc` en `Manoir — RDC` et con
 déjà la règle « une suggestion silencieuse est un ordre déguisé » (~l.524). Petit, outil de
 préparation seulement.
 
-### G-7 ⛔ Zones attachées à un pion — nouvel événement §7
+### G-7 📋 Zones attachées à un pion — cadrée le 04/12/2026, au backlog après L'Ombre du Seigneur Démon
+
+> **Cadrée** : `docs/CADRAGE-G7-G8-2026-12-04.md` §1, et recensement de 40 cas tirés des livres
+> (Warhammer 4e, Cthulhu 7e, Imperium Maledictum, L'Ombre du Seigneur Démon), livre, page et
+> citation à l'appui : `docs/RECENSEMENT-ZONES-G7-2026-12-04.md`. Mécanique générique : un gabarit
+> cercle qui porte l'identifiant d'un pion. ⛔ Rien de codé ; nom réseau et ordre des lots à
+> trancher (cadrage §3).
+
 
 Cercle ou carré qui suit le pion, et qui peut cacher les pions à l'intérieur. Utile en combat.
 Nouvel objet réseau, donc nouvel événement au §7 : ⛔ ne rien démarrer, et le nom de l'événement est
 précisément le genre de décision qui s'arrête. Grande, à discuter.
 
-### G-8 ⛔ Dessin à main levée du MJ, caché par le brouillard — nouvel événement §7
+### G-8 📋 Dessin à main levée du MJ, caché par le brouillard — cadrée le 04/12/2026, au backlog après L'Ombre du Seigneur Démon
+
+> **Cadrée** : `docs/CADRAGE-G7-G8-2026-12-04.md` §2. ⛔ Rien de codé ; noms d'événements à trancher
+> (cadrage §3).
+
 
 Visible en direct côté joueurs, masqué par le brouillard comme le reste du décor. Cohérent avec une
 vue joueurs passive (rien à manipuler du côté tablette). Nouvel événement §7 : même arrêt que G-7.
@@ -1748,6 +1759,7 @@ autorisation, et la licence des cartes reste le domaine du mainteneur.
 > - **G-5** : ❌ abandonné, hors périmètre (03/12/2026, précisé le soir même : « jamais », pas un report). Ne plus le reproposer.
 > - **G-6** : oui (ordre des étages déduit du nom des fichiers, dit dans les avertissements).
 > - **G-7**, **G-8** : plus tard (aucun événement §7 créé).
+>   📋 **Cadrées le 04/12/2026**, au backlog, **après L'Ombre du Seigneur Démon** : `docs/CADRAGE-G7-G8-2026-12-04.md`. Toujours aucun événement §7 créé.
 > - **D-3** : laissé tel quel (rognage silencieux au-delà de 40 cases accepté).
 >
 > 🚚 **Livré le 03/12/2026** sur la branche `claude/project-thread-b8vp9c` : G-2, G-3, G-4 et G-6 (détail dans la table « Suite produit » de `ETAT.md`), fusionnées sur `main` le 03/12/2026 (`2eb0507`).
