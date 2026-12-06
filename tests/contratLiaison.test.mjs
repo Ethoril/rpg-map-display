@@ -174,7 +174,16 @@ const RECEPTION_CARTE = {
     effet: (c) => {
       assert.equal(c.lien.activeTurn(), 'pj:c1');
       assert.equal(store.getTurn()?.tokenId, 'u');
-      assert.deepEqual(c.publies.filter(([type]) => type === 'turn.select').at(-1), ['turn.select', { tokenId: 'u', spentCells: 0 }]);
+      // Frise (ajout du 06/12/2026) : l'ordre des `ref` devient celui des pions ; ce plateau d'exemple n'a pas de vision calculée.
+      assert.deepEqual(c.publies.filter(([type]) => type === 'turn.select').at(-1), ['turn.select', { tokenId: 'u', spentCells: 0, order: ['u', 'o', 'h'], activeIndex: 0, round: 1 }]);
+    },
+  },
+  'mj.turn : ordre du tour, acteur hors scène': {
+    effet: (c) => {
+      assert.equal(c.lien.activeTurn(), null);
+      assert.equal(store.getTurn(), null, 'aucun pion entouré');
+      // `p:g` n'est pas sur la carte : il reste à son rang, en `null` (cartouche « ? »).
+      assert.deepEqual(c.publies.filter(([type]) => type === 'turn.select').at(-1), ['turn.select', { tokenId: null, order: ['o', null], activeIndex: null, round: 2 }]);
     },
   },
   'mj.turn : hors tour': {

@@ -13,6 +13,8 @@
 // Deux silences du contrat suivent le code des deux côtés (décision du MJ, 02/12/2026) : `sizeCells`, `speedCells`,
 // `runCells` et `visionDim` peuvent valoir `null` (Cthulhu, Imperium : la carte garde sa valeur), et `fx.attack` admet
 // `damage: 0` (la carte ne chiffre alors rien).
+// Ajout compatible du 06/12/2026 (version 3 inchangée) : `mj.turn` admet deux champs facultatifs, `order` (liste sans
+// doublon des `ref` de l’ordre du tour) et `round` (entier ≥ 1) ; absents, la carte n’affiche aucune frise.
 
 /** Version du contrat que ces exemples décrivent (contrat §2.3, `LIAISON_CARTE.version`). */
 export const VERSION_LIAISON = 3;
@@ -191,8 +193,13 @@ const CHARGES = Object.freeze({
   },
   'mj.engagements': (p, o) => { o.inconnus('payload', p, ['pairs']); verifierPaires(o, 'payload.pairs', p.pairs); },
   'mj.turn': (p, o) => {
-    o.inconnus('payload', p, ['ref']);
+    o.inconnus('payload', p, ['ref', 'order', 'round']);
     o.c('payload.ref', 'ref' in p && (p.ref === null || estRef(p.ref)), 'la ref du participant actif, ou null hors tour (§10)');
+    if ('order' in p && o.c('payload.order', Array.isArray(p.order), 'la liste des ref de l’ordre du tour, vide comprise (§10)')) {
+      p.order.forEach((/** @type {any} */ ref, /** @type {number} */ i) => o.c(`payload.order[${i}]`, estRef(ref), 'une ref de pion lié (§10)'));
+      o.c('payload.order', new Set(p.order).size === p.order.length, 'une liste sans doublon (§10)');
+    }
+    if ('round' in p) o.c('payload.round', estEntier(p.round, 1), `un entier ≥ 1 s’il est présent (§10), reçu ${JSON.stringify(p.round)}`);
   },
   'token.add': (p, o) => verifierPion(o, 'payload', p),
   'token.state': (p, o) => verifierPion(o, 'payload', p),
@@ -376,7 +383,9 @@ export const EXEMPLES = geler(/** @type {Exemple[]} */ ([
     message: deLOutil('mj.engagements', { pairs: [['pj:c1', 'p:o']] }) },
   { nom: 'mj.engagements : aucun engagement', effet: 'la carte efface les traits périmés (§10)', message: deLOutil('mj.engagements', { pairs: [] }) },
   { nom: 'mj.turn : participant actif', effet: 'la carte cerne le pion actif sur l’écran MJ et republie turn.select (§10)',
-    message: deLOutil('mj.turn', { ref: 'pj:c1' }) },
+    message: deLOutil('mj.turn', { ref: 'pj:c1', order: ['pj:c1', 'p:o', 'p:h'], round: 1 }) },
+  { nom: 'mj.turn : ordre du tour, acteur hors scène', effet: 'la carte affiche la frise du round sans entourer aucun pion (§10)',
+    message: deLOutil('mj.turn', { ref: null, order: ['p:o', 'p:g'], round: 2 }) },
   { nom: 'mj.turn : hors tour', effet: 'la carte n’entoure plus aucun pion (§10)', message: deLOutil('mj.turn', { ref: null }) },
   { nom: 'token.add : PNJ qui entre en scène', effet: 'la carte crée le pion lié dans la réserve (§7)',
     message: deLOutil('token.add', pion({ ref: 'p:g', label: 'Gnoblar sauteur', speedCells: 3, runCells: 6, bondCells: 12, markers: ['prone'], hp: { current: 6, max: 6 } })) },
@@ -463,6 +472,12 @@ export const EXEMPLES_INVALIDES = geler(/** @type {ExempleInvalide[]} */ ([
   { nom: 'pion monté sans monture', erreur: 'payload.rider doit être la monture fusionnée',
     message: avec(pnjBlesse, { payload: { ...pnjBlesse.payload, mounted: true, rider: null } }) },
   { nom: 'tour sur une ref non textuelle', erreur: 'payload.ref doit être la ref du participant actif', message: avec(exemple('mj.turn : participant actif'), { payload: { ref: 42 } }) },
+  { nom: 'round de tour à 0', erreur: 'payload.round doit être un entier ≥ 1',
+    message: avec(exemple('mj.turn : participant actif'), { payload: { ref: 'pj:c1', round: 0 } }) },
+  { nom: 'ordre du tour avec ref en double', erreur: 'payload.order doit être une liste sans doublon',
+    message: avec(exemple('mj.turn : participant actif'), { payload: { ref: 'pj:c1', order: ['p:o', 'p:o'] } }) },
+  { nom: 'ordre du tour hors refs de pions liés', erreur: 'payload.order[1] doit être une ref de pion lié',
+    message: avec(exemple('mj.turn : participant actif'), { payload: { ref: 'pj:c1', order: ['pj:c1', 7] } }) },
   { nom: 'PJ retiré', erreur: 'payload.ref doit être la ref d’un pion non PJ', message: avec(exemple('token.remove : PNJ retiré de la scène'), { payload: { ref: 'pj:c1' } }) },
   { nom: 'libellé de point d’impact trop long', erreur: 'payload.label doit être un texte de 40 caractères au plus',
     message: avec(exemple('mj.impactQuery : point d’impact d’un sort de zone'), { payload: { queryId: 'iq-1', label: 'x'.repeat(41), radiusCells: 3, casterRef: null } }) },
