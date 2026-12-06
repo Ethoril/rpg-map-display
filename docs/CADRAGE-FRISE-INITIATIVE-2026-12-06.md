@@ -1,9 +1,12 @@
 # Cadrage frise d'initiative sur la tablette des joueurs — 06/12/2026
 
-> **Statut : cadrage, rien n'est codé, contrat non modifié, aucun événement §7 inscrit.**
-> D2 et D3 sont retenues en option (a) par le coordinateur du projet le 06/12/2026 (points
-> techniques) ; le nom d'événement de D3 reste à confirmer par le mainteneur avant toute
-> inscription au §7. D1, D4, D5, D6 et D7 sont en attente du mainteneur. Demande du mainteneur (David, 06/12/2026, verbatim) : ⭐ « il faut prévoir la
+> **Statut : cadré, rien n'est codé, contrat non modifié.**
+> ✅ **Tranché le 06/12/2026** par le mainteneur (cartes de décision) : **D1 a, D3 a, D4 b, D5 b,
+> D6 a, D7 a**. D2 retenue en option (a) par le coordinateur du projet (point technique). D3 a :
+> on étend `turn.select`, aucun événement nouveau ; comme pour G-7 et G-8, l'extension s'inscrit
+> au §7 du cahier des charges **au premier lot**, avec le code, pour que le CdC ne décrive pas un
+> protocole qui n'existe pas encore.
+> Demande du mainteneur (David, 06/12/2026, verbatim) : ⭐ « il faut prévoir la
 > possbilité d'un cartouche avec un ? quand c'est au tour d'un pnj/ennemi que les joueurs ne
 > voient pas ».
 
@@ -66,9 +69,11 @@ CLAUDE.md, et s'imposent à la frise telle quelle.
 ## 3. Décisions à trancher
 
 Chaque décision liste ses options, la **recommandée en premier** et marquée « (recommandé) »,
-avec une ligne de conséquence par option.
+avec une ligne de conséquence par option. Le choix retenu est noté en tête de chaque décision.
 
 ### D1 — Le non-objectif « ni initiative » du CdC
+
+✅ **Tranché le 06/12/2026 : (a).** Le CdC sera amendé au premier lot.
 
 Le CdC (ligne 51) liste « ni initiative » parmi les non-objectifs. La frise ne calcule rien :
 elle affiche ce que l'outil envoie.
@@ -80,6 +85,8 @@ elle affiche ce que l'outil envoie.
   du 06/12/2026 reste sans réponse.
 
 ### D2 — Le message outil → carte
+
+✅ **Retenu le 06/12/2026 : (a)**, par le coordinateur (point technique).
 
 Aujourd'hui, seul `mj.turn { ref }` existe (révision du 21/11/2026).
 
@@ -96,6 +103,8 @@ Aujourd'hui, seul `mj.turn { ref }` existe (révision du 21/11/2026).
 
 ### D3 — La republication vers la tablette (le nom est une décision du mainteneur)
 
+✅ **Tranché le 06/12/2026 : (a)**, confirmé par le mainteneur.
+
 CLAUDE.md est formel : un nom d'événement inscrit au §7 du CdC est une décision du mainteneur.
 
 - **(a) (recommandé)** Étendre `turn.select` : `turn.select { tokenId, spentCells?, order?:
@@ -106,6 +115,9 @@ CLAUDE.md est formel : un nom d'événement inscrit au §7 du CdC est une décis
   à inscrire au §7, et deux événements à tenir cohérents côté tablette.
 
 ### D4 — Ce que les joueurs voient d'un PNJ/ennemi non vu (le « ? » de David)
+
+✅ **Tranché le 06/12/2026 : (b)**, contre la recommandation : le « ? » reste **toujours à son
+rang**. Le mainteneur accepte que la frise révèle le nombre d'invisibles et leur rang.
 
 - **(a) (recommandé)** Absent de la frise hors de son tour ; pendant son tour, un cartouche
   « ? » occupe la place active et la légende lit « Tour de ? ». — Conséquence : les joueurs
@@ -118,6 +130,9 @@ CLAUDE.md est formel : un nom d'événement inscrit au §7 du CdC est une décis
   c'est le statu quo implicite, écarté par la demande du 06/12/2026 ; noté pour mémoire.
 
 ### D5 — Définition de « non vu »
+
+✅ **Tranché le 06/12/2026 : (b)**, contre la recommandation : masqué, en réserve, sur un autre
+étage **ou hors de la vision des PJ** (brouillard).
 
 Ne concerne que les pions **non PJ** (`kind: 'npc'`) : un PJ figure toujours dans la frise, même
 sur un autre étage ou en réserve, puisque les joueurs savent où est leur personnage. Une monture
@@ -133,6 +148,8 @@ le pion monté est sur la table, et elle prend le portrait du pion monté.
 
 ### D6 — Source du portrait
 
+✅ **Tranché le 06/12/2026 : (a).**
+
 `token.state` porte déjà `label`, `camp`, `imageUrl` et `formImageUrl` (§4 et §6 du contrat) ;
 sans image, la carte dessine un disque à la couleur du camp avec les initiales du `label`.
 
@@ -144,6 +161,9 @@ sans image, la carte dessine un disque à la couleur du camp avec les initiales 
   contrat, travail supplémentaire dans l'outil, deux images à entretenir par pion.
 
 ### D7 — Placement et persistance sur la tablette (conflit avec la règle Zero-UI)
+
+✅ **Tranché le 06/12/2026 : (a).** La règle « aucune interface hors overlay transitoire » sera
+amendée au premier lot, pour ce seul bandeau.
 
 La vue joueurs n'admet aucune UI hors overlay transitoire (CLAUDE.md, CdC) ; la frise
 permanente en est une.
@@ -167,7 +187,7 @@ permanente en est une.
 | Imperium Maledictum | `imperium/rencontre.js`, `ordre` / `indexTour`, `acteurCourant` | idem |
 | L'Ombre du Seigneur Démon | aucun module : le registre des jeux de l'outil (`js/core/jeux.js`) ne liste que warhammer, cthulhu et imperium | prévu, sans module ; la frise arrivera avec son module, rien à faire maintenant |
 
-## 5. Ébauche de contrat (conditionnelle aux options recommandées de D2 et D3)
+## 5. Ébauche de contrat (options retenues de D2 et D3)
 
 Texte seulement : ce cadrage ne modifie pas le contrat. La ligne de révision à ajouter **dans
 les deux copies identiques** (`rpg-map-display/docs/CONTRAT-LIAISON-OUTIL-MJ.md` et
@@ -191,9 +211,15 @@ Règles de l'ébauche :
   `null` dans ce cas) : sans cela, un ennemi actif resté en réserve ne pourrait pas donner
   « Tour de ? ». Sans effet sur le halo MJ, qui ne trouve simplement aucun pion. Le `ref` de
   l'actif figure toujours dans `order` (envoi groupé, D2a).
-- `turn.select { tokenId, spentCells?, order?: (string|null)[] }` : `order` en `tokenId` déjà
-  filtrés ; `null` marque le cartouche « ? » à la place de l'actif non vu (D4a), et n'apparaît
-  qu'à cette place. `tokenId` reste `null` dans ce cas : la tablette n'apprend pas quel pion agit.
+- `turn.select { tokenId, spentCells?, order?: (string|null)[], activeIndex?: number }` (D3a) : `order` en `tokenId` déjà filtrés, un `null` à chaque rang d'un pion non
+  vu (D4b : cartouche « ? » à son rang) ; `activeIndex` désigne le rang actif, nécessaire puisque
+  plusieurs `null` peuvent coexister. Actif non vu : `tokenId` reste `null`, la tablette
+  n'apprend pas quel pion agit.
+- **Visibilité mouvante (D5b).** « Hors de la vision des PJ » se calcule sur le Mac, seul nœud
+  autoritaire de la vision, au moment du calcul du brouillard (sur mutation du store, jamais dans
+  la boucle de rendu). Un pion qui entre dans la vision ou en sort change de cartouche **en cours
+  de tour** : la carte republie alors l'ordre filtré, et seulement si le filtrage a changé. Un
+  pion vu une fois puis perdu de vue redevient « ? ».
 - Disposition (au lot, d'après la capture) : l'actif en tête à gauche, les suivants dans l'ordre
   du tour, puis le début du round suivant.
 
@@ -202,10 +228,12 @@ Règles de l'ébauche :
 - CA1 — pendant un combat lié Warhammer, la tablette affiche la frise dans l'ordre envoyé par
   l'outil, le combattant actif surligné, légende « Tour de X ».
 - CA2 — à chaque changement de tour, la frise et la légende se mettent à jour sans rechargement.
-- CA3 — un participant `hidden` ou en réserve n'apparaît pas dans la frise ; pendant son tour,
-  un cartouche « ? » occupe la place active et la légende lit « Tour de ? ».
-- CA4 — un pion situé sur un autre étage que celui affiché sur la tablette n'apparaît pas dans
-  la frise (D5a).
+- CA3 — un participant non PJ `hidden` ou en réserve figure dans la frise par un cartouche
+  « ? » à son rang ; pendant son tour, ce cartouche est surligné et la légende lit « Tour de ? »
+  (D4b).
+- CA4 — même cartouche « ? » pour un pion non PJ sur un autre étage que celui affiché sur la
+  tablette, ou hors de la vision des PJ (D5b) ; il devient portrait dès qu'il entre dans la
+  vision, et redevient « ? » s'il en sort, sans rechargement.
 - CA4bis — un PJ en réserve ou sur un autre étage figure dans la frise ; un cavalier monté y
   figure avec le portrait du pion monté, sa monture n'y prend pas de cartouche « ? ».
 - CA4ter — un ennemi actif non posé donne « Tour de ? » (le `ref` de l'actif est envoyé même non
@@ -222,8 +250,9 @@ Règles de l'ébauche :
 ## 7. Lots
 
 1. **Lot carte d'abord** (la carte est publiée avant l'outil) : réception de `order` dans
-   `mj.turn`, filtrage (D4/D5), republication dans `turn.select`, affichage du bandeau (D7),
-   portraits (D6), critères CA1…CA8.
+   `mj.turn`, filtrage (D4b/D5b), republication vers la tablette par `turn.select` étendu (D3a), affichage du bandeau
+   (D7a), portraits (D6a), critères CA1…CA8 ; amendements du CdC (D1, D7) et inscription de
+   l'extension de `turn.select` au §7.
 2. **Lot outil ensuite** : calcul et envoi de `order` / `round` par l'outil MJ pour Warhammer,
    Cthulhu et Imperium Maledictum ; L'Ombre du Seigneur Démon avec l'arrivée de son module.
 3. **Contrat** : les deux copies modifiées identiquement le même jour, version 3 inchangée
