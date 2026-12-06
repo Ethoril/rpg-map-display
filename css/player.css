@@ -108,6 +108,90 @@ canvas {
   outline-offset: 2px;
 }
 
+/* ── Bandeau d'initiative de la vue joueurs (frise, 06/12/2026) ─────────────────────────────
+   Seule interface permanente de la vue joueurs (amendement de la règle « overlay transitoire »),
+   en lecture seule : `pointer-events: none` laisse tout geste à la carte (un doigt qui glisse
+   dessus reste un pan). Sous la barre d'étages quand elle est visible (décalage posé en JS),
+   et à gauche du bouton plein écran. */
+#player-turn-strip {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 112px;
+  z-index: 4;
+  display: none;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px 8px;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+  background: rgba(0, 0, 0, 0.35);
+}
+
+.player-turn-caption {
+  font-size: 0.9rem;
+  font-weight: bold;
+  color: #eee;
+  white-space: nowrap;
+}
+
+.player-turn-cards {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.player-turn-card {
+  flex: 0 0 auto;
+  width: 40px;
+  height: 40px;
+  box-sizing: border-box;
+  border: 2px solid rgba(255, 255, 255, 0.45);
+  border-radius: 6px;
+  overflow: hidden;
+  opacity: 0.8;
+}
+
+.player-turn-card-active {
+  width: 52px;
+  height: 52px;
+  border-color: #d9a84e;
+  box-shadow: 0 0 0 2px rgba(217, 168, 78, 0.55);
+  opacity: 1;
+}
+
+.player-turn-portrait {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  font-size: 0.85rem;
+  font-weight: bold;
+  color: #fff;
+}
+
+.player-turn-portrait img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.player-turn-card-unknown .player-turn-portrait {
+  background: #3a3f47;
+  font-size: 1.3rem;
+}
+
+.player-turn-round {
+  flex: 0 0 auto;
+  padding: 0 6px;
+  font-size: 0.75rem;
+  color: #cfc7b8;
+  border-left: 1px solid rgba(255, 255, 255, 0.45);
+}
+
 /* ── Bande de sélection de la vue joueurs (C-9) ─────────────────────────────────────────────
    Cinquième dérogation de CONVENTIONS.md §8 n°2 : elle n'existe que tant qu'un pion est
    sélectionné (`display` piloté par js/ui/player/selectionStrip.js). Bord droit, centrée

@@ -20,6 +20,8 @@ import { FxLayer, parseFx, prefersReducedMotion, shouldPlayFx } from '../render/
 import { decodeFogPng, getOrExtractMaskAlpha, isCellVisibleInMask } from '../vision/fog.js';
 import { createPlayerLevelSelector } from '../ui/player/levelSelector.js';
 import { createSelectionStrip } from '../ui/player/selectionStrip.js';
+import { createTurnStrip } from '../ui/player/turnStrip.js';
+import { turnOrderForDisplay } from './turnOrder.js';
 import { mountPlayerGameHelp } from '../ui/player/gameHelp.js';
 import { distanceBetweenFootprints, gridFor } from '../grid/index.js';
 import { extractBlockedSegments } from '../import/blockedEdges.js';
@@ -974,6 +976,11 @@ export async function bootstrapPlayerApp(options = {}) {
   const levelTabsMount = /** @type {HTMLElement|null} */ (
     document.getElementById('player-level-tabs')
   );
+  /** Pions connus de la tablette, plateau puis réserve (un PJ en réserve figure dans la frise). */
+  const turnStripTokens = () => {
+    const campaign = store.getRenderSnapshot().campaign;
+    return campaign ? [...campaign.tokens, ...(campaign.reserve ?? [])] : [];
+  };
   playerLevelSelector = levelTabsMount
     ? createPlayerLevelSelector(levelTabsMount, {
         getLevels: () => store.getLevelSummaries(),
@@ -989,6 +996,23 @@ export async function bootstrapPlayerApp(options = {}) {
             console.error('Choix d’étage refusé :', err);
           }
         },
+      })
+    : null;
+
+  // Frise d'initiative (cadrage du 06/12/2026, D7a) : bandeau en lecture seule. L'étage affiché
+  // étant un choix local de la tablette (UX-15), le « ? » d'étage se décide ICI, par
+  // `turnOrderForDisplay` ; le reste du filtrage a été fait par la carte MJ.
+  const turnStripMount = /** @type {HTMLElement|null} */ (document.getElementById('player-turn-strip'));
+  const turnStrip = turnStripMount
+    ? createTurnStrip(turnStripMount, {
+        getFrise: () =>
+          turnOrderForDisplay({
+            frise: store.getTurnOrder(),
+            tokens: turnStripTokens(),
+            displayedLevelId: store.getActiveLevelId(),
+          }),
+        getTokens: turnStripTokens,
+        getTopInset: () => levelTabsMount?.offsetHeight ?? 0,
       })
     : null;
 
@@ -1229,6 +1253,7 @@ export async function bootstrapPlayerApp(options = {}) {
     // compris avant qu'un sélecteur existe pour en changer (UX-12).
     memoriserEtage(store.getActiveLevelId());
     playerLevelSelector?.update();
+    turnStrip?.update();
   });
 
   /** @type {(() => void)|null} */
@@ -1551,6 +1576,7 @@ export async function bootstrapPlayerApp(options = {}) {
     imageShareOverlay.detach();
     destroyGameHelp();
     playerLevelSelector?.destroy();
+    turnStrip?.destroy();
     undoStepButton.remove();
     turnUndoButton.remove();
     selectionStrip?.destroy();

@@ -18,11 +18,13 @@ import { movementStepCost } from '../movement/reachable.js';
 import { parseFx } from '../render/layers/fx.js';
 import { distanceBetweenFootprints, footprintsAdjacent } from '../grid/index.js';
 import { LIAISON_CARTE } from '../core/donnees-communes.js';
+import { parseMjTurnPayload, filterTurnOrderForPlayers, turnSelectPayload } from './turnOrder.js';
 
 /** @typedef {import('../core/types.js').Token} Token */
 /** @typedef {import('../core/types.js').Campaign} Campaign */
 /** @typedef {import('../core/types.js').LinkedPlace} LinkedPlace */
 /** @typedef {import('../core/types.js').Cell} Cell */
+/** @typedef {import('./turnOrder.js').TurnFrise} TurnFrise */
 /**
  * Issue d'une attaque, arbitrée par l'outil MJ (contrat §9.3) : cinq issues, et non trois ;
  * `fumble` n'en est pas une, il se lit comme un `miss` côté outil MJ.
@@ -754,6 +756,7 @@ export const MJ_LINK_ECHO_MS = LIAISON_CARTE.echoMs;
  *     setTurn?: (tokenId: string|null, spentCells?: number) => void,
  *     addTurnSpent?: (tokenId: string, cells: number) => void,
  *     getTurnSpent?: (tokenId: string) => number,
+ *     setTurnOrder?: (frise: TurnFrise|null) => boolean,
  *   },
  *   publish: (type: string, payload: any) => void,
  *   createToken: (overrides: any) => Token,
@@ -761,6 +764,7 @@ export const MJ_LINK_ECHO_MS = LIAISON_CARTE.echoMs;
  *   playAttack?: (op: Extract<MjLinkOperation, { op: 'attack' }>) => void,
  *   activeLevelId: () => string|null,
  *   sessionId: string,
+ *   isCellVisible?: (levelId: string, cell: Cell) => boolean,
  *   onStatus?: (status: 'connected'|'disconnected'|'version-mismatch', awaiting: { ref: string, label: string }[]) => void,
  *   onRiderToPlace?: Parameters<typeof executeMjOperations>[1]['onRiderToPlace'],
  *   Channel?: typeof BroadcastChannel,
@@ -798,8 +802,20 @@ export function startMjLink(options) {
    * @type {string|null}
    */
   let activeTurn = null;
+  /**
+   * `order` (les `ref` dans l'ordre du tour) du dernier `mj.turn` reçu, ou `null` sans frise
+   * (cadrage du 06/12/2026, D2a : `order` absent = pas de frise).
+   * @type {string[]|null}
+   */
+  let activeTurnOrder = null;
+  /** `round` du dernier `mj.turn` (entier ≥ 1), ou `undefined`. @type {number|undefined} */
+  let activeTurnRound = undefined;
   /** Dernier `tokenId` de tour publié vers la tablette (`turn.select`). @type {string|null} */
   let announcedTurnTokenId = null;
+  /** Signature de la dernière frise filtrée publiée vers la tablette. @type {string} */
+  let announcedFriseSignature = 'null';
+  /** Dernière frise filtrée calculée, republiée telle quelle par `reportMove`. @type {TurnFrise|null} */
+  let lastFrise = null;
   /** Dernier état « posé » annoncé à l'outil MJ (`map.placed` / `map.unplaced`), `ref` → étage. */
   /** @type {Map<string, string>} */
   let announcedPlaced = new Map();
@@ -880,6 +896,12 @@ export function startMjLink(options) {
     positionsSignature = signature;
     if (previous !== null && previous !== signature) send('map.adjacency', { pairs: adjacencyPairs(campaign) });
   };
+  /**
+   * Payload du `turn.select` courant : `tokenId`/`spentCells` gardent leur sens, plus la
+   * frise filtrée quand l'outil MJ a envoyé un `order` (D3a) — un `turn.select` sans
+   * `order` efface la frise côté tablette.
+   */
+  const buildTurnSelectPayload = () => turnSelectPayload(options.store.getTurn?.() ?? null, lastFrise);
   /** Synchronise le tour dans le store et publie `turn.select` vers la tablette s'il change. */
   const syncTurn = () => {
     if (!options.store.setTurn) return;
@@ -892,14 +914,30 @@ export function startMjLink(options) {
     if ((current?.tokenId ?? null) !== nextTokenId) {
       options.store.setTurn(nextTokenId);
     }
+    // Frise filtrée pour la tablette (D4b/D5b). Amendement UX-15 : la vision courante est
+    // testée par le prédicat injecté sur le masque de l'étage PROPRE de chaque pion — la
+    // carte MJ ne connaît pas l'étage affiché de la tablette et ne teste aucun « étage
+    // affiché ». Calculée sur mutation du store (jamais dans la boucle de rendu), donc
+    // aussi quand la vision courante change : un pion qui entre ou sort de la vision fait
+    // repartir `turn.select` si le filtrage a changé.
+    lastFrise = activeTurnOrder && campaign
+      ? filterTurnOrderForPlayers({
+          order: activeTurnOrder,
+          activeRef: activeTurn,
+          round: activeTurnRound,
+          campaign,
+          // Sans prédicat injecté,rien n'est vu : un pion non PJ hors vision reste « ? ».
+          isCellVisible: options.isCellVisible ?? (() => false),
+        })
+      : null;
+    options.store.setTurnOrder?.(lastFrise);
+    const friseSignature = JSON.stringify(lastFrise);
     const after = options.store.getTurn?.() ?? null;
     const afterTokenId = after ? after.tokenId : null;
-    if (afterTokenId !== announcedTurnTokenId) {
+    if (afterTokenId !== announcedTurnTokenId || friseSignature !== announcedFriseSignature) {
       announcedTurnTokenId = afterTokenId;
-      options.publish(
-        'turn.select',
-        after ? { tokenId: after.tokenId, spentCells: after.spentCells } : { tokenId: null }
-      );
+      announcedFriseSignature = friseSignature;
+      options.publish('turn.select', buildTurnSelectPayload());
     }
   };
   const onStoreChange = () => {
@@ -919,6 +957,8 @@ export function startMjLink(options) {
     const resumed = lastSeen !== null && (status === 'disconnected' || receivedAt - lastSeen > MJ_LINK_TIMEOUT_MS);
     if (resumed && status === 'connected') {
       activeTurn = null;
+      activeTurnOrder = null;
+      activeTurnRound = undefined;
       syncTurn();
       dropImpact();
       setStatus('disconnected');
@@ -943,9 +983,14 @@ export function startMjLink(options) {
       return;
     }
     if (message.type === 'mj.turn') {
-      const ref = typeof message.payload?.ref === 'string' && message.payload.ref ? message.payload.ref : null;
-      if (ref !== activeTurn) {
-        activeTurn = ref;
+      // D2a (cadrage du 06/12/2026) : `order` (tableau de `ref`) et `round` (entier ≥ 1)
+      // sont lus avec `ref`, envoyés ensemble ; un champ invalide est ignoré, jamais refusé.
+      const parsed = parseMjTurnPayload(message.payload);
+      const orderChanged = JSON.stringify(parsed.order ?? null) !== JSON.stringify(activeTurnOrder);
+      if (parsed.ref !== activeTurn || orderChanged || parsed.round !== activeTurnRound) {
+        activeTurn = parsed.ref;
+        activeTurnOrder = parsed.order ?? null;
+        activeTurnRound = parsed.round;
         syncTurn();
         notify();
       } else {
@@ -1009,6 +1054,8 @@ export function startMjLink(options) {
       }
       if (status === 'connected' && lastSeen !== null && now() - lastSeen > MJ_LINK_TIMEOUT_MS) {
         activeTurn = null;
+        activeTurnOrder = null;
+        activeTurnRound = undefined;
         syncTurn();
         dropImpact();
         setStatus('disconnected');
@@ -1089,7 +1136,7 @@ export function startMjLink(options) {
         const turn = options.store.getTurn?.() ?? null;
         if (turn && turn.tokenId === tokenId) {
           announcedTurnTokenId = turn.tokenId;
-          options.publish('turn.select', { tokenId: turn.tokenId, spentCells: turn.spentCells });
+          options.publish('turn.select', buildTurnSelectPayload());
         }
       }
       if (!isLinkedToken(token) || !token.link) return false;
