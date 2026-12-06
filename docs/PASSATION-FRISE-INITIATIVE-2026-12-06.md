@@ -3,6 +3,8 @@
 Cadrage : `docs/CADRAGE-FRISE-INITIATIVE-2026-12-06.md` (décisions D1 à D7 tranchées par David le
 06/12/2026, plus l'option E ci-dessous). Rien n'est poussé ; aucun feu vert de publication.
 
+> ✅ **Reprise close le 06/12/2026 au soir** : étape 2 vérifiée (mutations du prédicat de vision et de l'étage affiché vues rouges, test 5 ajouté), `verify` vert, fusionnée dans `claude/project-thread-l6d8wt`. Reste : feu vert de David, numéro de version de l'outil, publication carte puis outil.
+
 ## État
 
 | Morceau | Où | Commits | Vérifié |

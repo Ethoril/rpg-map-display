@@ -310,7 +310,7 @@ rpg-map-display/                  racine du dépôt — les deux postes de déve
 │   ├─ tourDeJeu.test.mjs         [Tour de jeu] état de tour, budget retranché, bridage manipulation, réducteurs turn.*, boutons de porte et liaison
 │   ├─ tourDeJeu.spec.mjs         [Tour de jeu] scénarios e2e portes par bouton, liaisons par bouton, mouvement interrompu, annulation du tour et brouillard cumulatif
 │   ├─ turnOrder.test.mjs         [Frise initiative] fonctions pures (filtrage MJ, affichage tablette), validation du réducteur `turn.select` étendu, intégration mjLink
-│   ├─ friseInitiative.spec.mjs   [Frise initiative] e2e MJ + tablette : bandeau, légende et cartouches dans l'ordre, « ? » pour un masqué, hors vision (vrai prédicat de `gm.js`) ou sans `order`
+│   ├─ friseInitiative.spec.mjs   [Frise initiative] e2e MJ + tablette : bandeau, légende et cartouches dans l'ordre, « ? » pour un masqué, hors vision (vrai prédicat de `gm.js`) ou sur un autre étage que celui affiché par la tablette ; sans `order`, pas de bandeau
 │   ├─ pointImpact.spec.mjs       [Liaison v3] point d'impact d'un sort de zone (contrat de liaison §10.1, amendement n° 10) : bandeau, aperçu, map.impact, abandons
 │   ├─ memoireCases.test.mjs      [Liaison v3] mémoire des cases (contrat de liaison §7, amendement n° 11) : retrait, repose, case prise, étage supprimé, borne, PJ, monture, enregistrement et schéma
 │   ├─ memoireCases.spec.mjs      [Liaison v3] mémoire des cases : fin de rencontre puis annulation, avec et sans rechargement de la page MJ, tablette cohérente

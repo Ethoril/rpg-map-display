@@ -1038,7 +1038,7 @@ réécrit par `saveSnapshot` à chaque mutation.
 > **lecture seule** (`pointer-events: none` : aucun geste, aucun tap à effet, un doigt qui glisse
 > dessus reste un pan de carte). Contenu : légende « Tour de X » (X = nom du pion actif, « ? »
 > si son rang est `null`, aucune légende sans `activeIndex`), puis les cartouches, l'actif en
-> tête à gauche, les rangs déjà passés après un séparateur de round. Portrait : `formImageUrl`
+> tête à gauche, les rangs déjà passés après un séparateur de round (« Round N », numéro du round qui commence ; « ↻ » si l'outil n'envoie pas de numéro). Portrait : `formImageUrl`
 > sinon `imageUrl`, sinon disque de camp et initiales (D6 a) ; cartouche `null` : « ? » sur
 > fond neutre. Toute autre interface permanente reste interdite sur la vue joueurs.
 
