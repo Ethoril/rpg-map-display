@@ -48,7 +48,14 @@ progressivement et non spécifié d'un bloc à l'avance.
 ### Non-objectifs assumés
 
 - Pas de visibilité inter-étages (ni trémie, ni balcon surplombant).
-- Pas de fiches de personnage, jets de dés, chat, ni initiative.
+- Pas de fiches de personnage, jets de dés, chat, ni calcul d'initiative : l'ordre se calcule
+  dans l'outil MJ, la carte ne fait que l'afficher.
+
+> **Amendement du 06/12/2026 — la carte affiche l'ordre du tour, elle ne le calcule pas.** Le
+> non-objectif « ni initiative » devient « ni calcul d'initiative » (décision D1 a du
+> mainteneur, `docs/CADRAGE-FRISE-INITIATIVE-2026-12-06.md`). L'outil MJ envoie l'ordre dans
+> `mj.turn { ref, order?, round? }` ; la carte le filtre et l'affiche sur la tablette en bandeau
+> (voir l'amendement du même jour au §7). Aucun tri, aucun jet, aucun rejeu côté carte.
 - Pas de moteur de règles autour des points de vie : ni calcul de dégâts, ni journal de
   blessures, ni dérivation automatique d'un état de santé depuis un compteur. Le compteur
   lui-même, en revanche, existe depuis le 06/08/2026 — voir l'encadré sous cette liste.
@@ -965,7 +972,7 @@ réécrit par `saveSnapshot` à chaque mutation.
 | `light.place` | **MJ seul** | ponctuel — `{ levelId, light }`, idempotent par identifiant, voir l amendement C-2 |
 | `light.move` | **MJ seul** | ponctuel — `{ levelId, lightId, at }`, position **absolue**, émis par le glisser depuis la tranche 3 (11/09/2026), voir l amendement C-2 |
 | `light.delete` | **MJ seul** | ponctuel — `{ levelId, lightId }`, voir l amendement C-2 |
-| `turn.select` | **MJ seul** | ponctuel — `{ tokenId: string\|null, spentCells?: number }`, état de session non persisté, voir l'amendement du 22/11/2026 |
+| `turn.select` | **MJ seul** | ponctuel — `{ tokenId: string\|null, spentCells?: number, order?: (string\|null)[], activeIndex?: number\|null, round?: number }`, état de session non persisté, voir les amendements du 22/11/2026 et du 06/12/2026 |
 | `turn.undo` | **joueurs** | ponctuel — `{ tokenId: string }`, sans case de départ (le MJ relit la sienne), voir l'amendement du 22/11/2026 |
 
 > **Arbitrage du 27/11/2026 — `attack`, et pourquoi la défense y est visible.** Le mainteneur a
@@ -1007,6 +1014,33 @@ réécrit par `saveSnapshot` à chaque mutation.
 > (`findMoveConflict`) avant de replacer le pion (case et étage, sans basculer d'écran) et de
 > remettre `spentCells` à 0. Malformé ou sur un pion inconnu, les deux événements sont refusés
 > bruyamment (`console.error`) ; leur rejeu est inoffensif.
+
+> **Amendement du 06/12/2026 — Frise d'initiative (`turn.select` étendu, D3 a).** `turn.select`
+> porte en plus, quand l'outil MJ a envoyé un `order`, `order?: (string|null)[]` (un `tokenId`
+> par rang, `null` = cartouche « ? » à son rang, D4 b), `activeIndex?: number|null` (rang actif,
+> nécessaire puisque plusieurs `null` peuvent coexister) et `round?: number` (entier ≥ 1).
+> `tokenId` et `spentCells` gardent exactement leur sens ; aucun événement nouveau. État de
+> session, jamais persisté. Un `turn.select` sans `order` efface la frise ; `order` malformé,
+> `activeIndex` hors bornes ou `round` invalide sont refusés bruyamment (`console.error`).
+> La carte MJ republie quand le résultat filtré change (signature), y compris quand la vision
+> courante change, jamais dans la boucle de rendu.
+>
+> ⭐ **Répartition du filtrage (option E, amendement UX-15 respecté).** L'étage affiché est un
+> choix **local** de chaque tablette ; la carte MJ ne le connaît pas et ne le teste jamais. Le
+> « ? » d'étage (pion non PJ sur un autre étage que celui affiché) est donc **décidé par la
+> tablette** (`turnOrderForDisplay`). Tout le reste du filtrage — masqué, réserve ou `ref` sans
+> pion, vision courante testée sur l'étage **propre** du pion — est fait par la carte MJ
+> (`filterTurnOrderForPlayers`). Un PJ figure toujours dans la frise.
+>
+> **Bandeau sur la tablette — amendement de la règle « aucune interface hors overlay
+> transitoire » (D7 a).** Pour ce seul bandeau : une barre fine en haut de la vue joueurs, visible
+> **tant qu'une frise est reçue** (aucune frise, aucun bandeau), au-dessus du brouillard, en
+> **lecture seule** (`pointer-events: none` : aucun geste, aucun tap à effet, un doigt qui glisse
+> dessus reste un pan de carte). Contenu : légende « Tour de X » (X = nom du pion actif, « ? »
+> si son rang est `null`, aucune légende sans `activeIndex`), puis les cartouches, l'actif en
+> tête à gauche, les rangs déjà passés après un séparateur de round. Portrait : `formImageUrl`
+> sinon `imageUrl`, sinon disque de camp et initiales (D6 a) ; cartouche `null` : « ? » sur
+> fond neutre. Toute autre interface permanente reste interdite sur la vue joueurs.
 
 > **Amendement C-16 (02/10/2026) — changer de pavage ne touche jamais à la carte.** `level.grid` porte, en plus de `{ levelId, grid }`, les dimensions `widthCells` et `heightCells` recalculées par le MJ depuis l'image au pas de la nouvelle grille, la hauteur arrondie au-dessus pour que la grille couvre toute l'image. Les deux champs sont **optionnels** : un `level.grid` qui ne les porte pas (couleur, opacité, visibilité) laisse les dimensions intactes. Quand les dimensions changent, le MJ range en réserve, par autant de `token.reserve` distincts, les pions que la nouvelle grille ne contient plus. Le brouillard de l'étage est réinitialisé. Arbitrage : C-16 de `QUESTIONS-EN-ATTENTE.md`. ⚠ **Complété par D-11 (02/10/2026)** : quand le **pavage** change, chaque pion, extrémité d'escalier et case de coût de terrain passe sur la case de la nouvelle grille qui contient le centre de l'ancienne ; le réseau hexagonal est décalé d'un quart de case par rapport à la géométrie, qui se lit toujours en carré (`CONVENTIONS.md`). La conversion est **déterministe** : chaque poste l'applique lui-même à la réception de `level.grid`, depuis son propre état, comme le rangement en réserve — aucun événement supplémentaire.
 
