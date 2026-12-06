@@ -257,3 +257,51 @@ test('4 — sans `order` : pas de bandeau ; un `mj.turn` sans `order` efface une
   expect(erreurs).toEqual([]);
   await context.close();
 });
+
+test('5 — le « ? » d’étage suit l’étage affiché par la tablette : l’ennemi de l’étage B donne « ? » sur A, portrait sur B, sans nouveau `mj.turn`', async ({ browser }) => {
+  // Deux étages. `pja` sur A (rdc), `pjb` et l'ennemi `gob` sur B (etage) : `gob` est dans la
+  // vision réelle de `pjb` (calculée par gm.js pour l'étage propre du pion), donc l'unique
+  // raison d'un « ? » côté tablette est l'étage affiché.
+  const etageB = { ...niveauCouloir(), id: 'etage', name: 'Étage', order: 1, walls: [], portals: [] };
+  const snap = snapshot([
+    pion('pja', 'pc', { a: 2, b: 2 }, 'Aline'),
+    pion('pjb', 'pc', { a: 4, b: 4 }, 'Boris', { levelId: 'etage' }),
+    pion('gob', 'npc', { a: 3, b: 4 }, 'Gobelin', { levelId: 'etage' }),
+  ]);
+  snap.campaign.levels.push(etageB);
+  const { context, gm, player, erreurs } = await monterSession(browser, `frise-etage-${Date.now()}`, snap);
+
+  // Les deux étages sont « connus » de la tablette : le sélecteur d'étage apparaît.
+  await player.evaluate(async () => {
+    const [store, fog] = await Promise.all([import('../js/state/store.js'), import('../js/vision/fog.js')]);
+    for (const id of ['rdc', 'etage']) {
+      const level = store.getCampaign()?.levels.find((l) => l.id === id);
+      if (!level) throw new Error(`étage inconnu : ${id}`);
+      const masque = new fog.ExploredFog(level.widthCells, level.heightCells);
+      masque.revealAll();
+      store.setSessionFog(id, await masque.exportPng());
+    }
+  });
+  await expect(player.locator('#player-level-tabs')).toBeVisible();
+  expect(await player.evaluate(async () => (await import('../js/state/store.js')).getActiveLevelId())).toBe('rdc');
+
+  const order = ['pj:pja', 'pnj:gob', 'pj:pjb'];
+  await envoyerTour(gm, { ref: 'pj:pja', order });
+
+  // Tablette sur l'étage A : l'ennemi de B est « ? » à son rang ; les PJ gardent leur portrait,
+  // même `pjb` qui est sur l'étage B.
+  await expect.poll(() => cartouches(player), { timeout: 10000 }).toEqual(['pja', '?', 'pjb']);
+
+  // Geste réel : l'onglet de l'étage B. Aucun nouveau `mj.turn`.
+  await player.click('.player-level-tab[data-level-id="etage"]');
+  await expect
+    .poll(() => player.evaluate(async () => (await import('../js/state/store.js')).getActiveLevelId()))
+    .toBe('etage');
+  await expect.poll(() => cartouches(player), { timeout: 10000 }).toEqual(['pja', 'gob', 'pjb']);
+
+  // Retour sur A : « ? » de nouveau.
+  await player.click('.player-level-tab[data-level-id="rdc"]');
+  await expect.poll(() => cartouches(player), { timeout: 10000 }).toEqual(['pja', '?', 'pjb']);
+  expect(erreurs).toEqual([]);
+  await context.close();
+});
