@@ -213,8 +213,9 @@ Règles de l'ébauche :
   l'actif figure toujours dans `order` (envoi groupé, D2a).
 - `turn.select { tokenId, spentCells?, order?: (string|null)[], activeIndex?: number }` (D3a) : `order` en `tokenId` déjà filtrés, un `null` à chaque rang d'un pion non
   vu (D4b : cartouche « ? » à son rang) ; `activeIndex` désigne le rang actif, nécessaire puisque
-  plusieurs `null` peuvent coexister. Actif non vu : `tokenId` reste `null`, la tablette
-  n'apprend pas quel pion agit.
+  plusieurs `null` peuvent coexister. Le champ `tokenId` garde son sens actuel (pion actif s'il est
+  posé, sinon `null`) : le modèle de confiance ne filtre pas les données (CdC §4bis), seul
+  l'affichage de la frise montre « ? ».
 - **Visibilité mouvante (D5b).** « Hors de la vision des PJ » se calcule sur le Mac, seul nœud
   autoritaire de la vision, au moment du calcul du brouillard (sur mutation du store, jamais dans
   la boucle de rendu). Un pion qui entre dans la vision ou en sort change de cartouche **en cours
