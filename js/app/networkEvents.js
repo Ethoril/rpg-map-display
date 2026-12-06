@@ -1,8 +1,10 @@
 // @ts-check
 
 import * as store from '../state/store.js';
+import { parseTurnSelectFrise } from './turnOrder.js';
 
 /** @typedef {import('../core/types.js').NetEvent} NetEvent */
+/** @typedef {import('./turnOrder.js').TurnFrise} TurnFrise */
 
 /** Les événements de traversée sont petits mais non commutatifs : mémoriser un
  * nombre borné d'identifiants évite qu'un rejeu ne fasse redescendre un pion. */
@@ -25,19 +27,21 @@ function rememberLinkTraverseEventId(eventId) {
 /**
  * `turn.select` reçu avant l'arrivée de son pion (pion posé depuis la réserve pendant son Tour : le
  * MJ publie le Tour, déclenché par la mutation du store, avant le `token.add` de la pose).
- * @type {{ tokenId: string, spentCells: number } | null}
+ * La frise du même événement est retenue avec : elle ne s'applique que si le pion arrive.
+ * @type {{ tokenId: string, spentCells: number, frise: TurnFrise|null } | null}
  */
 let tourEnAttente = null;
 
 /**
  * Applique le `turn.select` retenu si `tokenId` est le pion qu'il attendait : le Tour démarre alors
- * sur la case de pose, comme chez le MJ.
+ * sur la case de pose, comme chez le MJ, et la frise retenue est enregistrée.
  * @param {string} tokenId
  */
 function appliquerTourEnAttente(tokenId) {
   if (!tourEnAttente || tourEnAttente.tokenId !== tokenId) return;
-  const { spentCells } = tourEnAttente;
+  const { spentCells, frise } = tourEnAttente;
   tourEnAttente = null;
+  store.setTurnOrder(frise);
   try {
     store.setTurn(tokenId, spentCells);
   } catch (err) {
@@ -855,13 +859,23 @@ export function applyNetworkEvent(event) {
       const spentValid =
         payload.spentCells === undefined ||
         (typeof payload.spentCells === 'number' && Number.isFinite(payload.spentCells) && payload.spentCells >= 0);
+      // Frise étendue (cadrage du 06/12/2026, D3a) : `order` tableau de `tokenId`/`null`,
+      // `activeIndex` entier dans les bornes ou `null`, `round` entier ≥ 1. `order` absent =
+      // frise effacée (un `turn.select` ancien ne doit rien laisser afficher).
+      const friseParse = parseTurnSelectFrise(payload);
       if (!tokenIdValid || !spentValid) {
         console.error('Événement "turn.select" refusé : payload malformé');
         return false;
       }
+      if (!friseParse.ok) {
+        console.error(`Événement "turn.select" refusé : ${friseParse.error}`);
+        return false;
+      }
+      const frise = friseParse.frise;
       if (payload.tokenId === null) {
         tourEnAttente = null;
-        if (store.getTurn() === null) return false;
+        const friseChangee = store.setTurnOrder(frise);
+        if (store.getTurn() === null) return friseChangee;
         store.setTurn(null);
         return true;
       }
@@ -869,7 +883,7 @@ export function applyNetworkEvent(event) {
         // Pion posé PENDANT son Tour : le MJ publie `turn.select` (déclenché par la mutation du
         // store) avant le `token.add` de la pose. On le retient jusqu'à l'arrivée du pion, dont la
         // case de pose devient la case de départ du Tour, la même que chez le MJ.
-        tourEnAttente = { tokenId: payload.tokenId, spentCells: payload.spentCells ?? 0 };
+        tourEnAttente = { tokenId: payload.tokenId, spentCells: payload.spentCells ?? 0, frise };
         console.error(`Événement "turn.select" refusé : pion inconnu "${payload.tokenId}"`);
         return false;
       }
@@ -877,7 +891,8 @@ export function applyNetworkEvent(event) {
       const current = store.getTurn();
       const spent = payload.spentCells;
       if (current && current.tokenId === payload.tokenId && (spent === undefined || spent <= current.spentCells)) {
-        return false;
+        // Rejeu / réannonce du tour : la frise peut seule changer (nouvel `order`).
+        return store.setTurnOrder(frise);
       }
       try {
         store.setTurn(payload.tokenId, spent ?? 0);
@@ -887,6 +902,7 @@ export function applyNetworkEvent(event) {
         );
         return false;
       }
+      store.setTurnOrder(frise);
       return true;
     }
     case 'turn.undo': {

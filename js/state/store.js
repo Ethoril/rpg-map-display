@@ -26,6 +26,17 @@ import { LINKED_PLACES_MAX } from '../core/constants.js';
 /** @typedef {import('../core/types.js').CellPoint} CellPoint */
 /** @typedef {import('../core/types.js').Turn} Turn */
 
+/**
+ * Frise d'initiative (`turn.select` étendu, cadrage du 06/12/2026) : `order` en `tokenId`
+ * par rang, `null` = cartouche « ? » ; `activeIndex` = rang du participant actif, `null`
+ * s'il est absent de `order`. État de session, hors campagne, jamais persisté (comme le tour).
+ *
+ * @typedef {Object} TurnOrder
+ * @property {(string|null)[]} order
+ * @property {number|null} activeIndex
+ * @property {number} [round] Numéro du round, entier ≥ 1
+ */
+
 /** @type {Campaign | null} */
 let campaign = null;
 
@@ -143,6 +154,7 @@ export function setSessionId(sessionId) {
     sessionFogMap.clear();
     sessionVisionMap.clear();
     currentTurn = null;
+    currentTurnOrder = null;
   }
   currentSessionId = sessionId;
 }
@@ -437,6 +449,7 @@ export function restoreFromSnapshot(snapshotData, options = {}) {
   if (currentTurn && (!campaign || !campaign.tokens.some((t) => t.id === currentTurn?.tokenId))) {
     currentTurn = null;
   }
+  currentTurnOrder = null;
 
   const targetTokenId = snapshotData.selectedTokenId || null;
   if (campaign && targetTokenId && campaign.tokens.some((t) => t.id === targetTokenId)) {
@@ -2381,6 +2394,7 @@ export function resetStore() {
   sessionFogMap.clear();
   sessionVisionMap.clear();
   currentTurn = null;
+  currentTurnOrder = null;
   clearSelectionState();
   notifySubscribers();
 }
@@ -2648,6 +2662,13 @@ export function setSessionVision(levelId, png) {
 let currentTurn = null;
 
 /**
+ * Frise d'initiative courante — état de session, hors campagne, jamais persisté (comme le
+ * tour ci-dessus, `turn.select` étendu, cadrage du 06/12/2026).
+ * @type {TurnOrder | null}
+ */
+let currentTurnOrder = null;
+
+/**
  * Retourne une copie figée du tour actif, ou `null` hors tour.
  * @returns {Readonly<Turn> | null}
  */
@@ -2740,6 +2761,41 @@ export function addTurnSpent(tokenId, cells) {
  */
 export function getTurnSpent(tokenId) {
   return currentTurn && currentTurn.tokenId === tokenId ? currentTurn.spentCells : 0;
+}
+
+/**
+ * Retourne une copie figée de la frise d'initiative courante, ou `null` sans frise.
+ * @returns {Readonly<TurnOrder> | null}
+ */
+export function getTurnOrder() {
+  if (!currentTurnOrder) return null;
+  return deepFreeze({
+    order: [...currentTurnOrder.order],
+    activeIndex: currentTurnOrder.activeIndex,
+    ...(currentTurnOrder.round !== undefined ? { round: currentTurnOrder.round } : {}),
+  });
+}
+
+/**
+ * Enregistre la frise d'initiative, ou l'efface (`null`). Sans effet si elle est identique à
+ * la courante : un rejeu de `turn.select` reste inoffensif.
+ *
+ * @param {TurnOrder | null} frise
+ * @returns {boolean} true si l'état a changé
+ */
+export function setTurnOrder(frise) {
+  /** @type {TurnOrder | null} */
+  const next = frise
+    ? {
+        order: [...frise.order],
+        activeIndex: frise.activeIndex,
+        ...(frise.round !== undefined ? { round: frise.round } : {}),
+      }
+    : null;
+  if (JSON.stringify(currentTurnOrder) === JSON.stringify(next)) return false;
+  currentTurnOrder = next;
+  notifySubscribers({ session: true });
+  return true;
 }
 
 /**

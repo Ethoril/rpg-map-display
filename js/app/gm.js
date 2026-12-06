@@ -39,7 +39,7 @@ import {
 
 import { createGMPanel } from '../ui/gm/panel.js';
 import { snapWallVertex, findWallAt } from '../ui/gm/wallEditor.js';
-import { ExploredFog } from '../vision/fog.js';
+import { ExploredFog, getOrExtractMaskAlpha, isCellVisibleInMask } from '../vision/fog.js';
 
 import {
   createNetworkStatus,
@@ -341,6 +341,53 @@ export async function bootstrapGMApp(options = {}) {
   const visibleFogMap = new Map();
   /** @type {Map<string, string>} */
   const lastVisibleSignatureMap = new Map();
+
+  /**
+   * Cache d'alpha du masque de vision courante PAR ÉTAGE pour la frise d'initiative, invalidé
+   * par la révision du masque (`__fogRevision`) : les masques de `visibleFogMap` mutent EN
+   * PLACE (`composeVisible`), donc le cache posé sur le canvas par `getOrExtractMaskAlpha`
+   * deviendrait périmé après chaque recomposition.
+   * @type {Map<string, { canvas: any, revision: number, alpha: Uint8Array|null }>}
+   */
+  const turnVisionAlphaCache = new Map();
+
+  /**
+   * Prédicat « case visible des PJ » pour la frise d'initiative, lu sur le masque de vision
+   * courante de l'étage `levelId` — l'étage PROPRE du pion testé. Amendement UX-15 : la carte
+   * MJ ne connaît pas l'étage affiché par la tablette et ne teste aucun « étage affiché ».
+   * Un étage sans masque de vision publié n'est vu de personne.
+   *
+   * @param {string} levelId
+   * @param {import('../core/types.js').Cell} cell
+   * @returns {boolean}
+   */
+  function isTurnCellVisible(levelId, cell) {
+    const level = store.getRenderSnapshot().campaign?.levels.find((l) => l.id === levelId) ?? null;
+    const visibleFog = visibleFogMap.get(levelId) ?? null;
+    if (!level || !visibleFog || !visibleFog.canvas) return false;
+    const revision = visibleFog.canvas.__fogRevision ?? 0;
+    let entry = turnVisionAlphaCache.get(levelId) ?? null;
+    if (!entry || entry.canvas !== visibleFog.canvas || entry.revision !== revision) {
+      // Le masque a muté en place : le cache posé sur le canvas est périmé, on force la réextraction.
+      visibleFog.canvas.maskAlpha = undefined;
+      entry = {
+        canvas: visibleFog.canvas,
+        revision,
+        alpha: getOrExtractMaskAlpha(visibleFog.canvas, level.widthCells, level.heightCells),
+      };
+      turnVisionAlphaCache.set(levelId, entry);
+    }
+    if (!entry.alpha) return false;
+    const grid = gridFor(level);
+    return isCellVisibleInMask(
+      cell,
+      entry.alpha,
+      level.widthCells,
+      level.heightCells,
+      level.grid?.type === 'hex' ? 'hex' : 'square',
+      grid.maskLatticeShift()
+    );
+  }
 
   /**
    * Signature de vision avec laquelle la dernière passe de `syncVisionForLevel` s'est
@@ -1640,6 +1687,9 @@ export async function bootstrapGMApp(options = {}) {
     createToken,
     activeLevelId: () => store.getActiveLevelId(),
     sessionId,
+    // Frise d'initiative : vision courante lue sur le masque de l'étage PROPRE de chaque
+    // pion (amendement UX-15 — aucun test d'« étage affiché » côté MJ).
+    isCellVisible: isTurnCellVisible,
     onStatus: (status) => {
       const connected = status === 'connected';
       if (liaisonConnectee && !connected) networkStatus.diagnostics.failed('mj-link', 'Échange entre onglets');

@@ -231,6 +231,12 @@ rpg-map-display/                  racine du dépôt — les deux postes de déve
 │       ├─ movePlanning.js        [Retour session] contrôleur commun et aperçus éphémères
 │       ├─ mjLink.js              [Liaison] messages de l'outil MJ Warhammer → opérations sur la
 │       │                          campagne (docs/CONTRAT-LIAISON-OUTIL-MJ.md)
+│       ├─ turnOrder.js           [Frise initiative] fonctions pures de la frise d'initiative
+│       │                          (cadrage 06/12/2026) : lecture de `mj.turn { order?, round? }`,
+│       │                          filtrage côté MJ (`hidden`, non posé, vision courante sur le masque
+│       │                          de l'étage PROPRE du pion — amendement UX-15, aucun test d'« étage
+│       │                          affiché »), frise affichable côté tablette (étage affiché), validation
+│       │                          et payload du `turn.select` étendu (D3a)
 │       ├─ runtimeConfig.js       [1a] résolution de la configuration Firebase Web publique
 │       ├─ session.js             [1a] authentification et connexion d'une page
 │       ├─ networkEvents.js       [1a] application idempotente des NetEvent au store
@@ -299,6 +305,7 @@ rpg-map-display/                  racine du dépôt — les deux postes de déve
 │   ├─ movePlanning.test.mjs      [Retour session] contrôleur, ordre présence/aperçus et validation unique
 │   ├─ tourDeJeu.test.mjs         [Tour de jeu] état de tour, budget retranché, bridage manipulation, réducteurs turn.*, boutons de porte et liaison
 │   ├─ tourDeJeu.spec.mjs         [Tour de jeu] scénarios e2e portes par bouton, liaisons par bouton, mouvement interrompu, annulation du tour et brouillard cumulatif
+│   ├─ turnOrder.test.mjs         [Frise initiative] fonctions pures (filtrage MJ, affichage tablette), validation du réducteur `turn.select` étendu, intégration mjLink
 │   ├─ pointImpact.spec.mjs       [Liaison v3] point d'impact d'un sort de zone (contrat de liaison §10.1, amendement n° 10) : bandeau, aperçu, map.impact, abandons
 │   ├─ memoireCases.test.mjs      [Liaison v3] mémoire des cases (contrat de liaison §7, amendement n° 11) : retrait, repose, case prise, étage supprimé, borne, PJ, monture, enregistrement et schéma
 │   ├─ memoireCases.spec.mjs      [Liaison v3] mémoire des cases : fin de rencontre puis annulation, avec et sans rechargement de la page MJ, tablette cohérente
