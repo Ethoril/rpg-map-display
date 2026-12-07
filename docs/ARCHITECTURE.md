@@ -68,7 +68,12 @@ rpg-map-display/                  racine du dépôt — les deux postes de déve
 │   │   │                                 maps/tokens/ et profils associés. Ne pas modifier ici :
 │   │   │                                 tools/recopier-donnees-communes.mjs de l'outil MJ
 │   │   ├─ version.js             [1a] ⚙ GÉNÉRÉ par scripts/stamp-version.mjs
-│   │   └─ schema.js              [1a] fabriques + validation du document de campagne
+│   │   ├─ schema.js              [1a] fabriques + validation du document de campagne
+│   │   └─ accesPacks.js          [L3] accès réservé aux packs externes (QUESTIONS I-6) :
+│   │                                 origines des packs déclarés, jeton ajouté AU CHARGEMENT
+│   │                                 des seules URL de ces origines (jamais à l'URL persistée),
+│   │                                 un seul nouvel essai à jeton frais. Pur, sans Firebase :
+│   │                                 le jeton lui est injecté
 │   │
 │   ├─ grid/
 │   │   ├─ GridAdapter.js         [1a] interface documentée (JSDoc) — aucune implémentation
@@ -282,6 +287,11 @@ rpg-map-display/                  racine du dépôt — les deux postes de déve
 │   └─ build-site.mjs             [R1] paquet GitHub Pages déterministe dans `_site`, par
 │                                      liste blanche ; ne bundle ni ne transforme le runtime
 │
+├─ worker/
+│   └─ cartes.mjs                 [L3] Worker Cloudflare devant le bucket R2 des packs
+│                                      (QUESTIONS I-6) : jeton Firebase vérifié par WebCrypto,
+│                                      liste blanche d'uid hors dépôt, Range, CORS, cache sans
+│                                      jeton. Hors du site publié ; étapes de déploiement en tête
 ├─ fixtures/                      [1a] cf. docs/FIXTURES.md — dont scenes/, exports/,
 │                                      videos/ [C-12] : copies figées dont les tests vivent
 ├─ maps/                          [1a] images traitées, commitées. ⛔ Le POOL du mainteneur :
@@ -320,6 +330,9 @@ rpg-map-display/                  racine du dépôt — les deux postes de déve
 │   ├─ contratLiaisonExemples.mjs [Liaison v3] ⚙ COPIE des messages exemples du contrat de liaison et de leur validation de
 │   │                                  forme (tests/fixtures/liaison-carte-exemples.mjs de l'outil MJ, source unique). Ne pas
 │   │                                  modifier ici : tools/recopier-donnees-communes.mjs de l'outil MJ
+│   ├─ workerCartes.test.mjs      [L3] Worker des packs hors réseau : paire RSA de test, faux bucket
+│   ├─ accesPacks.test.mjs        [L3] jeton au chargement, filtre d'origine, un seul nouvel essai
+│   ├─ accesPacks.spec.mjs        [L3] e2e : jeton sur les requêtes du pack, URL nue dans le store
 │   ├─ marqueursOmbre.test.mjs    [O0] sept marqueurs de L'Ombre du Seigneur Démon (afflictions du livre de base p. 41-42) : ids, libellés, catégories, icônes et exemples du contrat §5
 │                                      *.test.mjs → node:test (logique pure)
 │                                      *.spec.mjs → Playwright (navigateur, vrai Canvas)

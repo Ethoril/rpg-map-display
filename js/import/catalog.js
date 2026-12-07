@@ -383,10 +383,13 @@ export function validateCatalogSources(obj) {
  *
  * @param {string} catalogUrl - URL relative du catalogue
  * @param {string} [baseUrl=window.location.href] - URL de base pour résolution
+ * @param {(url: string, init?: RequestInit) => Promise<Response>} [fetchImpl] - `fetch` à
+ *   employer ; la bibliothèque MJ y passe celui qui ajoute le jeton d'un pack externe au
+ *   chargement (lot L3). Il reçoit l'URL **nue** : c'est elle qui sert de base aux chemins.
  * @returns {Promise<Catalog>}
  * @throws {Error} Si l'URL est invalide, le chargement échoue, ou le catalogue est invalide
  */
-export async function loadCatalog(catalogUrl, baseUrl = globalThis.location?.href) {
+export async function loadCatalog(catalogUrl, baseUrl = globalThis.location?.href, fetchImpl = (url, init) => fetch(url, init)) {
   if (!catalogUrl || typeof catalogUrl !== 'string') {
     throw new Error('loadCatalog: catalogUrl est requis');
   }
@@ -407,7 +410,7 @@ export async function loadCatalog(catalogUrl, baseUrl = globalThis.location?.hre
 
   let response;
   try {
-    response = await fetch(resolvedUrl, { cache: 'no-cache' });
+    response = await fetchImpl(resolvedUrl, { cache: 'no-cache' });
   } catch (err) {
     throw new Error(
       `loadCatalog: Erreur réseau en chargeant ${resolvedUrl}: ${err instanceof Error ? err.message : String(err)}`

@@ -4,6 +4,9 @@ import { groupByFolder } from '../../import/tokenCatalog.js';
 import { plier } from './tokenLibrary.js';
 import { validateCampaign, normalizeCampaign } from '../../core/schema.js';
 import * as store from '../../state/store.js';
+import { fetchAvecJeton, poserSourceAvecJeton, RESOLVEUR_NEUTRE } from '../../core/accesPacks.js';
+
+/** @typedef {import('../../core/accesPacks.js').ResolveurUrl} ResolveurUrl */
 
 /**
  * @typedef {import('../../transport/Transport.js').Transport} Transport
@@ -22,6 +25,8 @@ import * as store from '../../state/store.js';
  *   quand le registre des packs est illisible, et pack présélectionné quand il y figure)
  * @property {string} [sourcesUrl='maps/catalog-sources.json'] URL relative du registre des
  *   packs de catalogues (lot L2)
+ * @property {ResolveurUrl} [resolveUrl] URL donnée au navigateur au chargement (jeton des packs
+ *   externes, lot L3). ⛔ Jamais écrite : le store reçoit toujours l'URL nue du catalogue.
  */
 
 /**
@@ -50,6 +55,30 @@ export async function createSceneLibrary(container, options = {}) {
 
   const { transport, catalogUrl = 'maps/catalog.json', sourcesUrl = 'maps/catalog-sources.json' } = options;
   const listeners = new AbortController();
+  /** URL donnée au navigateur au chargement — jeton des packs externes (lot L3). */
+  const resoudre = options.resolveUrl ?? RESOLVEUR_NEUTRE;
+  /**
+   * `fetch` d'un catalogue ou d'une scène : jeton au chargement, un seul nouvel essai sur 401.
+   * @param {string} url URL nue
+   * @param {RequestInit} [init]
+   */
+  const charger = (url, init) => fetchAvecJeton(url, resoudre, init);
+
+  /**
+   * Ce que le MJ doit faire d'un refus du Worker des packs (I-6) : 401 = pas de jeton valide,
+   * 403 = compte hors de la liste blanche. Vide pour tout autre statut.
+   * @param {number} statut
+   * @returns {string}
+   */
+  function explicationRefus(statut) {
+    if (statut === 401) {
+      return ' : ce poste n’est pas connecté. Rechargez la page et connectez-vous avec un compte autorisé.';
+    }
+    if (statut === 403) {
+      return ' : ce compte n’est pas autorisé à lire les packs. Demandez son ajout à la liste blanche du Worker.';
+    }
+    return '';
+  }
 
   container.innerHTML = `
     <div class="scene-library gm-stack">
@@ -205,10 +234,11 @@ export async function createSceneLibrary(container, options = {}) {
     addBtn.disabled = true;
 
     try {
-      const response = await fetch(mapEntry.sceneUrl);
+      // Lot L3 : jeton ajouté au chargement d'une scène de pack ; `mapEntry.sceneUrl` reste nue.
+      const response = await charger(mapEntry.sceneUrl);
       if (!response.ok) {
         throw new Error(
-          `${response.status} ${response.statusText} en chargeant ${mapEntry.sceneUrl}`
+          `${response.status} ${response.statusText} en chargeant ${mapEntry.sceneUrl}${explicationRefus(response.status)}`
         );
       }
 
@@ -383,11 +413,17 @@ export async function createSceneLibrary(container, options = {}) {
     // L'URL reste RELATIVE pour le catalogue local, comme partout ailleurs dans ce fichier ;
     // pour un pack externe (lot L2), `loadCatalog` l'a déjà rendue absolue contre l'URL du
     // catalogue du pack.
+    // Lot L3 : la source donnée à l'image porte le jeton d'un pack externe ; un refus repart une
+    // fois avec un jeton frais. `loading` AVANT la source, pour que la paresse vaille dès le
+    // premier essai.
     const img = document.createElement('img');
     img.className = 'scene-card-thumb';
-    img.src = thumbUrl;
     img.alt = alt;
     img.loading = 'lazy';
+    const acces = poserSourceAvecJeton(thumbUrl, resoudre, (src) => {
+      img.src = src;
+    });
+    img.addEventListener('error', () => acces.reessayer(), { signal: listeners.signal });
     img.style.width = taille.largeur;
     img.style.height = taille.hauteur;
     img.style.objectFit = 'cover';
@@ -645,11 +681,17 @@ export async function createSceneLibrary(container, options = {}) {
       catalog = enCache;
     } else {
       try {
-        catalog = await loadCatalog(pack.catalogUrl);
+        catalog = await loadCatalog(pack.catalogUrl, undefined, charger);
       } catch (err) {
         const errMsg = err instanceof Error ? err.message : String(err);
         listEl.replaceChildren();
-        setStatus('error', `✗ Bibliothèque indisponible — le pack « ${pack.name} » ne répond pas : ${errMsg}`);
+        const refus = /\b(401|403)\b/.exec(errMsg);
+        setStatus(
+          'error',
+          refus
+            ? `✗ Accès refusé au pack « ${pack.name} »${explicationRefus(Number(refus[1]))}`
+            : `✗ Bibliothèque indisponible — le pack « ${pack.name} » ne répond pas : ${errMsg}`
+        );
         return;
       }
       cataloguesParPack.set(id, catalog);

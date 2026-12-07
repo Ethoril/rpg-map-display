@@ -2,8 +2,11 @@
 
 import { resolveFirebaseConfig } from './runtimeConfig.js';
 import { mountNetworkDiagnostics } from '../ui/networkDiagnostics.js';
+import { creerResolveurUrl, originesDesPacks } from '../core/accesPacks.js';
+import { validateCatalogSources } from '../import/catalog.js';
 
 /** @typedef {import('../transport/Transport.js').Transport} Transport */
+/** @typedef {import('../core/accesPacks.js').ResolveurUrl} ResolveurUrl */
 /** @typedef {import('../transport/FirebaseTransport.js').FirebaseTransport} FirebaseTransport */
 
 /**
@@ -292,6 +295,38 @@ export const CONNEXION_DEADLINE_MS = 10_000;
  * partie hors ligne, pousser son état local (\`pousser\`).
  */
 export const CLE_REPRISE_HORS_LIGNE = 'rpg_reprise_hors_ligne';
+
+/**
+ * Résolveur d'URL d'une page, MJ ou joueurs (QUESTIONS-EN-ATTENTE I-6, lot L3).
+ *
+ * Les origines des packs viennent du registre du dépôt (`maps/catalog-sources.json`), lu à la
+ * première URL `https:` ; un registre illisible n'en donne aucune, donc aucun jeton. Le jeton vient
+ * du transport **une fois la connexion établie** : une carte de pack demandée pendant la connexion
+ * attend son jeton au lieu de partir sans. Transport absent ou sans `getAccessToken` (mode local,
+ * tests) : pas de jeton, et le Worker refusera.
+ *
+ * @param {Promise<Transport|null>} transportPret
+ * @param {{ sourcesUrl?: string, fetchImpl?: typeof fetch }} [options]
+ * @returns {ResolveurUrl}
+ */
+export function creerResolveurDePage(transportPret, options = {}) {
+  const sourcesUrl = options.sourcesUrl ?? 'maps/catalog-sources.json';
+  return creerResolveurUrl({
+    origines: async () => {
+      try {
+        const reponse = await (options.fetchImpl ?? globalThis.fetch)(sourcesUrl, { cache: 'no-cache' });
+        if (!reponse.ok) return [];
+        return originesDesPacks(validateCatalogSources(await reponse.json()).packs);
+      } catch {
+        return [];
+      }
+    },
+    jeton: async (frais) => {
+      const transport = await transportPret;
+      return transport?.getAccessToken ? transport.getAccessToken(frais) : null;
+    },
+  });
+}
 
 /**
  * Attend la connexion au plus \`deadlineMs\`. Distingue l'ÉCHÉANCE, où la tentative continue sa

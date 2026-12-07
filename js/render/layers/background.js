@@ -1,4 +1,7 @@
 // @ts-check
+import { poserSourceAvecJeton, RESOLVEUR_NEUTRE } from '../../core/accesPacks.js';
+
+/** @typedef {import('../../core/accesPacks.js').ResolveurUrl} ResolveurUrl */
 
 const BACKGROUND_CACHE_LIMIT = 8;
 const THUMBNAIL_MAX_DIM = 1024;
@@ -169,12 +172,17 @@ export class BackgroundLayer {
    * @param {{
    *   invalidate?: () => void,
    *   imageFactory?: () => HTMLImageElement,
-   *   clock?: () => number
-   * }} [options]
+   *   clock?: () => number,
+   *   resolveUrl?: ResolveurUrl
+   * }} [options] `resolveUrl` : URL donnée à l'image au chargement — le jeton des packs
+   *   externes (lot L3). Le rendu ne connaît pas Firebase : l'application l'injecte, comme
+   *   `loadImage` dans `fx.js`. Absent, chaque URL part telle quelle.
    */
   constructor(options = {}) {
     this.invalidate = options.invalidate ?? (() => {});
     this.imageFactory = options.imageFactory ?? (() => new Image());
+    /** @type {ResolveurUrl} */
+    this.resolveUrl = options.resolveUrl ?? RESOLVEUR_NEUTRE;
     // ⛔ L'horloge appartient à la couche, et `render` n'en accepte AUCUNE en paramètre.
     //
     // La chaleur d'un bitmap est une **durée**, donc elle se mesure sur une horloge monotone.
@@ -278,14 +286,22 @@ export class BackgroundLayer {
           createThumbnailAsync(image, nextEntry);
           resolve(image);
         };
+        /** @type {{ reessayer: () => boolean }|null} */
+        let acces = null;
         image.onerror = (event) => {
+          // Lot L3 : une source à jeton refusée repart une fois avec un jeton frais.
+          if (acces?.reessayer()) return;
           const error = asError(event);
           nextEntry.status = 'error';
           nextEntry.error = error;
           remember(url, nextEntry);
           reject(error);
         };
-        image.src = url;
+        // ⛔ L'URL nue reste la clé du cache et `currentUrl` : seule la source donnée à l'image
+        // porte le jeton (lot L3).
+        acces = poserSourceAvecJeton(url, this.resolveUrl, (src) => {
+          image.src = src;
+        });
       });
       // Évite un rejet non observé entre la création et l'abonnement ci-dessous.
       nextEntry.promise.catch(() => {});
@@ -351,6 +367,8 @@ export class BackgroundLayer {
     this.previewStatus = 'loading';
 
     const image = this.imageFactory();
+    /** @type {{ reessayer: () => boolean }|null} */
+    let acces = null;
     image.onload = () => {
       if (this.previewVersion !== version || this.previewUrl !== nextUrl) return;
       this.previewImage = image;
@@ -359,11 +377,15 @@ export class BackgroundLayer {
     };
     image.onerror = () => {
       if (this.previewVersion !== version || this.previewUrl !== nextUrl) return;
+      // Lot L3 : vignette de pack à jeton refusée → un nouvel essai, jeton frais.
+      if (acces?.reessayer()) return;
       // Échec = comportement d'avant : vignette inutilisable, rien de dessiné.
       this.previewImage = null;
       this.previewStatus = 'error';
     };
-    image.src = nextUrl;
+    acces = poserSourceAvecJeton(nextUrl, this.resolveUrl, (src) => {
+      image.src = src;
+    });
   }
 
   /**

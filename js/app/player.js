@@ -40,6 +40,7 @@ import {
   attendreConnexion,
   createSnapshotSaver,
   CONNEXION_DEADLINE_MS,
+  creerResolveurDePage,
 } from './session.js';
 import { applyNetworkEvent, createSnapshotPayload } from './networkEvents.js';
 import * as store from '../state/store.js';
@@ -320,8 +321,18 @@ export async function bootstrapPlayerApp(options = {}) {
   let frameLoop;
   const requestRender = () => frameLoop?.requestFrame();
 
-  const backgroundLayer = new BackgroundLayer({ invalidate: requestRender });
+  // Lot L3 (I-6) : la tablette est connectée ; le jeton des packs externes est ajouté AU
+  // CHARGEMENT, une fois le transport connu. Sans jeton, repli neutre actuel (fond vide).
+  /** @type {(transport: Transport|null) => void} */
+  let signalerTransport = () => {};
+  /** @type {Promise<Transport|null>} */
+  const transportPret = new Promise((ok) => {
+    signalerTransport = ok;
+  });
+  const resoudreUrl = creerResolveurDePage(transportPret);
+  const backgroundLayer = new BackgroundLayer({ invalidate: requestRender, resolveUrl: resoudreUrl });
   const videoBackdrop = new VideoBackdrop({
+    resolveUrl: resoudreUrl,
     invalidate: requestRender,
     onWarning: (message) => console.warn(`[fond animé] ${message}`),
   });
@@ -932,6 +943,7 @@ export async function bootstrapPlayerApp(options = {}) {
   });
   const connexion = await attendreConnexion(tentative, options.connexionDelaiMs ?? CONNEXION_DEADLINE_MS);
   transport = connexion.transport;
+  signalerTransport(transport);
   movePlanning.setTransport(transport);
   networkStatus.bindTransport(transport);
   if (connexion.delaiDepasse) {

@@ -1197,6 +1197,24 @@ export class FirebaseTransport {
   }
 
   /**
+   * Jeton d'identité (ID token) de l'utilisateur courant, pour le Worker des packs externes
+   * (QUESTIONS-EN-ATTENTE I-6, lot L3). Firebase le met en cache et le renouvelle de lui-même ;
+   * `forcer` en exige un neuf — c'est le nouvel essai après un 401, jamais l'appel ordinaire.
+   * Sans utilisateur connecté, ou si Firebase échoue : `null`, l'URL partira sans jeton.
+   *
+   * @param {boolean} [forcer]
+   * @returns {Promise<string|null>}
+   */
+  async getAccessToken(forcer = false) {
+    try {
+      const user = await this.currentUser();
+      return user ? await user.getIdToken(forcer) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
    * Connexion Google interactive (fenêtre). Réservée aux humains.
    *
    * `signInWithPopup` et non `signInWithRedirect` : le flux par redirection s'appuie sur un

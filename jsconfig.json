@@ -11,6 +11,7 @@
   "include": [
     "js/**/*",
     "scripts/**/*",
+    "worker/**/*",
     "tests/**/*",
     "playwright.config.mjs"
   ]

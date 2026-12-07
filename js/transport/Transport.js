@@ -53,6 +53,9 @@
  * @property {(callback: (previews: Record<string, MovePreview>) => void) => () => void} [subscribeMovePreviews]
  *   suit les aperçus temporaires indexés par clientId ; les entrées invalides sont ignorées.
  * @property {() => string|null} [getClientId]
+ * @property {(forcer?: boolean) => Promise<string|null>} [getAccessToken] jeton d'identité de
+ *   l'utilisateur connecté, pour les packs externes (I-6, lot L3) ; `forcer` en exige un neuf.
+ *   `null` sans utilisateur. Ne rejette jamais.
  * @property {() => void} disconnect
  */
 export {}

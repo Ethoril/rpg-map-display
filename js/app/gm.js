@@ -52,6 +52,7 @@ import {
   createSnapshotSaver,
   CONNEXION_DEADLINE_MS,
   CLE_REPRISE_HORS_LIGNE,
+  creerResolveurDePage,
 } from './session.js';
 import { applyNetworkEvent, createSnapshotPayload } from './networkEvents.js';
 import { MovePlanningController, walkLimitFor, bondZoneForDisplay, ranStartResolver } from './movePlanning.js';
@@ -102,8 +103,17 @@ export async function bootstrapGMApp(options = {}) {
   let frameLoop;
   const requestRender = () => frameLoop?.requestFrame();
 
-  const backgroundLayer = new BackgroundLayer({ invalidate: requestRender });
+  // Lot L3 (I-6) : jeton des packs externes ajouté AU CHARGEMENT, une fois le transport connu.
+  /** @type {(transport: Transport|null) => void} */
+  let signalerTransport = () => {};
+  /** @type {Promise<Transport|null>} */
+  const transportPret = new Promise((ok) => {
+    signalerTransport = ok;
+  });
+  const resoudreUrl = creerResolveurDePage(transportPret);
+  const backgroundLayer = new BackgroundLayer({ invalidate: requestRender, resolveUrl: resoudreUrl });
   const videoBackdrop = new VideoBackdrop({
+    resolveUrl: resoudreUrl,
     invalidate: requestRender,
     onWarning: (message) => console.warn(`[fond animé] ${message}`),
   });
@@ -1262,6 +1272,7 @@ export async function bootstrapGMApp(options = {}) {
   });
   const connexion = await attendreConnexion(tentative, options.connexionDelaiMs ?? CONNEXION_DEADLINE_MS);
   transport = connexion.transport;
+  signalerTransport(transport);
   movePlanning.setTransport(transport);
   if (connexion.delaiDepasse) {
     networkStatus.update('offline');
@@ -1819,6 +1830,7 @@ export async function bootstrapGMApp(options = {}) {
   gmPanel = panelContainer
     ? createGMPanel(panelContainer, {
         transport: transport || undefined,
+        resolveUrl: resoudreUrl,
         sessionId,
         mjLink,
         getExploredFog: (levelId) => getExploredFog(levelId || store.getActiveLevelId() || ''),

@@ -1,4 +1,7 @@
 // @ts-check
+import { poserSourceAvecJeton, RESOLVEUR_NEUTRE } from '../core/accesPacks.js';
+
+/** @typedef {import('../core/accesPacks.js').ResolveurUrl} ResolveurUrl */
 
 /**
  * Fond animé : un élément `<video>` posé **sous** le canvas, jamais dessiné dedans.
@@ -197,11 +200,17 @@ export class VideoBackdrop {
    *   onWarning?: (message: string) => void,
    *   clock?: () => number,
    *   setTimer?: (fn: () => void, ms: number) => any,
-   *   clearTimer?: (id: any) => void
+   *   clearTimer?: (id: any) => void,
+   *   resolveUrl?: ResolveurUrl
    * }} [options] `clock`/`setTimer`/`clearTimer` sont injectés par les tests : le
-   *   contrôle de cadence se mesure, il ne s'attend pas.
+   *   contrôle de cadence se mesure, il ne s'attend pas. `resolveUrl` : source donnée à la
+   *   vidéo au chargement — le jeton des packs externes (lot L3), injecté par l'application.
    */
   constructor(options = {}) {
+    /** @type {ResolveurUrl} */
+    this.resolveUrl = options.resolveUrl ?? RESOLVEUR_NEUTRE;
+    /** @type {{ reessayer: () => boolean, confirmer: () => void, annuler: () => void }|null} */
+    this._acces = null;
     this.documentRef = options.documentRef ?? (typeof document !== 'undefined' ? document : null);
     this.invalidate = options.invalidate ?? (() => {});
     this.onWarning = options.onWarning ?? (() => {});
@@ -261,7 +270,12 @@ export class VideoBackdrop {
     video.preload = 'auto';
     video.setAttribute('aria-hidden', 'true');
 
-    video.addEventListener('loadeddata', () => this.invalidate());
+    video.addEventListener('loadeddata', () => {
+      // Lot L3 : la source a chargé, un refus ultérieur (jeton expiré en cours de lecture) aura
+      // de nouveau droit à un essai.
+      this._acces?.confirmer();
+      this.invalidate();
+    });
     video.addEventListener('canplay', () => this.invalidate());
     // La durée du flux n'existe qu'à partir d'ici : c'est le seul moment où la période
     // d'échantillonnage peut être dérivée. Réarmer remet aussi la référence à zéro, ce qui est
@@ -271,6 +285,9 @@ export class VideoBackdrop {
       this._armStallCheck();
     });
     video.addEventListener('error', () => {
+      // Lot L3 : fond animé d'un pack refusé (jeton expiré) → un nouvel essai, jeton frais,
+      // avant tout repli sur l'affiche.
+      if (!this.failed && this._acces?.reessayer()) return;
       this.failed = true;
       // Masquer l'élément en échec : la couche de fond reprend la main et peint l'affiche
       // par-dessus de toute façon, mais un `<video>` cassé peut dessiner un cadre ou une
@@ -299,6 +316,8 @@ export class VideoBackdrop {
 
     this.currentUrl = url;
     this.failed = false;
+    this._acces?.annuler();
+    this._acces = null;
     const video = this.element;
     if (!video) return;
 
@@ -315,9 +334,24 @@ export class VideoBackdrop {
     }
 
     video.style.display = 'block';
-    video.src = url;
-    if (typeof video.load === 'function') video.load();
+    // ⛔ `currentUrl` reste l'URL nue ; seule la source de l'élément porte le jeton (lot L3).
+    this._acces = poserSourceAvecJeton(url, this.resolveUrl, (src) => {
+      if (this.element !== video || this.currentUrl !== url) return;
+      video.src = src;
+      if (typeof video.load === 'function') video.load();
+      // `play()` suit la source : posée plus tard (jeton attendu), elle ne doit pas être
+      // précédée d'un `play()` sur un élément vide, refusé et pris pour un refus d'autoplay.
+      this._lancerLecture(video);
+    });
     this._armStallCheck();
+    this.invalidate();
+  }
+
+  /**
+   * @param {any} video
+   * @private
+   */
+  _lancerLecture(video) {
     const played = typeof video.play === 'function' ? video.play() : null;
     if (played && typeof played.catch === 'function') {
       played.catch(() => {
@@ -328,7 +362,6 @@ export class VideoBackdrop {
         this.onWarning('Lecture automatique refusée : le fond reste sur sa première image.');
       });
     }
-    this.invalidate();
   }
 
   /**
