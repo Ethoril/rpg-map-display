@@ -829,7 +829,8 @@ boule de feu ? » — en le rendant visible de tous sur l'écran partagé.
     id, levelId, shape: 'circle'|'cone'|'line',
     origin: {a, b}, radiusCells, directionDeg, widthCells,
     color, visibleToPlayers: true,
-    attachedTo                          // facultatif : id du pion porteur (G-7, cercle seul)
+    attachedTo,                         // facultatif : id du pion porteur (G-7, cercle seul)
+    obscures                            // facultatif : 'partial'|'total', ténèbres (G-7 lot 2, cercle seul)
   }],
 
   settings: { ambientLevel: 1.0 }
@@ -1064,6 +1065,21 @@ réécrit par `saveSnapshot` à chaque mutation.
 > l'attendent sans se dessiner). `template.clear` et `level.delete` lisent l'étage **du pion**.
 > Vue joueurs : la zone ne se dessine que si son pion se dessine (non caché, dans la vision publiée).
 > Le champ `obscures` (ténèbres) viendra au lot 2, avec son propre amendement.
+
+> **Amendement G-7, lot 2 (07/12/2026) — ténèbres.** Même règle : **aucun nom d'événement nouveau**.
+> Le `Template` (§6) gagne un champ **facultatif** `obscures: 'partial' | 'total'`, **cercle seul**
+> (choix du mainteneur du 07/12/2026) ; absent ou `null`, rien ne change. Le MJ le choisit à la pose
+> et le change sur un gabarit posé : chaque fois, `template.place` republie le gabarit entier. Un
+> pion est **dans** la zone quand **toutes** les cases de son emprise y sont (centre de case dans le
+> cercle). **Vue joueurs** : la zone se dessine (même si son porteur est caché dedans, jamais pour un
+> pion caché par le MJ) ; un pion entièrement dans une zone `total` n'est pas dessiné ni touchable,
+> **sauf un pion que les joueurs déplacent** (`playerMovable`), dessiné estompé même hors de la
+> vision ; dans une zone `partial`, il est estompé et suit la vision comme les autres. **Vision du
+> Mac** : pour une source **hors** de la zone, `total` arrête le regard au bord du cercle ; `partial`
+> aussi, sauf jusqu'à **2 cases** de la source (`PARTIAL_OBSCURE_SIGHT_CELLS`). Une source **dans**
+> la zone : le **porteur** (`attachedTo`) voit normalement ; tout autre pion entièrement dans une zone
+> `total` perd la vision, entièrement dans une zone `partial` ne voit qu'à 2 cases. La lumière n'est
+> pas touchée. Coût sur la tablette : à mesurer à la table avant de cocher (`tests/mesures/`).
 
 > **Amendement UX-15 (07/09/2026) — `level.show`, le geste qui emmène la table.** UX-10 a découplé
 > l'étage affiché des joueurs de celui du MJ : `level.select` est **ignoré par la tablette**, et le

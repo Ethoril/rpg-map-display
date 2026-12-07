@@ -29,6 +29,10 @@ export { CAMP_FILL } from '../medallion.js';
 const TOKEN_IMAGE_CACHE_LIMIT = 64;
 export const TOKEN_MOVE_STEP_MS = 160;
 
+
+/** G-7, lot 2 : opacité d'un pion dans des ténèbres, à la tablette. */
+export const OBSCURED_TOKEN_ALPHA = 0.4;
+
 /**
  * @typedef {import('../../core/types.js').Token} Token
  * @typedef {import('../../core/types.js').Cell} Cell
@@ -56,6 +60,7 @@ export const TOKEN_MOVE_STEP_MS = 160;
  *   visibleCanvas?: any,
  *   visibleAlpha?: Uint8Array|null,
  *   visionPublished?: boolean,
+ *   obscured?: Map<string, 'hidden'|'dimmed'|'forced'>|null,
  *   activeLevelWidthCells?: number,
  *   activeLevelHeightCells?: number,
  *   zoom?: number,
@@ -333,9 +338,14 @@ export class TokensLayer {
     ctx.save();
     for (const token of visibleTokens) {
       if (!token.cell) continue;
-      if (aucuneVisionPubliee) continue;
+      // G-7, lot 2 : ténèbres (vue joueurs). `hidden` : pas dessiné ; `forced` : pion des joueurs
+      // dessiné estompé même hors de la vision ; `dimmed` : estompé, la vision décide comme ailleurs.
+      const ombre = isPlayerView ? options.obscured?.get(token.id) : undefined;
+      if (ombre === 'hidden') continue;
+      const force = ombre === 'forced';
+      if (aucuneVisionPubliee && !force) continue;
 
-      if (isPlayerView && maskAlpha && options.activeLevelWidthCells && options.activeLevelHeightCells) {
+      if (!force && isPlayerView && maskAlpha && options.activeLevelWidthCells && options.activeLevelHeightCells) {
         // Décision du MJ du 22/11/2026 : un grand pion est vu dès qu'UNE case de son emprise l'est.
         const widthCells = options.activeLevelWidthCells;
         const heightCells = options.activeLevelHeightCells;
@@ -357,10 +367,15 @@ export class TokensLayer {
       }
       result.animationActive ||= position.active;
       result.renderedTokenIds.push(token.id);
+      if (ombre) {
+        ctx.save();
+        ctx.globalAlpha = OBSCURED_TOKEN_ALPHA;
+      }
       this._drawToken(ctx, grid, token, position, selectedTokenId === token.id, {
         ...options,
         isPlayerView,
       });
+      if (ombre) ctx.restore();
     }
     ctx.restore();
 

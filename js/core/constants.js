@@ -87,6 +87,20 @@ export const GM_SESSION_STORAGE_KEY = 'rpg-gm-session-id';
 export const VISION_MAX_RANGE_CELLS = 40;
 
 /**
+ * Ténèbres partielles (G-7, lot 2) : portée, en cases, du regard qui traverse une zone `partial`.
+ * En deçà, la zone se traverse ; au-delà, elle arrête le regard comme une zone `total`. Choix du
+ * mainteneur du 07/12/2026 (« portée réduite ») ; la valeur, ni le cadrage ni les livres recensés
+ * ne la donnent : voir `docs/QUESTIONS-EN-ATTENTE.md`.
+ */
+export const PARTIAL_OBSCURE_SIGHT_CELLS = 2;
+
+/**
+ * Côtés du polygone qui remplace le cercle de ténèbres dans le balayage de vision (G-7, lot 2).
+ * Polygone CIRCONSCRIT : il couvre tout le disque dessiné.
+ */
+export const OBSCURE_RING_SIDES = 24;
+
+/**
  * Plafond de la charge base64 d'un masque de fog encodé, avant publication au réseau.
  *
  * **Budget assumé, mesuré le 01/08/2026** avec l'encodeur du projet dans Chromium, sur

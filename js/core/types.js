@@ -251,6 +251,10 @@
  *   seulement. Présent, `origin` et `levelId` ne sont qu'une trace — la zone se dessine centrée sur le
  *   pion, sur son étage, recalculée au rendu par chaque poste (`resolveAttachedTemplates`). Absent ou
  *   `null` = gabarit libre, comportement d'avant G-7 ; les données existantes ne le portent pas.
+ * @property {'partial'|'total'|null} [obscures] Ténèbres (G-7, lot 2), cercle seulement. `total` : un
+ *   pion entièrement dedans n'est pas dessiné à la tablette (sauf un pion que les joueurs déplacent,
+ *   estompé) et la zone arrête le regard des sources extérieures. `partial` : pion estompé, regard
+ *   réduit à `PARTIAL_OBSCURE_SIGHT_CELLS`. Absent ou `null` = gabarit ordinaire.
  */
 
 /**

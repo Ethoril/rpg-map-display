@@ -1716,6 +1716,12 @@ préparation seulement.
 > ✅ **TRANCHÉ le 04/12/2026** (cadrage §3) : `template.place` étendu (`attachedTo`, `obscures`),
 > aucun nom nouveau ; zone centrée sans mouvement dit : choix du MJ à la pose, « fixe » par
 > défaut ; trois lots (carte seule, ténèbres, liaison `mj.aura` en version 3).
+>
+> ✅ **TRANCHÉ le 07/12/2026** (lot 2, ténèbres, cartes de décision) : un pion est « dans » la zone
+> s'il y est **entièrement** ; ténèbres sur le **cercle seul** ; `partial` **réduit la vision du Mac**
+> à **2 cases** à travers la zone ; dans des ténèbres totales, le **porteur voit normalement** et tout
+> autre pion qui y entre **perd la vision** ; un pion que les joueurs déplacent reste **dessiné
+> estompé** dans des ténèbres totales (les autres disparaissent).
 
 
 Cercle ou carré qui suit le pion, et qui peut cacher les pions à l'intérieur. Utile en combat.

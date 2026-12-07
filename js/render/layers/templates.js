@@ -41,7 +41,8 @@ export function attachedTemplateOrigin(token, grid, now) {
  * @param {import('../../core/types.js').Token[]} tokens Pions du plateau (`campaign.tokens`)
  * @param {import('../../grid/GridAdapter.js').GridAdapter} grid
  * @param {number} now
- * @param {(token: import('../../core/types.js').Token) => boolean} [isTokenShown]
+ * @param {(token: import('../../core/types.js').Token, template: import('../../core/types.js').Template) => boolean} [isTokenShown]
+ *   Reçoit aussi le gabarit : une zone de ténèbres se montre même quand son porteur est caché dedans.
  * @returns {import('../../core/types.js').Template[]}
  */
 export function resolveAttachedTemplates(templates, tokens, grid, now, isTokenShown) {
@@ -55,10 +56,80 @@ export function resolveAttachedTemplates(templates, tokens, grid, now, isTokenSh
     }
     const token = (tokens ?? []).find((t) => t.id === template.attachedTo);
     if (!token?.cell) continue;
-    if (isTokenShown && !isTokenShown(token)) continue;
+    if (isTokenShown && !isTokenShown(token, template)) continue;
     resolved.push({ ...template, levelId: token.levelId, origin: attachedTemplateOrigin(token, grid, now) });
   }
   return resolved;
+}
+
+/**
+ * @typedef {{ id: string, mode: 'partial'|'total', porteur: string|null, center: import('../../core/types.js').MapPoint, radiusPx: number }} ObscuringZone
+ */
+
+/**
+ * Ténèbres (G-7, lot 2) : les cercles qui portent `obscures` sur l'étage `levelId`, en pixels carte.
+ * Une zone attachée prend le centre de la case FINALE de son pion (pas la position animée) : la
+ * vision du Mac et le masquage des pions jugent l'état arrêté, comme le reste de la vision.
+ * Un gabarit sans `obscures` (toutes les données d'avant le lot 2) n'est jamais une zone de ténèbres ;
+ * ni un cône ni une ligne (choix du mainteneur du 07/12/2026 : le cercle seul).
+ *
+ * @param {import('../../core/types.js').Template[]|null|undefined} templates
+ * @param {import('../../core/types.js').Token[]|null|undefined} tokens
+ * @param {import('../../grid/GridAdapter.js').GridAdapter} grid Grille de l'étage `levelId`
+ * @param {string} levelId
+ * @returns {ObscuringZone[]}
+ */
+export function obscuringZones(templates, tokens, grid, levelId) {
+  /** @type {ObscuringZone[]} */
+  const zones = [];
+  if (!Array.isArray(templates) || !grid) return zones;
+  /** @type {number|null} */
+  let cellPx = null;
+  for (const template of templates) {
+    if (!template || template.shape !== 'circle') continue;
+    if (template.obscures !== 'partial' && template.obscures !== 'total') continue;
+    /** @type {import('../../core/types.js').MapPoint|null} */
+    let center = null;
+    if (template.attachedTo) {
+      const token = (tokens ?? []).find((t) => t.id === template.attachedTo);
+      if (!token?.cell || token.levelId !== levelId) continue;
+      const bounds = grid.cellBounds({ cellX: token.cell.a, cellY: token.cell.b }, Math.max(1, token.sizeCells || 1));
+      center = { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
+    } else {
+      if (template.levelId !== levelId || !template.origin) continue;
+      center = { x: template.origin.x, y: template.origin.y };
+    }
+    if (cellPx === null) {
+      // Même échelle que le cercle dessiné par `TemplatesLayer.render`.
+      const p0 = grid.mapFromGeometryPoint({ cellX: 0, cellY: 0 });
+      const p1 = grid.mapFromGeometryPoint({ cellX: 1, cellY: 0 });
+      cellPx = Math.abs(p1.x - p0.x);
+    }
+    zones.push({ id: template.id, mode: template.obscures, porteur: template.attachedTo || null, center, radiusPx: (template.radiusCells || 1) * cellPx });
+  }
+  return zones;
+}
+
+/**
+ * Le pion est-il **entièrement** dans des ténèbres (choix du mainteneur du 07/12/2026 : toutes les
+ * cases de son emprise, centre de case dans un cercle) ? `total` si toutes ses cases sont dans une
+ * zone totale, `partial` si toutes sont dans une zone de ténèbres quelconque, `null` sinon — un pion
+ * qui dépasse du nuage reste vu.
+ *
+ * @param {import('../../core/types.js').Token} token
+ * @param {ObscuringZone[]} zones Zones de l'étage du pion
+ * @param {import('../../grid/GridAdapter.js').GridAdapter} grid
+ * @returns {'partial'|'total'|null}
+ */
+export function tokenObscurity(token, zones, grid) {
+  if (!token?.cell || !Array.isArray(zones) || zones.length === 0) return null;
+  const centres = grid.cellsOccupied(token.cell, token.sizeCells || 1).map((c) => grid.cellCenter(c));
+  /** @param {ObscuringZone} z @param {import('../../core/types.js').MapPoint} p */
+  const dedans = (z, p) => Math.hypot(p.x - z.center.x, p.y - z.center.y) <= z.radiusPx + 1e-6;
+  const totales = zones.filter((z) => z.mode === 'total');
+  if (totales.length > 0 && centres.every((p) => totales.some((z) => dedans(z, p)))) return 'total';
+  if (centres.every((p) => zones.some((z) => dedans(z, p)))) return 'partial';
+  return null;
 }
 
 /**

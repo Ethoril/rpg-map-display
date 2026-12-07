@@ -15,7 +15,7 @@ import { PortalsLayer } from '../render/layers/portals.js';
 import { LinksLayer } from '../render/layers/links.js';
 import { LightMarkersLayer } from '../render/layers/lightMarkers.js';
 import { WallsLayer } from '../render/layers/walls.js';
-import { TemplatesLayer, resolveAttachedTemplates, attachedTemplateOrigin } from '../render/layers/templates.js';
+import { TemplatesLayer, resolveAttachedTemplates, attachedTemplateOrigin, obscuringZones } from '../render/layers/templates.js';
 import { PingsLayer } from '../render/layers/pings.js';
 import { FxLayer, prefersReducedMotion } from '../render/layers/fx.js';
 import { MeasureLayer } from '../render/layers/measure.js';
@@ -517,7 +517,9 @@ export async function bootstrapGMApp(options = {}) {
     // fois, plus d'effet de bord au repos et plus de recalcul pour un étage qui n'a pas
     // bougé. `fogLayer` retrouvera de toute façon la bonne vision au rendu suivant : son
     // `render()` rappelle `updateVision` lui-même, mémoïsé par sa propre signature.
-    const signature = buildVisionSignature(level, tokens, grid);
+    // G-7, lot 2 : les ténèbres de l'étage arrêtent le regard ; elles entrent dans la signature.
+    const zonesTenebres = obscuringZones(store.getRenderSnapshot().campaign?.templates, tokens, grid, level.id);
+    const signature = buildVisionSignature(level, tokens, grid, zonesTenebres);
     if (lastVisionSyncSignatureMap.get(level.id) === signature) return;
     lastVisionSyncSignatureMap.set(level.id, signature);
 
@@ -530,6 +532,7 @@ export async function bootstrapGMApp(options = {}) {
 
     fogLayer.updateVision(grid, level, tokens, {
       extractSegments: extractBlockedSegments,
+      obscuringZones: zonesTenebres,
     });
 
     // ⛔ DEUX échelles, jamais une seule — E-11 : voir `js/vision/fog.js`.
@@ -1076,6 +1079,9 @@ export async function bootstrapGMApp(options = {}) {
             {
               role: 'gm',
               extractSegments: extractBlockedSegments,
+              // ⛔ Mêmes ténèbres que `syncVisionForLevel`, sinon la signature diffère et le rendu
+              // recalcule une vision SANS elles.
+              obscuringZones: obscuringZones(state.campaign?.templates, state.campaign?.tokens ?? [], grid, activeLevel.id),
               exploredCanvas: exploredFog.canvas,
               // ⭐ La vision courante composée par `syncVision`, déjà découpée par
               // l'éclairage. Sans elle, la couche se rabattrait sur son repli conservateur
@@ -2175,6 +2181,7 @@ export async function bootstrapGMApp(options = {}) {
               color: cfg.color,
               visibleToPlayers: cfg.visibleToPlayers,
               attachedTo: porteur.id,
+              ...(cfg.obscures ? { obscures: cfg.obscures } : {}),
             };
             store.placeTemplate(zone);
             transport?.publish({ type: 'template.place', payload: { template: zone }, at: Date.now(), by: 'gm' });
@@ -2210,6 +2217,8 @@ export async function bootstrapGMApp(options = {}) {
             widthCells: cfg.widthCells,
             color: cfg.color,
             visibleToPlayers: cfg.visibleToPlayers,
+            // G-7, lot 2 : ténèbres, cercle seul (`getConfig` rend `null` pour les autres formes).
+            ...(cfg.shape === 'circle' && cfg.obscures ? { obscures: cfg.obscures } : {}),
           };
           store.placeTemplate(template);
           transport?.publish({

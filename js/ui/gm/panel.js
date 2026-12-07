@@ -1214,6 +1214,19 @@ export function createGMPanel(container, options = {}) {
         store.placeTemplate(template);
         transport?.publish({ type: 'template.place', payload: { template }, at: Date.now(), by: 'gm' });
       },
+      // G-7, lot 2 : changer le mode de ténèbres d'un cercle posé = republier le gabarit entier
+      // (`template.place`, idempotent par id, cadrage §1.3). Aucun = champ retiré, comme avant le lot.
+      onSetObscures: (templateId, obscures) => {
+        const campaign = store.getRenderSnapshot().campaign;
+        const t = campaign?.templates.find((item) => item.id === templateId);
+        if (!t || t.shape !== 'circle' || (t.obscures ?? null) === obscures) return;
+        /** @type {import('../../core/types.js').Template} */
+        const template = { ...t };
+        if (obscures) template.obscures = obscures;
+        else delete template.obscures;
+        store.placeTemplate(template);
+        transport?.publish({ type: 'template.place', payload: { template }, at: Date.now(), by: 'gm' });
+      },
       // ⚠ Publier **seulement si le store a bien retiré quelque chose**, comme `onRemoveWall`
       // juste au-dessus. Un événement émis sur une absence ferait voyager un retrait qui n'a
       // pas eu lieu, et le rejeu d'un lot le rendrait indistinguable d'un vrai.

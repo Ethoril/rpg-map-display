@@ -1484,3 +1484,80 @@ test.describe('G-7 — zones attachées à un pion', () => {
     expect(Object.values(await gabarits(gm)).map((t) => t.attachedTo)).toEqual([null]);
   });
 });
+
+/**
+ * G-7, lot 2 — ténèbres. Observé : les pions que la couche de dessin de la TABLETTE dessine
+ * (`TokensLayer.render`, `renderedTokenIds`). Le pion « derrière » sort de la zone : s'il
+ * disparaît, c'est la vision du Mac qui l'a caché (zone opaque), pas le masquage des pions.
+ */
+test.describe('G-7 lot 2 — ténèbres', () => {
+  const NIVEAU = {
+    id: 'lvl-nuit', name: 'Étage nuit', order: 0, imageUrl: 'maps/minimal.webp', videoUrl: null,
+    animatedOverlays: [], pxPerCell: 140, widthCells: 14, heightCells: 6,
+    grid: { type: /** @type {const} */ ('square'), offsetX: 0, offsetY: 0, color: '#000000', opacity: 0.25, visible: false },
+    terrainCost: null, walls: [], portals: [], lights: [], ambient: { level: 1, baked: false },
+  };
+  /** @param {string} id @param {{a: number, b: number}} cell @param {'pc'|'npc'} kind */
+  const pion = (id, cell, kind) => ({
+    id, levelId: 'lvl-nuit', cell, sizeCells: 1, kind, imageUrl: '', borderColor: '#000000', label: id,
+    hidden: false, visionDim: 0, emitsLight: null, speedCells: 6, playerMovable: kind === 'pc', locked: false,
+    elevation: 0, markers: [], hp: null, health: /** @type {const} */ ('unharmed'),
+  });
+  const snapshot = {
+    campaign: {
+      schemaVersion: 2, campaignId: 'cmp-nuit', name: 'Campagne nuit', levels: [NIVEAU], links: [],
+      tokens: [pion('pj', { a: 1, b: 2 }, 'pc'), pion('ombre', { a: 7, b: 2 }, 'npc'), pion('derriere', { a: 11, b: 2 }, 'npc'), pion('pj2', { a: 8, b: 2 }, 'pc')],
+      templates: [{
+        id: 'nuage', levelId: 'lvl-nuit', shape: /** @type {const} */ ('circle'), origin: { x: 1050, y: 350 },
+        radiusCells: 2, directionDeg: 0, widthCells: 1, color: '#111111', visibleToPlayers: true,
+      }],
+      settings: {},
+    },
+    activeLevelId: 'lvl-nuit',
+    selectedTokenId: null,
+  };
+  /** @param {import('@playwright/test').Page} page */
+  const dessines = (page) => page.evaluate(async () => {
+    const w = /** @type {any} */ (window);
+    const mod = await import('../js/render/layers/tokens.js');
+    const proto = /** @type {any} */ (mod.TokensLayer.prototype);
+    if (!proto.__nuit) {
+      const render = proto.render;
+      proto.__nuit = true;
+      proto.render = function (/** @type {any[]} */ ...args) {
+        const r = render.apply(this, args);
+        w.__NUIT__ = [...r.renderedTokenIds].sort();
+        return r;
+      };
+    }
+    w.__RPG_APP__.frameLoop.requestFrame();
+    return w.__NUIT__ ?? null;
+  });
+
+  test('le MJ rend le nuage total : la table perd le PNJ dedans ET celui derrière, garde le PJ dedans ; « Aucune » les rend', async ({ context }) => {
+    const sessionId = `test-g7-nuit-${Date.now()}`;
+    const gm = await context.newPage();
+    await installBrowserTransport(gm, sessionId, snapshot);
+    await gm.goto(`/gm.html?session=${sessionId}`);
+    await waitForApp(gm);
+    const player = await context.newPage();
+    await installBrowserTransport(player, sessionId, snapshot);
+    await player.goto(`/player.html?session=${sessionId}`);
+    await waitForApp(player);
+    await waitForPlayerVision(player);
+
+    await expect.poll(() => dessines(player)).toEqual(['derriere', 'ombre', 'pj', 'pj2']);
+
+    await gm.click('#gm-rail-template-tools');
+    await gm.locator('.tpl-obscures[data-template-id="nuage"]').selectOption('total');
+    await expect.poll(() => player.evaluate(async () =>
+      (await import('../js/state/store.js')).getState().campaign?.templates[0]?.obscures ?? null)).toBe('total');
+    // ⭐ « pj2 », dans le nuage et aveugle, reste dessiné (estompé) : les joueurs gardent la main.
+    await expect.poll(() => dessines(player)).toEqual(['pj', 'pj2']);
+
+    await gm.locator('.tpl-obscures[data-template-id="nuage"]').selectOption('');
+    await expect.poll(() => player.evaluate(async () =>
+      (await import('../js/state/store.js')).getState().campaign?.templates[0]?.obscures ?? null)).toBe(null);
+    await expect.poll(() => dessines(player)).toEqual(['derriere', 'ombre', 'pj', 'pj2']);
+  });
+});

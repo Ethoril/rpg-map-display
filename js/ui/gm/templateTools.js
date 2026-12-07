@@ -15,6 +15,8 @@
  * @property {(templateId: string) => string|null} [onAttachTemplate] G-7 : attache le cercle au pion
  *   sous son centre ; rend un message à afficher si rien n'a été attaché, `null` sinon
  * @property {(templateId: string) => void} [onDetachTemplate] G-7 : fige la zone où elle est
+ * @property {(templateId: string, obscures: 'partial'|'total'|null) => void} [onSetObscures] G-7, lot 2 :
+ *   change le mode de ténèbres d'un cercle posé (republie le gabarit)
  * @property {(tokenId: string) => string|null} [getTokenLabel] Nom du pion porteur, pour la liste
  * @property {(templateId: string|null) => void} [onSelectionChange]
  * @property {(armed: boolean) => void} [onArmChange]
@@ -29,6 +31,11 @@ const SHAPE_LABEL_FR = {
 };
 
 let templateCounter = 0;
+
+/** G-7, lot 2 : libellés des modes de ténèbres. */
+const OBSCURES_LABEL_FR = /** @type {const} */ ({ partial: 'partielles', total: 'totales' });
+const OBSCURES_OPTIONS_HTML =
+  '<option value="">Aucune</option><option value="partial">Partielles</option><option value="total">Totales</option>';
 
 function generateTemplateId() {
   return `template-${Date.now()}-${++templateCounter}`;
@@ -52,6 +59,7 @@ export function createTemplateTools(container, options) {
     onRemoveTemplate,
     onAttachTemplate,
     onDetachTemplate,
+    onSetObscures,
     getTokenLabel,
     onSelectionChange,
     onArmChange,
@@ -68,6 +76,9 @@ export function createTemplateTools(container, options) {
   let visibleToPlayers = true;
   // G-7, arbitrage 2 du 04/12/2026 : le MJ choisit à la pose, « fixe » par défaut.
   let attach = false;
+  // G-7, lot 2 : ténèbres, cercle seul (choix du mainteneur du 07/12/2026). Aucune par défaut.
+  /** @type {'partial'|'total'|null} */
+  let obscures = null;
   /** @type {string|null} */
   let selectedTemplateId = null;
   let currentTemplateId = generateTemplateId();
@@ -131,6 +142,13 @@ export function createTemplateTools(container, options) {
         Attacher au pion touché (le cercle le suit)
       </label>
 
+      <label class="gm-check" for="tpl-obscures" id="tpl-obscures-row">
+        Ténèbres
+        <select id="tpl-obscures">
+          ${OBSCURES_OPTIONS_HTML}
+        </select>
+      </label>
+
       <p id="tpl-hint" class="gm-hint" role="status" hidden></p>
 
       <div class="gm-stack">
@@ -160,6 +178,8 @@ export function createTemplateTools(container, options) {
   const widthRow = /** @type {HTMLElement} */ (container.querySelector('#tpl-width-row'));
   const checkAttach = /** @type {HTMLInputElement} */ (container.querySelector('#tpl-attach'));
   const attachRow = /** @type {HTMLElement} */ (container.querySelector('#tpl-attach-row'));
+  const selectObscures = /** @type {HTMLSelectElement|null} */ (container.querySelector('#tpl-obscures'));
+  const obscuresRow = /** @type {HTMLElement|null} */ (container.querySelector('#tpl-obscures-row'));
   const hint = /** @type {HTMLElement} */ (container.querySelector('#tpl-hint'));
 
   /** @param {string|null} text */
@@ -178,6 +198,7 @@ export function createTemplateTools(container, options) {
     if (widthRow) widthRow.hidden = shape !== 'line';
     // G-7 : seul le cercle s'attache (cadrage §1.5) ; la case cachée ne compte pas pour les autres.
     if (attachRow) attachRow.hidden = shape !== 'circle';
+    if (obscuresRow) obscuresRow.hidden = shape !== 'circle';
   }
 
   /**
@@ -260,7 +281,8 @@ export function createTemplateTools(container, options) {
         const largeur = t.shape === 'line' ? `, largeur ${t.widthCells ?? 1}` : '';
         const cache = t.visibleToPlayers ? '' : ' · MJ seul';
         const porteur = t.attachedTo ? ` · suit ${getTokenLabel?.(t.attachedTo) || 'son pion'}` : '';
-        text.textContent = `${forme} — rayon ${t.radiusCells}${largeur}${cache}${porteur}`;
+        const ombre = t.obscures ? ` · ténèbres ${OBSCURES_LABEL_FR[t.obscures]}` : '';
+        text.textContent = `${forme} — rayon ${t.radiusCells}${largeur}${cache}${porteur}${ombre}`;
 
         const select = document.createElement('button');
         select.type = 'button';
@@ -306,6 +328,23 @@ export function createTemplateTools(container, options) {
             });
           }
           attache.push(bouton);
+        }
+
+        // G-7, lot 2 : le mode de ténèbres se change sur un cercle posé.
+        if (t.shape === 'circle' && onSetObscures) {
+          const mode = document.createElement('select');
+          mode.className = 'tpl-obscures gm-btn--sm';
+          mode.setAttribute('data-template-id', t.id);
+          mode.setAttribute('aria-label', 'Ténèbres');
+          mode.title = 'Ténèbres : les pions dedans sont cachés (totales) ou estompés (partielles) à la table';
+          mode.innerHTML = OBSCURES_OPTIONS_HTML;
+          mode.value = t.obscures ?? '';
+          mode.addEventListener('change', () => {
+            const v = mode.value;
+            onSetObscures(t.id, v === 'partial' || v === 'total' ? v : null);
+            requestRender?.();
+          });
+          attache.push(mode);
         }
 
         // ⛔ « Sélectionner » n'a pas de sens pour une zone attachée : sa poignée ne glisse pas.
@@ -384,6 +423,11 @@ export function createTemplateTools(container, options) {
     visibleToPlayers = checkVisible.checked;
   });
 
+  selectObscures?.addEventListener('change', () => {
+    const v = selectObscures.value;
+    obscures = v === 'partial' || v === 'total' ? v : null;
+  });
+
   checkAttach?.addEventListener('change', () => {
     attach = checkAttach.checked;
     showHint(null);
@@ -432,6 +476,7 @@ export function createTemplateTools(container, options) {
       color,
       visibleToPlayers,
       attach,
+      obscures: shape === 'circle' ? obscures : null,
     }),
   };
 }

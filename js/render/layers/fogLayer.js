@@ -6,16 +6,48 @@ import {
   FOG_VEIL_GM_UNEXPLORED,
   FOG_VEIL_PLAYER_EXPLORED,
   FOG_VEIL_PLAYER_UNEXPLORED,
+  OBSCURE_RING_SIDES,
+  PARTIAL_OBSCURE_SIGHT_CELLS,
   VISION_MAX_RANGE_CELLS,
 } from '../../core/constants.js';
 import { isVisionSource } from '../../core/schema.js';
 import { sweep } from '../../vision/sweep.js';
+import { tokenObscurity } from './templates.js';
 
 /** @typedef {import('../../core/types.js').Level} Level */
 /** @typedef {import('../../core/types.js').Token} Token */
 /** @typedef {import('../../core/types.js').MapPoint} MapPoint */
 /** @typedef {import('../../core/types.js').Segment} Segment */
 /** @typedef {import('../../grid/GridAdapter.js').GridAdapter} GridAdapter */
+/** @typedef {import('./templates.js').ObscuringZone} ObscuringZone */
+
+/**
+ * Ténèbres (G-7, lot 2) : le cercle d'une zone en segments opaques, polygone circonscrit.
+ * @param {ObscuringZone} zone
+ * @returns {Segment[]}
+ */
+export function obscuringRingSegments(zone) {
+  const n = OBSCURE_RING_SIDES;
+  const r = zone.radiusPx / Math.cos(Math.PI / n);
+  /** @type {MapPoint[]} */
+  const pts = [];
+  for (let i = 0; i < n; i++) {
+    const a = (2 * Math.PI * i) / n;
+    pts.push({ x: zone.center.x + r * Math.cos(a), y: zone.center.y + r * Math.sin(a) });
+  }
+  return pts.map((p1, i) => ({ p1, p2: pts[(i + 1) % n] }));
+}
+
+/**
+ * Une source de vision est-elle DANS la zone ? Elle voit alors normalement (G-7, lot 2 : la zone
+ * n'arrête que les regards venus de l'extérieur). Jugé au centre de la source, contre le
+ * polygone circonscrit, pour qu'une source ne se retrouve jamais coincée entre cercle et polygone.
+ * @param {MapPoint} point @param {ObscuringZone} zone
+ */
+function sourceDansZone(point, zone) {
+  const r = zone.radiusPx / Math.cos(Math.PI / OBSCURE_RING_SIDES);
+  return Math.hypot(point.x - zone.center.x, point.y - zone.center.y) <= r;
+}
 
 let computeCount = 0;
 
@@ -42,9 +74,10 @@ export function resetVisionComputeCount() {
  * @param {Level} level
  * @param {Token[]} tokens
  * @param {GridAdapter} grid
+ * @param {ObscuringZone[]} [zones] Ténèbres de l'étage (G-7, lot 2) : elles changent la vision.
  * @returns {string}
  */
-export function buildVisionSignature(level, tokens, grid) {
+export function buildVisionSignature(level, tokens, grid, zones = []) {
   if (!level) return '';
 
   /** @type {string[]} */
@@ -132,6 +165,12 @@ export function buildVisionSignature(level, tokens, grid) {
     parts.push(
       `light-token:${t.id}:cell=${t.cell?.a},${t.cell?.b}:size=${size}:range=${t.emitsLight?.range}:intensity=${t.emitsLight?.intensity}:color=${t.emitsLight?.color}`
     );
+  }
+
+  // G-7, lot 2 : une zone de ténèbres posée, déplacée, changée de mode ou portée par un pion qui
+  // bouge change la vision — sans elle ici, la garde de `syncVisionForLevel` court-circuiterait tout.
+  for (const z of Array.isArray(zones) ? zones : []) {
+    parts.push(`obscure:${z.id}:${z.mode}:${z.center.x},${z.center.y}:${z.radiusPx}`);
   }
 
   return parts.join(';');
@@ -326,12 +365,14 @@ export class FogLayer {
    * @param {Object} [options]
    * @param {Segment[]} [options.segments]
    * @param {(lvl: Level, g: GridAdapter) => Segment[]} [options.extractSegments]
+   * @param {ObscuringZone[]} [options.obscuringZones] Ténèbres de l'étage (G-7, lot 2)
    * @returns {boolean} true si la vision a réellement été recalculée
    */
   updateVision(grid, level, tokens, options = {}) {
     if (!grid || !level) return false;
 
-    const signature = buildVisionSignature(level, tokens || [], grid);
+    const zones = Array.isArray(options.obscuringZones) ? options.obscuringZones : [];
+    const signature = buildVisionSignature(level, tokens || [], grid, zones);
     if (signature === this._lastSignature) return false;
     this._lastSignature = signature;
     computeCount++;
@@ -383,6 +424,13 @@ export class FogLayer {
     // désormais, point par point.
     const originMax = grid.mapFromCellPoint({ cellX: VISION_MAX_RANGE_CELLS, cellY: 0 });
     const maxRangePx = Math.hypot(originMax.x - origin0.x, originMax.y - origin0.y);
+    // G-7, lot 2 : ténèbres. Chaque zone devient un anneau de segments opaques, ajouté au balayage
+    // des seules sources qui sont HORS de la zone. `total` arrête le regard ; `partial` aussi,
+    // sauf jusqu'à `PARTIAL_OBSCURE_SIGHT_CELLS` cases, où un second balayage sans elle le laisse
+    // passer. Sans zone, rien ne change : mêmes segments, mêmes balayages qu'avant.
+    const anneaux = zones.map((z) => ({ zone: z, segments: obscuringRingSegments(z) }));
+    const originPartial = grid.mapFromCellPoint({ cellX: PARTIAL_OBSCURE_SIGHT_CELLS, cellY: 0 });
+    const partialPx = Math.hypot(originPartial.x - origin0.x, originPartial.y - origin0.y);
 
     for (const t of pcTokens) {
       const size = Math.max(1, t.sizeCells || 1);
@@ -395,8 +443,26 @@ export class FogLayer {
       const bounds = grid.cellBounds({ cellX: t.cell.a, cellY: t.cell.b }, size);
       const centerPoint = { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
 
-      const los = sweep(centerPoint, segments, maxRangePx);
+      // G-7, lot 2 (choix du mainteneur du 07/12/2026) : le PORTEUR des ténèbres voit normalement ;
+      // tout autre pion entièrement dans des ténèbres totales perd la vision, et dans des ténèbres
+      // partielles ne voit qu'à `PARTIAL_OBSCURE_SIGHT_CELLS` cases.
+      const subies = zones.filter((z) => z.porteur !== t.id);
+      const etat = tokenObscurity(t, subies, grid);
+      if (etat === 'total') continue;
+      const portee = etat === 'partial' ? Math.min(maxRangePx, partialPx) : maxRangePx;
+      const exterieures = anneaux.filter((a) => !sourceDansZone(centerPoint, a.zone));
+      const avecTotales = exterieures.some((a) => a.zone.mode === 'total')
+        ? segments.concat(...exterieures.filter((a) => a.zone.mode === 'total').map((a) => a.segments))
+        : segments;
+      const partielles = exterieures.filter((a) => a.zone.mode === 'partial');
+      const obstacles = partielles.length > 0 ? avecTotales.concat(...partielles.map((a) => a.segments)) : avecTotales;
+
+      const los = sweep(centerPoint, obstacles, portee);
       if (Array.isArray(los) && los.length > 0) losPolygons.push(los);
+      if (partielles.length > 0) {
+        const proche = sweep(centerPoint, avecTotales, Math.min(portee, partialPx));
+        if (Array.isArray(proche) && proche.length > 0) losPolygons.push(proche);
+      }
 
       // La portée propre du PJ dans le noir. ⛔ Elle ne se fait JAMAIS rogner par
       // l'obscurité : sans ce terme, un PJ dans un couloir noir ne verrait rien du tout.
@@ -404,8 +470,12 @@ export class FogLayer {
       if (dimCells > 0) {
         const originDim = grid.mapFromCellPoint({ cellX: dimCells, cellY: 0 });
         const dimPx = Math.hypot(originDim.x - origin0.x, originDim.y - origin0.y);
-        const near = sweep(centerPoint, segments, dimPx);
+        const near = sweep(centerPoint, obstacles, Math.min(dimPx, portee));
         if (Array.isArray(near) && near.length > 0) nearPolygons.push(near);
+        if (partielles.length > 0) {
+          const procheNoir = sweep(centerPoint, avecTotales, Math.min(dimPx, partialPx));
+          if (Array.isArray(procheNoir) && procheNoir.length > 0) nearPolygons.push(procheNoir);
+        }
       }
     }
 
@@ -454,6 +524,7 @@ export class FogLayer {
    * @param {MapPoint[][]} [options.visiblePolygons] Polygones de vision transmis si calculés ailleurs
    * @param {Segment[]} [options.segments] Segments d'obstacles pré-extraits
    * @param {(lvl: Level, g: GridAdapter) => Segment[]} [options.extractSegments] Injecteur d'extraction
+   * @param {ObscuringZone[]} [options.obscuringZones] Ténèbres de l'étage (G-7, lot 2), passées à `updateVision`
    */
   render(ctx, grid, level, tokens, options = {}) {
     if (!ctx || !grid || !level) return;

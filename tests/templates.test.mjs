@@ -623,3 +623,147 @@ test('G-7 : un pion retiré de la réserve par l’outil MJ emporte sa zone, et 
   assert.deepEqual(store.getState().campaign?.templates.map((t) => t.id), ['z', 'libre']);
   assert.deepEqual(publies, [{ type: 'template.remove', payload: { templateId: 'z-autre' } }]);
 });
+
+// ── G-7, lot 2 : ténèbres (cadrage §1.2 ; choix du mainteneur du 07/12/2026) ──────────────────
+
+/** @param {{x: number, y: number}} p @param {{x: number, y: number}[]} poly */
+function dansPolygone(p, poly) {
+  let dedans = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[i];
+    const b = poly[j];
+    if ((a.y > p.y) !== (b.y > p.y) && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) dedans = !dedans;
+  }
+  return dedans;
+}
+/** @param {{x: number, y: number}} p @param {{x: number, y: number}[][]} polys */
+const vuPar = (p, polys) => polys.some((poly) => dansPolygone(p, poly));
+
+/** @param {string} id @param {{a: number, b: number}} cell @param {Record<string, any>} [extra] */
+function pjG7(id, cell, extra = {}) {
+  return { ...pionG7(id, 'nuit', cell), kind: /** @type {const} */ ('pc'), playerMovable: true, ...extra };
+}
+/** @param {'partial'|'total'} obscures @param {Record<string, any>} [extra] */
+function tenebres(obscures, extra = {}) {
+  return {
+    id: `t-${obscures}`, levelId: 'nuit', shape: /** @type {const} */ ('circle'), origin: { x: 1050, y: 550 },
+    radiusCells: 2, directionDeg: 0, color: '#000000', visibleToPlayers: true, obscures, ...extra,
+  };
+}
+async function visionG7(/** @type {any[]} */ tokens, /** @type {any[]} */ templates) {
+  const { FogLayer } = await import('../js/render/layers/fogLayer.js');
+  const { obscuringZones } = await import('../js/render/layers/templates.js');
+  const level = createLevel({ id: 'nuit', widthCells: 20, heightCells: 10, pxPerCell: 100 });
+  const grid = gridFor(level);
+  const couche = new FogLayer({ createOffscreenCanvas: () => /** @type {any} */ ({ getContext: () => null }) });
+  couche.updateVision(grid, level, tokens, { segments: [], obscuringZones: obscuringZones(templates, tokens, grid, 'nuit') });
+  return { los: couche.getLosPolygons(), near: couche.getNearPolygons() };
+}
+
+test('G-7 lot 2 : schéma — obscures absent, null, partial ou total accepté ; autre valeur ou cône refusés', () => {
+  const c = campagneG7();
+  /** @type {any} */ (c.templates[2]).obscures = 'total';
+  /** @type {any} */ (c.templates[0]).obscures = null;
+  /** @type {any} */ (c.templates[1]).obscures = 'partial';
+  assert.deepEqual(validateCampaign(c), []);
+  const faux = campagneG7();
+  /** @type {any} */ (faux.templates[2]).obscures = 'opaque';
+  assert.match(validateCampaign(faux).join(' '), /obscures invalide/);
+  const cone = campagneG7();
+  Object.assign(/** @type {any} */ (cone.templates[2]), { shape: 'cone', obscures: 'total' });
+  assert.match(validateCampaign(cone).join(' '), /seul un cercle peut porter des ténèbres/);
+});
+
+test('G-7 lot 2 : un pion est dans les ténèbres s’il y est ENTIÈREMENT ; totale l’emporte ; zone attachée suit la case du pion', async () => {
+  const { obscuringZones, tokenObscurity } = await import('../js/render/layers/templates.js');
+  const level = createLevel({ id: 'nuit', widthCells: 20, heightCells: 10, pxPerCell: 100 });
+  const grid = gridFor(level);
+  const zones = obscuringZones([tenebres('total'), { ...tenebres('partial'), id: 'p', origin: { x: 1550, y: 550 } }, { ...tenebres('total'), id: 'cone', shape: 'cone' }], [], grid, 'nuit');
+  assert.deepEqual(zones.map((z) => z.id), ['t-total', 'p'], 'le cône ne porte pas de ténèbres');
+  assert.equal(tokenObscurity(pionG7('a', 'nuit', { a: 10, b: 5 }), zones, grid), 'total');
+  assert.equal(tokenObscurity(pionG7('b', 'nuit', { a: 15, b: 5 }), zones, grid), 'partial');
+  assert.equal(tokenObscurity(pionG7('c', 'nuit', { a: 3, b: 3 }), zones, grid), null);
+  // Grand pion (2×2) dont une case dépasse : vu (choix « entièrement dedans »).
+  assert.equal(tokenObscurity({ ...pionG7('g', 'nuit', { a: 11, b: 6 }), sizeCells: 2 }, zones, grid), null);
+  assert.equal(tokenObscurity({ ...pionG7('g', 'nuit', { a: 9, b: 4 }), sizeCells: 2 }, zones, grid), 'total');
+
+  const porteur = pionG7('mage', 'nuit', { a: 3, b: 3 });
+  const [z] = obscuringZones([tenebres('total', { attachedTo: 'mage' })], [porteur], grid, 'nuit');
+  assert.deepEqual(z.center, { x: 350, y: 350 });
+  assert.equal(z.porteur, 'mage');
+  assert.deepEqual(obscuringZones([tenebres('total', { attachedTo: 'mage' })], [porteur], grid, 'autre'), []);
+});
+
+test('G-7 lot 2 : vision — les ténèbres totales arrêtent le regard venu de l’extérieur', async () => {
+  const pj = pjG7('pj', { a: 5, b: 5 });
+  const sans = await visionG7([pj], []);
+  assert.ok(vuPar({ x: 1450, y: 550 }, sans.los), 'témoin : sans ténèbres, on voit au-delà');
+  const avec = await visionG7([pj], [tenebres('total')]);
+  assert.ok(!vuPar({ x: 1050, y: 550 }, avec.los), 'le cœur du nuage n’est pas vu');
+  assert.ok(!vuPar({ x: 1450, y: 550 }, avec.los), 'ce qui est derrière non plus');
+  assert.ok(vuPar({ x: 550, y: 250 }, avec.los), 'le reste de la vue est intact');
+});
+
+test('G-7 lot 2 : vision — le porteur voit normalement, un autre pion entré dans des ténèbres totales est aveugle', async () => {
+  const mage = pjG7('mage', { a: 10, b: 5 });
+  const voit = await visionG7([mage], [tenebres('total', { attachedTo: 'mage' })]);
+  assert.ok(vuPar({ x: 1450, y: 550 }, voit.los), 'le porteur voit à travers ses propres ténèbres');
+  const aveugle = await visionG7([{ ...mage, id: 'intrus' }], [tenebres('total')]);
+  assert.equal(aveugle.los.length + aveugle.near.length, 0, 'l’intrus ne voit plus rien');
+  const deux = await visionG7([mage, pjG7('intrus', { a: 11, b: 5 })], [tenebres('total', { attachedTo: 'mage' })]);
+  assert.equal(deux.los.length, 1, 'seul le porteur garde un regard');
+});
+
+test('G-7 lot 2 : vision — les ténèbres partielles se traversent sur 2 cases, pas au-delà', async () => {
+  const pj = pjG7('pj', { a: 7, b: 5 });
+  const partielle = await visionG7([pj], [tenebres('partial')]);
+  assert.ok(vuPar({ x: 920, y: 550 }, partielle.los), 'à 1,7 case, dans la zone : vu');
+  assert.ok(!vuPar({ x: 1050, y: 550 }, partielle.los), 'à 3 cases, dans la zone : pas vu');
+  assert.ok(!vuPar({ x: 1450, y: 550 }, partielle.los), 'derrière la zone : pas vu');
+  const totale = await visionG7([pj], [tenebres('total')]);
+  assert.ok(!vuPar({ x: 920, y: 550 }, totale.los), 'témoin : la totale ne se traverse pas du tout');
+  // Dedans sans en être le porteur : regard réduit à 2 cases.
+  const dedans = await visionG7([pjG7('pj', { a: 10, b: 5 })], [tenebres('partial')]);
+  assert.ok(vuPar({ x: 1240, y: 550 }, dedans.los));
+  assert.ok(!vuPar({ x: 1450, y: 550 }, dedans.los));
+});
+
+test('G-7 lot 2 : la signature de vision change avec les ténèbres', async () => {
+  const { buildVisionSignature } = await import('../js/render/layers/fogLayer.js');
+  const { obscuringZones } = await import('../js/render/layers/templates.js');
+  const level = createLevel({ id: 'nuit', widthCells: 20, heightCells: 10, pxPerCell: 100 });
+  const grid = gridFor(level);
+  const pj = pjG7('pj', { a: 5, b: 5 });
+  const nue = buildVisionSignature(level, [pj], grid);
+  const totale = buildVisionSignature(level, [pj], grid, obscuringZones([tenebres('total')], [pj], grid, 'nuit'));
+  const partielle = buildVisionSignature(level, [pj], grid, obscuringZones([tenebres('partial')], [pj], grid, 'nuit'));
+  assert.notEqual(nue, totale);
+  assert.notEqual(totale, partielle);
+});
+
+test('G-7 lot 2 : tablette — masqué pas dessiné, forcé dessiné hors vision, estompé dessiné en transparence', async () => {
+  const { TokensLayer, OBSCURED_TOKEN_ALPHA } = await import('../js/render/layers/tokens.js');
+  const level = createLevel({ id: 'nuit', widthCells: 20, heightCells: 10, pxPerCell: 100 });
+  const grid = gridFor(level);
+  /** @type {number[]} */
+  const alphas = [];
+  /** @type {any} */
+  const cible = { globalAlpha: 1 };
+  const ctx = new Proxy(cible, {
+    get: (t, k) => (k in t ? t[k] : () => new Proxy({}, { get: () => () => ({}) })),
+    set: (t, k, v) => { if (k === 'globalAlpha') alphas.push(v); t[k] = v; return true; },
+  });
+  const tokens = [pionG7('npc', 'nuit', { a: 10, b: 5 }), pjG7('pj', { a: 11, b: 5 }), pionG7('flou', 'nuit', { a: 3, b: 3 })];
+  const couche = new TokensLayer({ invalidate: () => {} });
+  const masque = (/** @type {number} */ v) => new Uint8Array(20 * 8 * 10 * 8).fill(v);
+  const opts = (/** @type {Uint8Array} */ m) => ({
+    role: /** @type {const} */ ('players'), activeLevelId: 'nuit', activeLevelWidthCells: 20, activeLevelHeightCells: 10,
+    visibleAlpha: m, visionPublished: true, now: 0,
+    obscured: new Map([['npc', 'hidden'], ['pj', 'forced'], ['flou', 'dimmed']]),
+  });
+  const plein = couche.render(/** @type {any} */ (ctx), grid, tokens, null, /** @type {any} */ (opts(masque(255))));
+  assert.deepEqual(plein.renderedTokenIds, ['pj', 'flou'], 'le pion masqué n’est pas dessiné');
+  assert.ok(alphas.includes(OBSCURED_TOKEN_ALPHA), 'estompé');
+  const noir = couche.render(/** @type {any} */ (ctx), grid, tokens, null, /** @type {any} */ (opts(masque(0))));
+  assert.deepEqual(noir.renderedTokenIds, ['pj'], 'hors vision : seul le pion des joueurs, forcé, reste');
+});

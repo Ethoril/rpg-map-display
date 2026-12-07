@@ -1440,6 +1440,15 @@ export function validateCampaign(campaign) {
           errors.push(`Gabarit "${tId}" : seul un cercle peut être attaché à un pion (forme "${template.shape}")`);
         }
       }
+      // G-7, lot 2 : `obscures` absent ou `null` = gabarit ordinaire. Le cercle seul (choix du
+      // mainteneur du 07/12/2026).
+      if (template.obscures !== undefined && template.obscures !== null) {
+        if (template.obscures !== 'partial' && template.obscures !== 'total') {
+          errors.push(`Gabarit "${tId}" : obscures invalide "${template.obscures}" ('partial' ou 'total' attendu)`);
+        } else if (template.shape !== 'circle') {
+          errors.push(`Gabarit "${tId}" : seul un cercle peut porter des ténèbres (forme "${template.shape}")`);
+        }
+      }
       if (!isValidHexColor(template.color)) {
         errors.push(`Gabarit "${tId}" : color invalide "${template.color}" (format #RRGGBB attendu)`);
       }

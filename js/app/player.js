@@ -14,7 +14,7 @@ import { TokensLayer } from '../render/layers/tokens.js';
 import { FogLayer } from '../render/layers/fogLayer.js';
 import { PortalsLayer } from '../render/layers/portals.js';
 import { LinksLayer } from '../render/layers/links.js';
-import { TemplatesLayer, resolveAttachedTemplates } from '../render/layers/templates.js';
+import { TemplatesLayer, resolveAttachedTemplates, obscuringZones, tokenObscurity } from '../render/layers/templates.js';
 import { PingsLayer } from '../render/layers/pings.js';
 import { FxLayer, parseFx, prefersReducedMotion, shouldPlayFx } from '../render/layers/fx.js';
 import { decodeFogPng, getOrExtractMaskAlpha, isCellVisibleInMask } from '../vision/fog.js';
@@ -61,15 +61,48 @@ const ICON_TURN_UNDO =
   '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>';
 
 /**
+ * Ténèbres (G-7, lot 2), vue joueurs : ce que chaque pion de l'étage devient. Un pion entièrement
+ * dans des ténèbres totales n'est pas dessiné (`hidden`), sauf un pion que les joueurs déplacent,
+ * dessiné estompé même hors de la vision (`forced`) pour qu'ils gardent la main dessus ; entièrement
+ * dans des ténèbres partielles, il est estompé (`dimmed`) et suit la vision comme les autres.
+ * Le porteur n'y échappe pas : on voit le nuage, pas ce qu'il y a dedans.
+ * @param {import('../core/types.js').Campaign|null|undefined} campaign
+ * @param {import('../core/types.js').Level} level
+ * @returns {Map<string, 'hidden'|'dimmed'|'forced'>}
+ */
+function ombresALaTable(campaign, level) {
+  /** @type {Map<string, 'hidden'|'dimmed'|'forced'>} */
+  const ombres = new Map();
+  if (!campaign?.templates?.some((t) => t?.obscures)) return ombres;
+  const grid = gridFor(level);
+  const zones = obscuringZones(campaign.templates, campaign.tokens, grid, level.id);
+  if (zones.length === 0) return ombres;
+  for (const token of campaign.tokens) {
+    if (token.levelId !== level.id) continue;
+    const etat = tokenObscurity(token, zones, grid);
+    if (etat === 'total') ombres.set(token.id, token.playerMovable ? 'forced' : 'hidden');
+    else if (etat === 'partial') ombres.set(token.id, 'dimmed');
+  }
+  return ombres;
+}
+
+/**
  * Sélection, consultation et aperçus suivent la visibilité de `TokensLayer` : étage courant,
  * pion non masqué, case d'ancrage dans le masque de vision courante publié.
  * @param {import('../core/types.js').Token|null|undefined} token
  * @param {import('../core/types.js').Level} activeLevel
  * @param {Uint8Array|null} maskAlpha
+ * @param {Map<string, 'hidden'|'dimmed'|'forced'>} [ombres] Ténèbres de l'étage (`ombresALaTable`)
  * @returns {boolean}
  */
-function visibleALaTable(token, activeLevel, maskAlpha) {
-  if (!token || token.levelId !== activeLevel.id || token.hidden || !maskAlpha) return false;
+function visibleALaTable(token, activeLevel, maskAlpha, ombres) {
+  if (!token || token.levelId !== activeLevel.id || token.hidden) return false;
+  // G-7, lot 2 : ténèbres. Masqué = jamais vu ; « forcé » = un pion des joueurs dans des ténèbres
+  // totales, dessiné estompé même hors de la vision (choix du mainteneur du 07/12/2026).
+  const ombre = ombres?.get(token.id);
+  if (ombre === 'hidden') return false;
+  if (ombre === 'forced') return true;
+  if (!maskAlpha) return false;
   const grid = gridFor(activeLevel);
   // Décision du MJ du 22/11/2026 : une case de l'emprise suffit (comme dans `TokensLayer`).
   return grid.cellsOccupied(token.cell, token.sizeCells || 1).some((c) => isCellVisibleInMask(
@@ -437,7 +470,7 @@ export async function bootstrapPlayerApp(options = {}) {
 
   /** @param {import('../core/types.js').Token} token @param {import('../core/types.js').Level} level */
   function isTokenVisible(token, level) {
-    return visibleALaTable(token, level, currentVisionAlpha(level));
+    return visibleALaTable(token, level, currentVisionAlpha(level), ombresALaTable(store.getRenderSnapshot().campaign, level));
   }
 
   const urlParams = new URLSearchParams(window.location.search);
@@ -581,9 +614,10 @@ export async function bootstrapPlayerApp(options = {}) {
     const plan = movePlanning.getPlan();
     const campaignTokens = state.campaign?.tokens ?? [];
     const maskAlpha = currentVisionAlpha(activeLevel);
+    const ombres = ombresALaTable(state.campaign, activeLevel);
     const ranStartOf = ranStartResolver(campaignTokens, activeLevel);
     const selected = state.selectedToken;
-    const selectedIsVisible = visibleALaTable(selected, activeLevel, maskAlpha);
+    const selectedIsVisible = visibleALaTable(selected, activeLevel, maskAlpha, ombres);
     const visibleLocalPreview = plan?.steps.length && plan.levelId === activeLevel.id &&
       selected?.id === plan.tokenId && selected.cell.a === plan.start.a && selected.cell.b === plan.start.b &&
       selectedIsVisible ? movePlanPreview(plan) : null;
@@ -689,7 +723,7 @@ export async function bootstrapPlayerApp(options = {}) {
         const previewOwnerIsVisible = /** @param {import('../core/types.js').MovePreview} preview */ (preview) => {
           const owner = campaignTokens.find((token) => token.id === preview.tokenId);
           return owner && owner.cell.a === preview.start.a && owner.cell.b === preview.start.b &&
-            visibleALaTable(owner, activeLevel, maskAlpha);
+            visibleALaTable(owner, activeLevel, maskAlpha, ombres);
         };
         const remotes = Object.fromEntries(Object.entries(movePlanning.getRemotePreviews()).filter(([, preview]) => {
           return preview.levelId === activeLevel.id && previewOwnerIsVisible(preview);
@@ -703,7 +737,10 @@ export async function bootstrapPlayerApp(options = {}) {
         // trahirait un pion caché ou hors de vue.
         const posees = resolveAttachedTemplates(
           state.campaign?.templates ?? [], campaignTokens, grid, Date.now(),
-          (token) => visibleALaTable(token, activeLevel, maskAlpha)
+          // G-7, lot 2 : une zone de ténèbres se dessine même quand son porteur est caché DEDANS
+          // (on voit le nuage, pas ce qu'il y a dedans) — mais jamais celle d'un pion que le MJ cache.
+          (token, template) => visibleALaTable(token, activeLevel, maskAlpha, ombres) ||
+            (Boolean(template.obscures) && !token.hidden && token.levelId === activeLevel.id)
         );
         templatesLayer.render(
           stage.context, grid, activeLevel,
@@ -734,6 +771,7 @@ export async function bootstrapPlayerApp(options = {}) {
             // Le cas devient courant avec le sélecteur d'étage joueurs : sur un étage sans PJ, le
             // MJ ne calcule aucune vision, et sans ce drapeau la table y verrait tous les PNJ.
             visionPublished: store.getSessionVision(activeLevel.id) !== null,
+            obscured: ombres,
             now: Date.now(),
             zoom: camera.zoom,
             resolution: stage.resolution,
@@ -802,7 +840,7 @@ export async function bootstrapPlayerApp(options = {}) {
         // ⛔ Au-dessus du brouillard (rang `feedback`), et jamais pendant une préparation ou une
         // animation de déplacement (CA8, CA11). Ne réveille jamais `animationActive`.
         if (!hasPreparation && !tokensAnimating) {
-          const visibleTokens = campaignTokens.filter((token) => visibleALaTable(token, activeLevel, maskAlpha));
+          const visibleTokens = campaignTokens.filter((token) => visibleALaTable(token, activeLevel, maskAlpha, ombres));
           portalsLayer.renderButtons(stage.context, grid, activeLevel, visibleTokens, {
             zoom: camera.zoom,
             turn,
