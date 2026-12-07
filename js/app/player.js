@@ -14,7 +14,7 @@ import { TokensLayer } from '../render/layers/tokens.js';
 import { FogLayer } from '../render/layers/fogLayer.js';
 import { PortalsLayer } from '../render/layers/portals.js';
 import { LinksLayer } from '../render/layers/links.js';
-import { TemplatesLayer } from '../render/layers/templates.js';
+import { TemplatesLayer, resolveAttachedTemplates } from '../render/layers/templates.js';
 import { PingsLayer } from '../render/layers/pings.js';
 import { FxLayer, parseFx, prefersReducedMotion, shouldPlayFx } from '../render/layers/fx.js';
 import { decodeFogPng, getOrExtractMaskAlpha, isCellVisibleInMask } from '../vision/fog.js';
@@ -698,9 +698,16 @@ export async function bootstrapPlayerApp(options = {}) {
       },
       templates: () => {
         lStart = typeof performance !== 'undefined' ? performance.now() : Date.now();
+        // G-7 : une zone attachée ne se montre qu'avec son pion — même règle que `TokensLayer`
+        // (pion non caché, une case de l'emprise dans la vision publiée). Un cercle autour de rien
+        // trahirait un pion caché ou hors de vue.
+        const posees = resolveAttachedTemplates(
+          state.campaign?.templates ?? [], campaignTokens, grid, Date.now(),
+          (token) => visibleALaTable(token, activeLevel, maskAlpha)
+        );
         templatesLayer.render(
           stage.context, grid, activeLevel,
-          withTemplatePreview(state.campaign?.templates ?? [], templateDragPreview), true, camera.zoom, null
+          withTemplatePreview(posees, templateDragPreview), true, camera.zoom, null
         );
         layerDurations.templates = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - lStart;
       },

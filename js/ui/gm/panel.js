@@ -18,8 +18,10 @@ import {
   VISION_MAX_RANGE_CELLS,
 } from '../../core/constants.js';
 import { isStatusMarker, isLinkedToken, displayImageUrl } from '../../core/schema.js';
-import { cellDimensionsForGridType, hexShiftXForGridType, footprintsAdjacent } from '../../grid/index.js';
+import { cellDimensionsForGridType, hexShiftXForGridType, footprintsAdjacent, gridFor } from '../../grid/index.js';
 import { tokenRingColor } from '../../render/layers/tokens.js';
+import { attachedTemplateOrigin } from '../../render/layers/templates.js';
+import { exactTokenAtCell } from '../../input/tokenHit.js';
 import { visibleReserve, combatantsOf } from '../../state/selection.js';
 import { mountGMVersionBadge } from '../versionBadge.js';
 import * as store from '../../state/store.js';
@@ -1155,7 +1157,63 @@ export function createGMPanel(container, options = {}) {
       // `deepFreeze` de toute la campagne — murs et portails compris — à chaque notification du
       // store, y compris quand l'onglet Gabarits est fermé. Mesuré : 0,50 ms contre 0,002 ms.
       // C'est la faute déjà commise par la barre d'étage du lot 3, documentée sur `getCampaign`.
-      getTemplates: () => store.getRenderSnapshot().campaign?.templates ?? [],
+      //
+      // G-7 : une zone attachée est listée sur l'étage de son PION, celui où elle se dessine ; celle
+      // d'un pion hors du plateau (monture fusionnée) n'est listée nulle part, comme elle ne se
+      // dessine nulle part. Sans zone attachée, la liste du store passe telle quelle.
+      getTemplates: () => {
+        const snapshot = store.getRenderSnapshot().campaign;
+        const all = snapshot?.templates ?? [];
+        if (!all.some((t) => t.attachedTo)) return all;
+        const tokens = snapshot?.tokens ?? [];
+        return all.flatMap((t) => {
+          if (!t.attachedTo) return [t];
+          const porteur = tokens.find((tok) => tok.id === t.attachedTo);
+          return porteur ? [{ ...t, levelId: porteur.levelId }] : [];
+        });
+      },
+      getTokenLabel: (tokenId) => store.getRenderSnapshot().campaign?.tokens.find((t) => t.id === tokenId)?.label ?? null,
+      // G-7 : « Attacher » — au pion sous le centre du cercle, désigné EXACTEMENT (pas la tolérance
+      // de `findHitToken`) : le MJ amène le cercle sur le pion, puis attache. La zone saute au centre
+      // du pion ; c'est le geste demandé, et la seule position qu'une zone attachée peut avoir.
+      onAttachTemplate: (templateId) => {
+        const campaign = store.getRenderSnapshot().campaign;
+        const t = campaign?.templates.find((item) => item.id === templateId);
+        const level = campaign?.levels.find((l) => l.id === t?.levelId);
+        if (!campaign || !t || !level || t.shape !== 'circle' || t.attachedTo) return null;
+        const grid = gridFor(level);
+        const cell = grid.cellFromPoint(t.origin);
+        const porteur = cell ? exactTokenAtCell(level, cell, campaign.tokens, { grid }) : null;
+        if (!porteur) return 'Aucun pion sous le centre du cercle : amenez-le sur un pion, puis attachez.';
+        /** @type {import('../../core/types.js').Template} */
+        const template = {
+          ...t,
+          levelId: porteur.levelId,
+          origin: attachedTemplateOrigin(porteur, grid, Date.now()),
+          attachedTo: porteur.id,
+        };
+        store.placeTemplate(template);
+        transport?.publish({ type: 'template.place', payload: { template }, at: Date.now(), by: 'gm' });
+        return null;
+      },
+      // G-7 : « Détacher » fige la zone EXACTEMENT où elle se dessine — rien ne saute. Pion absent
+      // du plateau : la trace `origin` est la meilleure position connue.
+      onDetachTemplate: (templateId) => {
+        const campaign = store.getRenderSnapshot().campaign;
+        const t = campaign?.templates.find((item) => item.id === templateId);
+        if (!campaign || !t?.attachedTo) return;
+        const porteur = campaign.tokens.find((tok) => tok.id === t.attachedTo);
+        const level = porteur ? campaign.levels.find((l) => l.id === porteur.levelId) : null;
+        /** @type {import('../../core/types.js').Template} */
+        const template = { ...t };
+        delete template.attachedTo;
+        if (porteur && level) {
+          template.levelId = porteur.levelId;
+          template.origin = attachedTemplateOrigin(porteur, gridFor(level), Date.now());
+        }
+        store.placeTemplate(template);
+        transport?.publish({ type: 'template.place', payload: { template }, at: Date.now(), by: 'gm' });
+      },
       // ⚠ Publier **seulement si le store a bien retiré quelque chose**, comme `onRemoveWall`
       // juste au-dessus. Un événement émis sur une absence ferait voyager un retrait qui n'a
       // pas eu lieu, et le rejeu d'un lot le rendrait indistinguable d'un vrai.
@@ -2480,6 +2538,12 @@ export function createGMPanel(container, options = {}) {
         at: Date.now(),
         by: 'gm',
       });
+      // G-7 : le geste MJ « mettre en réserve » emporte les zones attachées du pion. Pas dans
+      // `reserveToken` : une fusion de monture range un pion le temps d'un geste (voir
+      // `removeTemplatesAttachedTo`).
+      for (const templateId of store.removeTemplatesAttachedTo(tokenId)) {
+        transport?.publish({ type: 'template.remove', payload: { templateId }, at: Date.now(), by: 'gm' });
+      }
       tokenEditStatus.className = 'gm-status gm-ok';
       tokenEditStatus.textContent = 'Pion rangé en réserve, avec son état.';
     },
@@ -2648,7 +2712,11 @@ export function createGMPanel(container, options = {}) {
             ).length,
             // ⚠ `removeLevel` emporte AUSSI les gabarits de l'étage : les compter ici,
             // sinon la confirmation annonce moins que ce qu'elle détruit.
-            templates: (camp?.templates ?? []).filter((t) => t.levelId === levelId).length,
+            // G-7 : une zone attachée compte sur l'étage de son pion, comme `removeLevel` la retire.
+            templates: (camp?.templates ?? []).filter((t) => {
+              const porteur = t.attachedTo ? camp?.tokens.find((tok) => tok.id === t.attachedTo) : null;
+              return (porteur ? porteur.levelId : t.levelId) === levelId;
+            }).length,
             hasFog: store.getSessionFog(levelId) !== null,
           };
         },

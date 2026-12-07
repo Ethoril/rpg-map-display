@@ -828,7 +828,8 @@ boule de feu ? » — en le rendant visible de tous sur l'écran partagé.
   templates: [{                         // gabarits de zone d'effet (§5.9)
     id, levelId, shape: 'circle'|'cone'|'line',
     origin: {a, b}, radiusCells, directionDeg, widthCells,
-    color, visibleToPlayers: true
+    color, visibleToPlayers: true,
+    attachedTo                          // facultatif : id du pion porteur (G-7, cercle seul)
   }],
 
   settings: { ambientLevel: 1.0 }
@@ -1047,6 +1048,22 @@ réécrit par `saveSnapshot` à chaque mutation.
 > **Amendement L-08 (04/08/2026)** : `template.place` porte `{ template: Template, cells: string[] }` (idempotent, un `id` existant remplace). `template.move` n'est pas émis (`template.place` au même `id` déplace). `template.clear` porte `{ levelId: string }` et efface les gabarits de l'étage.
 
 > **Amendement UX-05 (17/08/2026)** : `template.remove` porte `{ templateId: string }` et retire **un** gabarit. Il est demandé par le mainteneur et n'est donc pas une invention de la couche réseau (`CONVENTIONS.md` §4). Son absence rendait `template.clear` seul retrait possible : retirer le cône d'un sort résolu effaçait aussi la zone de ténèbres posée deux tours plus tôt. Rejeu inoffensif — un gabarit déjà retiré rend `false` sans lever. `template.move` **est** émis depuis L-10 malgré l'amendement ci-dessus, par le glisser de gabarit ; il ne porte que l'origine et la direction.
+
+> **Amendement G-7, lot 1 (07/12/2026) — zones attachées à un pion.** Arbitrages du 04/12/2026,
+> `docs/CADRAGE-G7-G8-2026-12-04.md` §3 : **aucun nom d'événement nouveau**. `template.place` porte
+> `{ template: Template }` et le `Template` (§6) gagne un champ **facultatif** `attachedTo: string`,
+> l'identifiant du pion porteur, **cercle seul**. Absent ou `null`, le gabarit se comporte comme
+> avant ; les données existantes ne le portent pas et ne sont pas réécrites. Présent, `origin` et
+> `levelId` ne sont qu'une trace : chaque poste dessine la zone centrée sur la position **dessinée**
+> du pion (animation comprise), sur l'étage du pion. **Le déplacement du pion ne publie aucun
+> `template.*`** — son `token.move` suffit. Attacher, détacher = republier le gabarit par
+> `template.place` ; détacher fige la zone où elle se dessine. Une zone attachée ne se saisit pas
+> (ni MJ ni joueurs) et `template.move` sur elle est refusé. `token.delete` emporte, sur chaque
+> poste, les zones attachées au pion ; le geste MJ « mettre en réserve » publie un `template.remove`
+> par zone (la fusion de monture, qui range un pion le temps d'un geste, les garde : elles
+> l'attendent sans se dessiner). `template.clear` et `level.delete` lisent l'étage **du pion**.
+> Vue joueurs : la zone ne se dessine que si son pion se dessine (non caché, dans la vision publiée).
+> Le champ `obscures` (ténèbres) viendra au lot 2, avec son propre amendement.
 
 > **Amendement UX-15 (07/09/2026) — `level.show`, le geste qui emmène la table.** UX-10 a découplé
 > l'étage affiché des joueurs de celui du MJ : `level.select` est **ignoré par la tablette**, et le

@@ -12,6 +12,10 @@
  * @property {(levelId: string) => void} [onClearTemplates]
  * @property {() => Template[]} [getTemplates] Gabarits de la campagne, tous étages confondus
  * @property {(templateId: string) => void} [onRemoveTemplate]
+ * @property {(templateId: string) => string|null} [onAttachTemplate] G-7 : attache le cercle au pion
+ *   sous son centre ; rend un message à afficher si rien n'a été attaché, `null` sinon
+ * @property {(templateId: string) => void} [onDetachTemplate] G-7 : fige la zone où elle est
+ * @property {(tokenId: string) => string|null} [getTokenLabel] Nom du pion porteur, pour la liste
  * @property {(templateId: string|null) => void} [onSelectionChange]
  * @property {(armed: boolean) => void} [onArmChange]
  * @property {() => void} [requestRender]
@@ -46,6 +50,9 @@ export function createTemplateTools(container, options) {
     onClearTemplates,
     getTemplates,
     onRemoveTemplate,
+    onAttachTemplate,
+    onDetachTemplate,
+    getTokenLabel,
     onSelectionChange,
     onArmChange,
     requestRender,
@@ -59,6 +66,8 @@ export function createTemplateTools(container, options) {
   let widthCells = 1;
   let color = '#ef4444';
   let visibleToPlayers = true;
+  // G-7, arbitrage 2 du 04/12/2026 : le MJ choisit à la pose, « fixe » par défaut.
+  let attach = false;
   /** @type {string|null} */
   let selectedTemplateId = null;
   let currentTemplateId = generateTemplateId();
@@ -117,6 +126,13 @@ export function createTemplateTools(container, options) {
         Visible par les joueurs
       </label>
 
+      <label class="gm-check" for="tpl-attach" id="tpl-attach-row">
+        <input id="tpl-attach" type="checkbox" />
+        Attacher au pion touché (le cercle le suit)
+      </label>
+
+      <p id="tpl-hint" class="gm-hint" role="status" hidden></p>
+
       <div class="gm-stack">
         <button id="tpl-toggle-arm" class="gm-btn--primary gm-btn--block">
           Poser un gabarit (désarmé)
@@ -142,6 +158,16 @@ export function createTemplateTools(container, options) {
   const list = /** @type {HTMLElement} */ (container.querySelector('#tpl-list'));
   const inputWidth = /** @type {HTMLInputElement} */ (container.querySelector('#tpl-width'));
   const widthRow = /** @type {HTMLElement} */ (container.querySelector('#tpl-width-row'));
+  const checkAttach = /** @type {HTMLInputElement} */ (container.querySelector('#tpl-attach'));
+  const attachRow = /** @type {HTMLElement} */ (container.querySelector('#tpl-attach-row'));
+  const hint = /** @type {HTMLElement} */ (container.querySelector('#tpl-hint'));
+
+  /** @param {string|null} text */
+  function showHint(text) {
+    if (!hint) return;
+    hint.textContent = text ?? '';
+    hint.hidden = !text;
+  }
 
   /**
    * La largeur ne s'affiche que pour la ligne : elle est validée quelle que soit la forme, mais
@@ -149,8 +175,9 @@ export function createTemplateTools(container, options) {
    * mensonge de la même famille que celui de l'onglet Image.
    */
   function updateWidthRow() {
-    if (!widthRow) return;
-    widthRow.hidden = shape !== 'line';
+    if (widthRow) widthRow.hidden = shape !== 'line';
+    // G-7 : seul le cercle s'attache (cadrage §1.5) ; la case cachée ne compte pas pour les autres.
+    if (attachRow) attachRow.hidden = shape !== 'circle';
   }
 
   /**
@@ -232,7 +259,8 @@ export function createTemplateTools(container, options) {
         const forme = SHAPE_LABEL_FR[t.shape] ?? t.shape;
         const largeur = t.shape === 'line' ? `, largeur ${t.widthCells ?? 1}` : '';
         const cache = t.visibleToPlayers ? '' : ' · MJ seul';
-        text.textContent = `${forme} — rayon ${t.radiusCells}${largeur}${cache}`;
+        const porteur = t.attachedTo ? ` · suit ${getTokenLabel?.(t.attachedTo) || 'son pion'}` : '';
+        text.textContent = `${forme} — rayon ${t.radiusCells}${largeur}${cache}${porteur}`;
 
         const select = document.createElement('button');
         select.type = 'button';
@@ -254,7 +282,35 @@ export function createTemplateTools(container, options) {
           requestRender?.();
         });
 
-        row.append(chip, text, select, remove);
+        /** @type {HTMLElement[]} */
+        const attache = [];
+        if (t.shape === 'circle' && (t.attachedTo ? onDetachTemplate : onAttachTemplate)) {
+          const bouton = document.createElement('button');
+          bouton.type = 'button';
+          bouton.className = 'tpl-attach gm-btn--sm';
+          bouton.setAttribute('data-template-id', t.id);
+          if (t.attachedTo) {
+            bouton.textContent = 'Détacher';
+            bouton.title = 'Le cercle reste où il est et ne suit plus le pion';
+            bouton.addEventListener('click', () => {
+              showHint(null);
+              onDetachTemplate?.(t.id);
+              requestRender?.();
+            });
+          } else {
+            bouton.textContent = 'Attacher';
+            bouton.title = 'Attacher le cercle au pion placé sous son centre : il le suivra';
+            bouton.addEventListener('click', () => {
+              showHint(onAttachTemplate?.(t.id) ?? null);
+              requestRender?.();
+            });
+          }
+          attache.push(bouton);
+        }
+
+        // ⛔ « Sélectionner » n'a pas de sens pour une zone attachée : sa poignée ne glisse pas.
+        if (t.attachedTo) row.append(chip, text, ...attache, remove);
+        else row.append(chip, text, select, ...attache, remove);
         return row;
       })
     );
@@ -278,6 +334,7 @@ export function createTemplateTools(container, options) {
         onSelectionChange?.(null);
       }
       armed = next;
+      showHint(null);
       if (armed) {
         currentTemplateId = generateTemplateId();
       }
@@ -327,6 +384,11 @@ export function createTemplateTools(container, options) {
     visibleToPlayers = checkVisible.checked;
   });
 
+  checkAttach?.addEventListener('change', () => {
+    attach = checkAttach.checked;
+    showHint(null);
+  });
+
   container.querySelectorAll('.tpl-rad-preset').forEach((btn) => {
     btn.addEventListener('click', () => {
       const rad = parseInt(btn.getAttribute('data-rad') || '4', 10);
@@ -361,6 +423,7 @@ export function createTemplateTools(container, options) {
     refresh,
     getSelectedTemplateId: () => selectedTemplateId,
     clearSelection: () => selectTemplate(null),
+    showHint,
     getConfig: () => ({
       templateId: currentTemplateId,
       shape,
@@ -368,6 +431,7 @@ export function createTemplateTools(container, options) {
       widthCells,
       color,
       visibleToPlayers,
+      attach,
     }),
   };
 }

@@ -503,6 +503,7 @@ export function planMjMessage(campaign, message, version = MJ_LINK_VERSION) {
  *            setTokenMounted: Function, removeToken: Function, removeFromReserve: Function,
  *            rememberLinkedPlace: (place: LinkedPlace) => void, forgetLinkedPlace: (ref: string) => boolean,
  *            reserveToken?: (tokenId: string) => boolean,
+ *            removeTemplatesAttachedTo?: (tokenId: string) => string[],
  *            placeTokenFromReserve?: (tokenId: string, levelId: string, cell: { a: number, b: number }, latest?: Token|null) => boolean,
  *            moveTokenToCell?: (tokenId: string, cell: { a: number, b: number }, moveData?: any) => void,
  *            getCampaign: () => Campaign|null },
@@ -554,6 +555,11 @@ export function executeMjOperations(ops, deps) {
           if (op.place) store.rememberLinkedPlace(op.place);
           publish('token.delete', { tokenId: op.tokenId });
         } else {
+          // G-7 : une zone attachée attend en réserve avec son pion (fusion de monture) ; le pion
+          // retiré pour de bon, elle part avec lui sur chaque poste — pas de zone orpheline.
+          for (const templateId of store.removeTemplatesAttachedTo?.(op.tokenId) ?? []) {
+            publish('template.remove', { templateId });
+          }
           store.removeFromReserve(op.tokenId);
         }
         break;

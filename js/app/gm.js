@@ -15,7 +15,7 @@ import { PortalsLayer } from '../render/layers/portals.js';
 import { LinksLayer } from '../render/layers/links.js';
 import { LightMarkersLayer } from '../render/layers/lightMarkers.js';
 import { WallsLayer } from '../render/layers/walls.js';
-import { TemplatesLayer } from '../render/layers/templates.js';
+import { TemplatesLayer, resolveAttachedTemplates, attachedTemplateOrigin } from '../render/layers/templates.js';
 import { PingsLayer } from '../render/layers/pings.js';
 import { FxLayer, prefersReducedMotion } from '../render/layers/fx.js';
 import { MeasureLayer } from '../render/layers/measure.js';
@@ -1014,9 +1014,14 @@ export async function bootstrapGMApp(options = {}) {
       },
       templates: () => {
         lStart = typeof performance !== 'undefined' ? performance.now() : Date.now();
+        // G-7 : les zones attachées se recentrent ici sur leur pion, à chaque image ; le MJ voit
+        // aussi celle d'un pion caché, comme il voit le pion.
+        const posees = resolveAttachedTemplates(
+          state.campaign?.templates ?? [], state.campaign?.tokens ?? [], grid, Date.now()
+        );
         templatesLayer.render(
           stage.context, grid, activeLevel,
-          [...withTemplatePreview(state.campaign?.templates ?? [], templateDragPreview), ...impactPreview(grid, activeLevel.id)], false, camera.zoom,
+          [...withTemplatePreview(posees, templateDragPreview), ...impactPreview(grid, activeLevel.id)], false, camera.zoom,
           gmPanel?.templateTools?.getSelectedTemplateId?.() ?? null
         );
         layerDurations.templates = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - lStart;
@@ -1043,7 +1048,7 @@ export async function bootstrapGMApp(options = {}) {
             stage.context,
             grid,
             activeLevel,
-            state.campaign?.templates ?? [],
+            resolveAttachedTemplates(state.campaign?.templates ?? [], state.campaign?.tokens ?? [], grid, Date.now()),
             selectedTemplateId,
             camera.zoom
           );
@@ -2118,11 +2123,14 @@ export async function bootstrapGMApp(options = {}) {
           // sinon elle reste sous le doigt. Un souffle part d'une gueule, un tir part d'un
           // tireur, et viser le centre d'un pion à la main coûte un geste à chaque sort.
           //
-          // ⛔ Le gabarit ne RESTE PAS attaché au pion : une fois posé, il se déplace et pivote
-          // à la main comme les autres. L'option « la ligne suit le pion » a été écartée avec
-          // ses trois cas non tranchés — pion supprimé, pion qui change d'étage, pion masqué —
-          // et son conflit avec le glisser de gabarit qui existe déjà côté joueurs. Il n'y a
-          // donc **ni identifiant de pion dans le gabarit, ni case à cocher**.
+          // ⛔ Le cône et la ligne ne RESTENT PAS attachés au pion : une fois posés, ils se
+          // déplacent et pivotent à la main comme les autres (UX-06).
+          //
+          // ⭐ G-7 (cadrage du 04/12/2026, arbitrage 2) : seul le CERCLE peut rester attaché, et
+          // seulement si le MJ coche « Attacher au pion touché » avant de poser — « fixe » par
+          // défaut. Les trois cas que UX-06 laissait ouverts sont tranchés par le cadrage §1.2 :
+          // pion supprimé, la zone part avec lui ; pion qui change d'étage, elle le suit ; pion
+          // caché, elle se cache avec lui. Le glisser l'ignore (`findHitTemplate`).
           //
           // ⚠ Le centre se calcule comme le milieu du RECTANGLE que `findHitToken` teste, avec
           // les deux mêmes appels à `mapFromCellPoint` : ce qui est désigné et là où l'origine
@@ -2142,6 +2150,38 @@ export async function bootstrapGMApp(options = {}) {
           // lui, se centre sur un point du terrain qu'on choisit, et le faire sauter sur un pion
           // parce que le doigt est tombé dessus retirerait au MJ le seul geste qui compte pour
           // cette forme.
+          // G-7 : cercle à attacher — le tap DOIT tomber sur un pion, désigné exactement comme
+          // pour l'accrochage. Ailleurs, rien n'est posé : un cercle fixe à la place d'une zone
+          // demandée attachée serait un gabarit que personne n'a voulu.
+          if (cfg.shape === 'circle' && cfg.attach) {
+            const grilleZone = gridFor(activeLevel);
+            const caseZone = grilleZone.cellFromPoint(intention.mapPos);
+            const porteur = caseZone
+              ? exactTokenAtCell(activeLevel, caseZone, state.campaign?.tokens ?? [], { grid: grilleZone })
+              : null;
+            if (!porteur) {
+              gmPanel.templateTools.showHint('Touchez un pion pour y attacher le cercle.');
+              return;
+            }
+            /** @type {import('../core/types.js').Template} */
+            const zone = {
+              id: cfg.templateId,
+              levelId: porteur.levelId,
+              shape: 'circle',
+              origin: attachedTemplateOrigin(porteur, grilleZone, Date.now()),
+              radiusCells: cfg.radiusCells,
+              directionDeg: 0,
+              widthCells: cfg.widthCells,
+              color: cfg.color,
+              visibleToPlayers: cfg.visibleToPlayers,
+              attachedTo: porteur.id,
+            };
+            store.placeTemplate(zone);
+            transport?.publish({ type: 'template.place', payload: { template: zone }, at: Date.now(), by: 'gm' });
+            gmPanel.templateTools.disarm();
+            requestRender();
+            return;
+          }
           const accrochable = cfg.shape !== 'circle';
           const posGrid = gridFor(activeLevel);
           const tapCell = accrochable ? posGrid.cellFromPoint(intention.mapPos) : null;

@@ -3,6 +3,63 @@
 import { CONE_ANGLE_DEG } from '../../core/constants.js';
 import { sweep } from '../../vision/sweep.js';
 import { getTemplateHandleRadiusMap } from '../../input/templateHit.js';
+import { tokenPosition } from './tokens.js';
+
+/**
+ * Centre de l'emprise DESSINÉE d'un pion, en pixels carte : celui du disque que `TokensLayer`
+ * trace (`cellBounds` sur la position animée), pour que la zone et le pion ne puissent pas
+ * diverger d'un demi-pas, en grille hexagonale comprise.
+ *
+ * @param {import('../../core/types.js').Token} token
+ * @param {import('../../grid/GridAdapter.js').GridAdapter} grid Grille de l'étage du pion
+ * @param {number} now
+ * @returns {import('../../core/types.js').MapPoint}
+ */
+export function attachedTemplateOrigin(token, grid, now) {
+  const position = tokenPosition(token, now);
+  const bounds = grid.cellBounds(position, Math.max(1, token.sizeCells || 1));
+  return { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
+}
+
+/**
+ * Zones attachées (G-7, lot 1) : remplace chaque gabarit qui porte `attachedTo` par sa pose
+ * calculée — étage et centre du pion porteur. ⭐ Rien n'est publié quand le pion bouge : chaque
+ * poste recentre la zone au rendu, à partir du `token.move` que tout le monde a déjà reçu.
+ *
+ * Un gabarit attaché est **omis** :
+ * - si son pion n'est pas sur le plateau (rangé en réserve par une fusion de monture, ou pas encore
+ *   reçu) — la zone n'a d'autre position que la sienne, elle n'en invente pas ;
+ * - si `isTokenShown` refuse le pion — la vue joueurs n'a pas à montrer la zone d'un pion caché ou
+ *   hors de vue : un cercle qui flotte autour de rien trahirait sa position.
+ *
+ * Un gabarit sans `attachedTo` (toutes les données d'avant G-7) est rendu tel quel, même objet.
+ *
+ * ⚠ `grid` est celle de l'étage affiché : le centre d'un pion d'un autre étage est faux, mais ce
+ * gabarit porte alors l'étage de son pion, et aucune couche ne le dessine hors de cet étage.
+ *
+ * @param {import('../../core/types.js').Template[]} templates
+ * @param {import('../../core/types.js').Token[]} tokens Pions du plateau (`campaign.tokens`)
+ * @param {import('../../grid/GridAdapter.js').GridAdapter} grid
+ * @param {number} now
+ * @param {(token: import('../../core/types.js').Token) => boolean} [isTokenShown]
+ * @returns {import('../../core/types.js').Template[]}
+ */
+export function resolveAttachedTemplates(templates, tokens, grid, now, isTokenShown) {
+  if (!Array.isArray(templates) || !templates.some((t) => t?.attachedTo)) return templates;
+  /** @type {import('../../core/types.js').Template[]} */
+  const resolved = [];
+  for (const template of templates) {
+    if (!template?.attachedTo) {
+      resolved.push(template);
+      continue;
+    }
+    const token = (tokens ?? []).find((t) => t.id === template.attachedTo);
+    if (!token?.cell) continue;
+    if (isTokenShown && !isTokenShown(token)) continue;
+    resolved.push({ ...template, levelId: token.levelId, origin: attachedTemplateOrigin(token, grid, now) });
+  }
+  return resolved;
+}
 
 /**
  * Extrait les segments d'obstacles (murs et portails fermés/verrouillés) en pixels carte.

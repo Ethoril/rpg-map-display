@@ -1428,6 +1428,18 @@ export function validateCampaign(campaign) {
       if (typeof template.visibleToPlayers !== 'boolean') {
         errors.push(`Gabarit "${tId}" : visibleToPlayers invalide "${template.visibleToPlayers}"`);
       }
+      // G-7, lot 1 : `attachedTo` absent ou `null` = gabarit libre (données d'avant G-7). Présent, un
+      // identifiant de pion, et le cercle seul : un cône ou une ligne attachés demanderaient une
+      // orientation qui suive le pion, hors périmètre du cadrage (§1.5).
+      // ⛔ Le pion n'a PAS à exister dans `tokens` : rangé en réserve par une fusion de monture, ou
+      // pas encore reçu par la tablette, la zone attend simplement de pouvoir se dessiner.
+      if (template.attachedTo !== undefined && template.attachedTo !== null) {
+        if (typeof template.attachedTo !== 'string' || template.attachedTo.trim() === '') {
+          errors.push(`Gabarit "${tId}" : attachedTo invalide "${template.attachedTo}" (identifiant de pion attendu)`);
+        } else if (template.shape !== 'circle') {
+          errors.push(`Gabarit "${tId}" : seul un cercle peut être attaché à un pion (forme "${template.shape}")`);
+        }
+      }
       if (!isValidHexColor(template.color)) {
         errors.push(`Gabarit "${tId}" : color invalide "${template.color}" (format #RRGGBB attendu)`);
       }

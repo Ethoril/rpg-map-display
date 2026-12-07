@@ -1,6 +1,6 @@
 // @ts-check
 import { test, expect } from '@playwright/test';
-import { waitForApp, installBrowserTransport } from './browserTestTransport.mjs';
+import { waitForApp, installBrowserTransport, waitForPlayerVision } from './browserTestTransport.mjs';
 
 test.describe('Tranche L-10 — Gabarits libres (E2E)', () => {
   test('1. Panneau MJ : Onglet "📐 Gabarits" présent, cône disponible et armement interactif', async ({ page }) => {
@@ -1294,4 +1294,193 @@ test.describe('B4 — glisser de gabarit : aperçu, pose finale, annulation', ()
     });
   }
 });
+});
+
+/**
+ * G-7, lot 1 — zones attachées à un pion (docs/CADRAGE-G7-G8-2026-12-04.md §1.6).
+ *
+ * ⭐ Ce qui est observé est la pose que reçoit la couche de dessin (`TemplatesLayer.render`), sur
+ * les DEUX pages : c'est là que la zone se recentre. Un drapeau `attachedTo` correct dans le store
+ * ne prouverait rien — muter le recentrage (`resolveAttachedTemplates`) doit faire rougir ce test.
+ */
+test.describe('G-7 — zones attachées à un pion', () => {
+  const NIVEAU = {
+    id: 'lvl-g7', name: 'Étage G-7', order: 0, imageUrl: 'maps/minimal.webp', videoUrl: null,
+    animatedOverlays: [], pxPerCell: 140, widthCells: 12, heightCells: 8,
+    grid: { type: /** @type {const} */ ('square'), offsetX: 0, offsetY: 0, color: '#000000', opacity: 0.25, visible: false },
+    terrainCost: null, walls: [], portals: [], lights: [], ambient: { level: 1, baked: false },
+  };
+  /** @param {string} id @param {{a: number, b: number}} cell @param {'pc'|'npc'} kind @param {boolean} hidden */
+  const pion = (id, cell, kind, hidden) => ({
+    id, levelId: 'lvl-g7', cell, sizeCells: 1, kind, imageUrl: '', borderColor: '#000000', label: id,
+    hidden, visionDim: 12, emitsLight: null, speedCells: 6, playerMovable: true, locked: false,
+    elevation: 0, markers: [], hp: null, health: /** @type {const} */ ('unharmed'),
+  });
+  /** @param {string} id @param {{x: number, y: number}} origin @param {string|undefined} attachedTo */
+  const cercle = (id, origin, attachedTo) => ({
+    id, levelId: 'lvl-g7', shape: /** @type {const} */ ('circle'), origin, radiusCells: 2,
+    directionDeg: 0, widthCells: 1, color: '#ef4444', visibleToPlayers: true,
+    ...(attachedTo ? { attachedTo } : {}),
+  });
+  const snapshot = {
+    campaign: {
+      schemaVersion: 2, campaignId: 'cmp-g7', name: 'Campagne G-7', levels: [NIVEAU], links: [],
+      tokens: [pion('pj', { a: 2, b: 2 }, 'pc', false), pion('pnj-cache', { a: 8, b: 2 }, 'npc', true)],
+      // ⚠ Traces volontairement FAUSSES pour les zones attachées : seule la position du pion compte.
+      templates: [
+        cercle('z-pj', { x: 10, y: 10 }, 'pj'),
+        cercle('z-cache', { x: 10, y: 10 }, 'pnj-cache'),
+        cercle('libre', { x: 1050, y: 910 }, undefined),
+      ],
+      settings: {},
+    },
+    activeLevelId: 'lvl-g7',
+    selectedTokenId: null,
+  };
+
+  /** Branche l'espion sur la couche de dessin et force une image. @param {import('@playwright/test').Page} page */
+  const espionner = (page) => page.evaluate(async () => {
+    const w = /** @type {any} */ (window);
+    const mod = await import('../js/render/layers/templates.js');
+    const proto = /** @type {any} */ (mod.TemplatesLayer.prototype);
+    if (!proto.__g7) {
+      const render = proto.render;
+      proto.__g7 = true;
+      proto.render = function (/** @type {any[]} */ ...args) {
+        const [, , level, templates] = args;
+        w.__G7_POSES__ = Object.fromEntries(
+          (templates ?? []).filter((/** @type {any} */ t) => t.levelId === level?.id)
+            .map((/** @type {any} */ t) => [t.id, { x: Math.round(t.origin.x), y: Math.round(t.origin.y) }])
+        );
+        return render.apply(this, args);
+      };
+    }
+    w.__RPG_APP__.frameLoop.requestFrame();
+  });
+  /** @param {import('@playwright/test').Page} page */
+  const poses = (page) => page.evaluate(() => {
+    /** @type {any} */ (window).__RPG_APP__.frameLoop.requestFrame();
+    return /** @type {any} */ (window).__G7_POSES__ ?? null;
+  });
+  /** @param {import('@playwright/test').Page} page */
+  const gabarits = (page) => page.evaluate(async () => {
+    const store = await import('../js/state/store.js');
+    return Object.fromEntries((store.getState().campaign?.templates ?? [])
+      .map((t) => [t.id, { attachedTo: t.attachedTo ?? null, origin: t.origin }]));
+  });
+  /** @param {import('@playwright/test').Page} page */
+  const publiesGabarits = (page) => page.evaluate(() =>
+    /** @type {any} */ (window).__RPG_TEST_WIRE__.published
+      .filter((/** @type {any} */ e) => e.type.startsWith('template.'))
+      .map((/** @type {any} */ e) => e.type));
+  /** @param {import('@playwright/test').Page} page @param {string} tokenId @param {{x: number, y: number}} mapPos */
+  const glisserPion = (page, tokenId, mapPos) => page.evaluate(([id, pos]) => {
+    /** @type {any} */ (window).__RPG_APP__.pointerInput.onIntention({
+      type: 'dragToken', phase: 'end', tokenId: id, mapPos: pos, screenPos: { x: 0, y: 0 },
+    });
+  }, /** @type {const} */ ([tokenId, mapPos]));
+
+  test('suit le pion sur les deux écrans sans rien publier, se détache sur place, se cache avec un pion caché', async ({ context }) => {
+    const sessionId = `test-g7-suivi-${Date.now()}`;
+    const gm = await context.newPage();
+    await installBrowserTransport(gm, sessionId, snapshot);
+    await gm.goto(`/gm.html?session=${sessionId}`);
+    await waitForApp(gm);
+    const player = await context.newPage();
+    await installBrowserTransport(player, sessionId, snapshot);
+    await player.goto(`/player.html?session=${sessionId}`);
+    await waitForApp(player);
+    await waitForPlayerVision(player);
+    await espionner(gm);
+    await espionner(player);
+
+    // Centre de la case (2,2) : (350, 350). La trace (10, 10) est ignorée.
+    await expect.poll(() => poses(gm)).toEqual({
+      'z-pj': { x: 350, y: 350 }, 'z-cache': { x: 1190, y: 350 }, libre: { x: 1050, y: 910 },
+    });
+    // ⭐ Tablette : la zone du pion caché n'est pas dessinée, les deux autres si.
+    await expect.poll(() => poses(player)).toEqual({ 'z-pj': { x: 350, y: 350 }, libre: { x: 1050, y: 910 } });
+
+    // Le MJ déplace le pion en (5,4) : la zone le suit sur les deux écrans, et rien de `template.*` ne part.
+    await glisserPion(gm, 'pj', { x: 770, y: 630 });
+    await expect.poll(() => poses(gm).then((p) => p?.['z-pj'])).toEqual({ x: 770, y: 630 });
+    await expect.poll(() => poses(player).then((p) => p?.['z-pj'])).toEqual({ x: 770, y: 630 });
+    expect(await publiesGabarits(gm), 'le déplacement du pion ne publie aucun gabarit').toEqual([]);
+
+    // Détacher : le cercle reste EXACTEMENT où il est, chez le MJ et à la table.
+    await gm.click('#gm-rail-template-tools');
+    await gm.locator('.tpl-attach[data-template-id="z-pj"]').click();
+    await expect.poll(async () => (await gabarits(player))['z-pj']).toEqual({ attachedTo: null, origin: { x: 770, y: 630 } });
+    expect((await gabarits(gm))['z-pj']).toEqual({ attachedTo: null, origin: { x: 770, y: 630 } });
+    await glisserPion(gm, 'pj', { x: 350, y: 350 });
+    await expect.poll(() => player.evaluate(async () =>
+      (await import('../js/state/store.js')).getState().campaign?.tokens.find((t) => t.id === 'pj')?.cell
+    )).toEqual({ a: 2, b: 2 });
+    expect((await poses(gm))?.['z-pj'], 'détachée, la zone ne suit plus le pion').toEqual({ x: 770, y: 630 });
+    expect((await poses(player))?.['z-pj']).toEqual({ x: 770, y: 630 });
+  });
+
+  test('pose attachée par la case à cocher, refus hors pion ; réserve et suppression retirent la zone ; F5 la retrouve', async ({ context }) => {
+    const sessionId = `test-g7-pose-${Date.now()}`;
+    const gm = await context.newPage();
+    gm.on('dialog', (dialog) => void dialog.accept());
+    await installBrowserTransport(gm, sessionId, { ...snapshot, campaign: { ...snapshot.campaign, templates: [] } });
+    await gm.goto(`/gm.html?session=${sessionId}`);
+    await waitForApp(gm);
+    const player = await context.newPage();
+    await installBrowserTransport(player, sessionId, { ...snapshot, campaign: { ...snapshot.campaign, templates: [] } });
+    await player.goto(`/player.html?session=${sessionId}`);
+    await waitForApp(player);
+
+    await gm.click('#gm-rail-template-tools');
+    /** @param {{x: number, y: number}} mapPos */
+    const poser = async (mapPos) => {
+      await gm.click('#tpl-toggle-arm');
+      await gm.evaluate((pos) => {
+        /** @type {any} */ (window).__RPG_APP__.pointerInput.onIntention({ type: 'tap', mapPos: pos, screenPos: { x: 300, y: 300 } });
+      }, mapPos);
+    };
+
+    // Par défaut le cercle est FIXE (arbitrage 2 du 04/12) : posé sur le pion, il ne s'y attache pas.
+    await poser({ x: 300, y: 310 });
+    expect(Object.values(await gabarits(gm)).map((t) => t.attachedTo)).toEqual([null]);
+
+    await gm.check('#tpl-attach');
+    // Hors pion : rien n'est posé, l'outil reste armé, un message le dit.
+    await poser({ x: 1120, y: 210 });
+    expect(Object.keys(await gabarits(gm)).length).toBe(1);
+    await expect(gm.locator('#tpl-hint')).toHaveText(/Touchez un pion/);
+    await gm.click('#tpl-toggle-arm'); // désarme
+    // Sur le pion : attachée, centrée sur lui, et la tablette la reçoit telle quelle.
+    await poser({ x: 300, y: 310 });
+    const attachee = Object.entries(await gabarits(gm)).find(([, t]) => t.attachedTo === 'pj');
+    expect(attachee?.[1].origin).toEqual({ x: 350, y: 350 });
+    await expect.poll(async () => (await gabarits(player))[attachee?.[0] ?? '']?.attachedTo).toBe('pj');
+    // Une deuxième zone, sur le pion caché : la suppression du pion doit l'emporter.
+    await poser({ x: 1190, y: 350 });
+    expect(Object.values(await gabarits(gm)).filter((t) => t.attachedTo === 'pnj-cache').length).toBe(1);
+
+    // F5 du MJ : la zone est retrouvée attachée.
+    await expect.poll(() => gm.evaluate(() => {
+      const saved = /** @type {any} */ (window).__RPG_TEST_WIRE__.savedSnapshot;
+      return saved ? JSON.parse(saved).campaign.templates.filter((/** @type {any} */ t) => t.attachedTo).length : 0;
+    })).toBe(2);
+    const sauve = await gm.evaluate(() => /** @type {any} */ (window).__RPG_TEST_WIRE__.savedSnapshot);
+    await gm.addInitScript((json) => { /** @type {any} */ (window).__RPG_TEST_WIRE__.snapshot = JSON.parse(json); }, sauve);
+    await gm.reload();
+    await waitForApp(gm);
+    expect(Object.values(await gabarits(gm)).map((t) => t.attachedTo).sort()).toEqual([null, 'pj', 'pnj-cache']);
+
+    // Réserve (geste MJ) : la zone du pion part, sur les deux écrans ; le cercle fixe reste.
+    await gm.evaluate(async () => (await import('../js/state/store.js')).setSelection('pj'));
+    await gm.evaluate(() => /** @type {HTMLButtonElement} */ (document.querySelector('#btn-reserve-token')).click());
+    await expect.poll(async () => Object.values(await gabarits(player)).map((t) => t.attachedTo).sort()).toEqual([null, 'pnj-cache']);
+    expect(Object.values(await gabarits(gm)).map((t) => t.attachedTo).sort()).toEqual([null, 'pnj-cache']);
+
+    // Suppression : la zone du pion caché part avec lui, sur les deux écrans.
+    await gm.evaluate(async () => (await import('../js/state/store.js')).setSelection('pnj-cache'));
+    await gm.evaluate(() => /** @type {HTMLButtonElement} */ (document.querySelector('#btn-delete-token')).click());
+    await expect.poll(async () => Object.values(await gabarits(player)).map((t) => t.attachedTo)).toEqual([null]);
+    expect(Object.values(await gabarits(gm)).map((t) => t.attachedTo)).toEqual([null]);
+  });
 });

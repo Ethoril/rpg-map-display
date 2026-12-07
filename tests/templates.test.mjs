@@ -497,3 +497,129 @@ test('G3 : le sweep d’un gabarit n’est refait que si sa pose ou l’étage c
   couche.render(ctx, gridFor(mute), mute, [{ ...cercle, origin: { x: 320, y: 300 } }], false, 1);
   assert.equal(balayages, 3, 'muter l’étage le refait');
 });
+
+// ── G-7, lot 1 : zones attachées (docs/CADRAGE-G7-G8-2026-12-04.md §1.6) ─────────────────────
+
+/** @param {string} id @param {string} levelId @param {{a: number, b: number}} cell */
+function pionG7(id, levelId, cell) {
+  return {
+    id, levelId, cell, sizeCells: 1, kind: /** @type {const} */ ('npc'), imageUrl: '', borderColor: '#000000',
+    label: id, hidden: false, visionDim: 0, emitsLight: null, speedCells: 6, playerMovable: false,
+    locked: false, elevation: 0, markers: [], hp: null, health: /** @type {const} */ ('unharmed'),
+  };
+}
+/** @param {string} id @param {string} levelId @param {string|undefined} attachedTo */
+function zoneG7(id, levelId, attachedTo) {
+  return {
+    id, levelId, shape: /** @type {const} */ ('circle'), origin: { x: 10, y: 10 }, radiusCells: 2,
+    directionDeg: 0, color: '#ef4444', visibleToPlayers: true, ...(attachedTo ? { attachedTo } : {}),
+  };
+}
+function campagneG7() {
+  const l1 = createLevel({ id: 'g7-a', widthCells: 10, heightCells: 10, pxPerCell: 100 });
+  const l2 = createLevel({ id: 'g7-b', widthCells: 10, heightCells: 10, pxPerCell: 100 });
+  return createCampaign({
+    levels: [l1, l2],
+    tokens: [pionG7('porteur', 'g7-a', { a: 2, b: 3 }), pionG7('autre', 'g7-a', { a: 6, b: 6 })],
+    templates: [zoneG7('z', 'g7-a', 'porteur'), zoneG7('z-autre', 'g7-a', 'autre'), zoneG7('libre', 'g7-a', undefined)],
+  });
+}
+
+test('G-7 : schéma — attachedTo absent ou null accepté, vide ou sur un cône refusé', () => {
+  const ok = campagneG7();
+  assert.deepEqual(validateCampaign(ok), []);
+  const nul = campagneG7();
+  /** @type {any} */ (nul.templates[2]).attachedTo = null;
+  assert.deepEqual(validateCampaign(nul), []);
+  const vide = campagneG7();
+  /** @type {any} */ (vide.templates[0]).attachedTo = '';
+  assert.match(validateCampaign(vide).join(' '), /attachedTo invalide/);
+  const cone = campagneG7();
+  /** @type {any} */ (cone.templates[0]).shape = 'cone';
+  assert.match(validateCampaign(cone).join(' '), /seul un cercle/);
+});
+
+test('G-7 : resolveAttachedTemplates recentre sur la position dessinée du pion, étage compris, et laisse le reste tel quel', async () => {
+  const { resolveAttachedTemplates } = await import('../js/render/layers/templates.js');
+  const c = campagneG7();
+  const grid = gridFor(c.levels[0]);
+  const [z, zAutre, libre] = resolveAttachedTemplates(c.templates, c.tokens, grid, 0);
+  assert.deepEqual(z.origin, { x: 250, y: 350 }, 'centre de la case (2,3)');
+  assert.deepEqual(zAutre.origin, { x: 650, y: 650 });
+  assert.equal(libre, c.templates[2], 'un gabarit libre passe intact, même objet');
+
+  // Le pion change d'étage et de case : la zone le suit, sans que le gabarit stocké change.
+  const ailleurs = c.tokens.map((t) => (t.id === 'porteur' ? { ...t, levelId: 'g7-b', cell: { a: 7, b: 1 } } : t));
+  const [z2] = resolveAttachedTemplates(c.templates, ailleurs, grid, 0);
+  assert.equal(z2.levelId, 'g7-b');
+  assert.deepEqual(z2.origin, { x: 750, y: 150 });
+
+  // En cours d'animation, la zone est à mi-chemin avec le pion, pas déjà à l'arrivée.
+  const { TOKEN_MOVE_STEP_MS } = await import('../js/render/layers/tokens.js');
+  const enRoute = c.tokens.map((t) => (t.id === 'porteur'
+    ? { ...t, cell: { a: 4, b: 3 }, move: { from: { a: 2, b: 3 }, to: { a: 4, b: 3 }, path: [{ a: 2, b: 3 }, { a: 4, b: 3 }], startedAt: 0 } }
+    : t));
+  const [z3] = resolveAttachedTemplates(c.templates, enRoute, grid, TOKEN_MOVE_STEP_MS / 2);
+  assert.deepEqual(z3.origin, { x: 350, y: 350 });
+
+  // Pion absent du plateau, ou refusé par la vue : la zone n'est pas rendue.
+  const sansPorteur = resolveAttachedTemplates(c.templates, c.tokens.filter((t) => t.id !== 'porteur'), grid, 0);
+  assert.deepEqual(sansPorteur.map((t) => t.id), ['z-autre', 'libre']);
+  const cache = resolveAttachedTemplates(c.templates, c.tokens, grid, 0, (t) => t.id !== 'autre');
+  assert.deepEqual(cache.map((t) => t.id), ['z', 'libre']);
+});
+
+test('G-7 : store — suppression du pion emporte sa zone ; réserve la garde ; déplacer à la main est refusé', () => {
+  store.resetStore();
+  store.loadCampaign(campagneG7());
+  assert.throws(() => store.moveTemplate('z', { x: 1, y: 1 }), /attaché à un pion/);
+  store.moveTemplate('libre', { x: 1, y: 1 });
+
+  // Réserve : la zone attend son pion (fusion de monture) ; seul le geste MJ l'emporte.
+  assert.equal(store.reserveToken('autre'), true);
+  assert.deepEqual(store.getState().campaign?.templates.map((t) => t.id), ['z', 'z-autre', 'libre']);
+  assert.deepEqual(store.removeTemplatesAttachedTo('autre'), ['z-autre']);
+  assert.deepEqual(store.removeTemplatesAttachedTo('autre'), [], 'rejeu sans effet');
+
+  store.removeToken('porteur');
+  assert.deepEqual(store.getState().campaign?.templates.map((t) => t.id), ['libre']);
+});
+
+test('G-7 : effacer un étage et retirer un étage suivent l’étage du PION, pas la trace', () => {
+  // Le porteur est monté en g7-b ; la trace de sa zone dit encore g7-a.
+  const monte = () => {
+    const c = campagneG7();
+    c.tokens[0] = { ...c.tokens[0], levelId: 'g7-b', cell: { a: 1, b: 1 } };
+    return c;
+  };
+  store.resetStore();
+  store.loadCampaign(monte());
+  store.clearTemplates('g7-a');
+  assert.deepEqual(store.getState().campaign?.templates.map((t) => t.id), ['z'], 'la zone du pion parti survit');
+  store.clearTemplates('g7-b');
+  assert.deepEqual(store.getState().campaign?.templates.map((t) => t.id), [], 'effacée avec l’étage de son pion');
+
+  store.loadCampaign(monte());
+  assert.equal(store.removeLevel('g7-a'), true);
+  assert.deepEqual(store.getState().campaign?.templates.map((t) => [t.id, t.levelId]), [['z', 'g7-b']]);
+});
+
+test('G-7 : une zone attachée ne se saisit pas — le tap va au pion qu’elle recouvre', () => {
+  const c = campagneG7();
+  const resolu = [{ ...c.templates[0], origin: { x: 250, y: 350 } }];
+  assert.equal(findHitTemplate(c.levels[0], resolu, { x: 250, y: 350 }, 1, 100, false), null);
+  assert.equal(findHitTemplate(c.levels[0], resolu, { x: 250, y: 350 }, 1, 100, true), null);
+});
+
+test('G-7 : un pion retiré de la réserve par l’outil MJ emporte sa zone, et le retrait est publié', async () => {
+  const { executeMjOperations } = await import('../js/app/mjLink.js');
+  store.resetStore();
+  store.loadCampaign(campagneG7());
+  assert.equal(store.reserveToken('autre'), true, 'rangé (fusion) : sa zone l’attend');
+  /** @type {{type: string, payload: any}[]} */
+  const publies = [];
+  executeMjOperations(/** @type {any} */ ([{ op: 'remove', where: 'reserve', tokenId: 'autre' }]),
+    /** @type {any} */ ({ store, publish: (/** @type {string} */ type, /** @type {any} */ payload) => publies.push({ type, payload }) }));
+  assert.deepEqual(store.getState().campaign?.templates.map((t) => t.id), ['z', 'libre']);
+  assert.deepEqual(publies, [{ type: 'template.remove', payload: { templateId: 'z-autre' } }]);
+});

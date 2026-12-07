@@ -1132,6 +1132,8 @@ export function removeLevel(levelId) {
     candidate.levels.findIndex((l) => l.id === levelId),
     1
   );
+  // G-7 : une zone attachée est sur l'étage de son pion, quelle que soit la trace qu'elle porte.
+  syncAttachedTemplateLevels(candidate);
   candidate.tokens = candidate.tokens.filter((t) => t.levelId !== levelId);
   candidate.templates = (candidate.templates || []).filter((t) => t.levelId !== levelId);
   candidate.links = (candidate.links || []).filter(
@@ -1992,6 +1994,10 @@ export function removeToken(tokenId) {
 
   const candidate = structuredClone(campaign);
   candidate.tokens.splice(index, 1);
+  // G-7 : la zone attachée part avec son pion — pas de zone orpheline à un endroit que personne
+  // n'a choisi. Dans le store et non au geste : la tablette applique le même `token.delete`, et le
+  // retrait demandé par l'outil MJ (`token.remove`) passe aussi par ici.
+  candidate.templates = (candidate.templates || []).filter((t) => t.attachedTo !== tokenId);
   assertValidCampaign(candidate, `Suppression du pion "${tokenId}"`);
   replaceCampaign(candidate);
 
@@ -2255,6 +2261,47 @@ export function getReserve() {
 }
 
 /**
+ * Recale la trace `levelId` de chaque zone attachée (G-7) sur l'étage de son pion, quand celui-ci
+ * est sur le plateau. Le rendu n'en a pas besoin — il lit l'étage du pion —, mais les retraits par
+ * étage (`clearTemplates`, `removeLevel`) filtrent sur `levelId` : sans ce recalage, « Effacer les
+ * gabarits de l'étage » oublierait la zone d'un pion monté d'un étage, et effacerait en silence
+ * celle d'un pion parti de l'étage effacé.
+ *
+ * @param {Campaign} candidate Copie en cours de mutation
+ * @returns {void}
+ */
+function syncAttachedTemplateLevels(candidate) {
+  for (const template of candidate.templates || []) {
+    if (!template.attachedTo) continue;
+    const token = candidate.tokens.find((t) => t.id === template.attachedTo);
+    if (token) template.levelId = token.levelId;
+  }
+}
+
+/**
+ * Retire les zones attachées à un pion (G-7), et elles seules. Pour le geste MJ « mettre en
+ * réserve » : `reserveToken` ne les emporte pas lui-même, parce que la fusion et la séparation
+ * d'une monture (contrat §8) rangent un pion le temps d'un geste et le reposent aussitôt — sa zone
+ * doit alors l'attendre, pas disparaître. L'appelant publie un `template.remove` par identifiant.
+ *
+ * @param {string} tokenId
+ * @returns {string[]} identifiants des gabarits retirés (vide : rien n'a changé, rien notifié)
+ */
+export function removeTemplatesAttachedTo(tokenId) {
+  if (!campaign) {
+    throw new Error('Aucune campagne chargée');
+  }
+  const ids = (campaign.templates || []).filter((t) => t.attachedTo === tokenId).map((t) => t.id);
+  if (ids.length === 0) return [];
+  const candidate = structuredClone(campaign);
+  candidate.templates = candidate.templates.filter((t) => t.attachedTo !== tokenId);
+  assertValidCampaign(candidate, `Retrait des zones du pion "${tokenId}"`);
+  replaceCampaign(candidate);
+  notifySubscribers();
+  return ids;
+}
+
+/**
  * Pose ou met à jour un gabarit sur la campagne.
  *
  * @param {import('../core/types.js').Template} templateData
@@ -2308,6 +2355,11 @@ export function moveTemplate(templateId, origin, directionDeg) {
   const t = (candidate.templates || []).find((tpl) => tpl.id === templateId);
   if (!t) {
     throw new Error(`Gabarit inconnu : "${templateId}"`);
+  }
+  // G-7 : une zone attachée n'a pas de position à elle, elle suit son pion. La déplacer à la main
+  // la ferait sauter au prochain rendu ; il faut la détacher d'abord (`template.place`).
+  if (t.attachedTo) {
+    throw new Error(`Gabarit "${templateId}" attaché à un pion : il suit son pion, détachez-le pour le déplacer`);
   }
 
   t.origin = { x: origin.x, y: origin.y };
@@ -2372,6 +2424,7 @@ export function clearTemplates(levelId) {
   }
 
   const candidate = structuredClone(campaign);
+  syncAttachedTemplateLevels(candidate);
   candidate.templates = (candidate.templates || []).filter((t) => t.levelId !== levelId);
 
   assertValidCampaign(candidate, `Effacement des gabarits de l'étage "${levelId}"`);

@@ -80,11 +80,15 @@ function interpolateCell(a, b, ratio) {
 /**
  * Calcule une position purement déterministe depuis les données réseau.
  *
+ * Exportée pour les zones attachées (G-7) : `resolveAttachedTemplates` centre le cercle sur la
+ * position DESSINÉE du pion, animation comprise, et non sur sa case d'arrivée — sinon la zone
+ * partirait devant le pion et l'attendrait au bout du chemin.
+ *
  * @param {Token} token
  * @param {number} now
  * @returns {{ cellX: number, cellY: number, active: boolean }}
  */
-function tokenPosition(token, now) {
+export function tokenPosition(token, now) {
   const move = token.move;
   const repos = { cellX: token.cell.a, cellY: token.cell.b, active: false };
   if (!move || !Number.isFinite(move.startedAt)) {

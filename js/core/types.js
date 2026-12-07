@@ -247,6 +247,10 @@
  *   Lu par le seul rendu de la ligne ; le cercle et le cône l'ignorent.
  * @property {string} color
  * @property {boolean} visibleToPlayers
+ * @property {string|null} [attachedTo] Zone attachée (G-7, lot 1) : identifiant du pion porteur. Cercle
+ *   seulement. Présent, `origin` et `levelId` ne sont qu'une trace — la zone se dessine centrée sur le
+ *   pion, sur son étage, recalculée au rendu par chaque poste (`resolveAttachedTemplates`). Absent ou
+ *   `null` = gabarit libre, comportement d'avant G-7 ; les données existantes ne le portent pas.
  */
 
 /**

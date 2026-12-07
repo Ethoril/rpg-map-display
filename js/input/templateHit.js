@@ -110,7 +110,10 @@ export function findHitTemplate(level, templates, mapPos, zoom, cellScale, isPla
     throw new Error(`findHitTemplate : taille de case invalide (${cellScale}) — passer grid.cellPitch().x`);
   }
   const cellPx = cellScale;
-  const levelTemplates = templates.filter((t) => t && t.levelId === level.id);
+  // ⛔ G-7 : une zone attachée ne se saisit pas, ni au MJ ni à la tablette. Elle n'a pas de
+  // position à elle — on déplace son pion —, et son disque recouvre ce pion : saisissable, elle
+  // volerait chaque tap destiné au porteur. Elle se détache ou se retire depuis la liste du MJ.
+  const levelTemplates = templates.filter((t) => t && t.levelId === level.id && !t.attachedTo);
   const candidates = isPlayerView
     ? levelTemplates.filter((t) => t.visibleToPlayers === true)
     : levelTemplates;
@@ -174,6 +177,7 @@ export function findSelectedTemplateHandle(level, templates, mapPos, zoom, cellS
   if (!level || !selectedTemplateId || !Array.isArray(templates) || !(cellScale > 0)) return null;
   const template = templates.find((item) => item?.id === selectedTemplateId && item.levelId === level.id);
   if (!template?.origin || typeof template.origin.x !== 'number' || typeof template.origin.y !== 'number') return null;
+  if (template.attachedTo) return null; // G-7 : une zone attachée suit son pion, sa poignée ne glisse pas
   const radiusPx = (template.radiusCells || 1) * cellScale;
   const handleRadiusMap = getTemplateHandleRadiusMap(radiusPx, zoom);
   if (Math.hypot(mapPos.x - template.origin.x, mapPos.y - template.origin.y) > handleRadiusMap) return null;
