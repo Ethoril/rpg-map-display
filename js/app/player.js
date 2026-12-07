@@ -14,6 +14,7 @@ import { TokensLayer } from '../render/layers/tokens.js';
 import { FogLayer } from '../render/layers/fogLayer.js';
 import { PortalsLayer } from '../render/layers/portals.js';
 import { LinksLayer } from '../render/layers/links.js';
+import { DrawingsLayer } from '../render/layers/drawings.js';
 import { TemplatesLayer, resolveAttachedTemplates, obscuringZones, obscuringZoneRim, tokenObscurity } from '../render/layers/templates.js';
 import { PingsLayer } from '../render/layers/pings.js';
 import { FxLayer, parseFx, prefersReducedMotion, shouldPlayFx } from '../render/layers/fx.js';
@@ -342,6 +343,7 @@ export async function bootstrapPlayerApp(options = {}) {
     onPublicationError: (error) => notifyMovePublicationError(error),
   });
   const templatesLayer = new TemplatesLayer();
+  const drawingsLayer = new DrawingsLayer();
   /**
    * Pose d'aperçu du gabarit que la table fait glisser (B4) — transitoire, ni store ni réseau.
    * @type {{ templateId: string, origin: import('../core/types.js').MapPoint, directionDeg: number }|null}
@@ -729,6 +731,10 @@ export async function bootstrapPlayerApp(options = {}) {
           return preview.levelId === activeLevel.id && previewOwnerIsVisible(preview);
         }));
         movePlanLayer.render(stage.context, grid, activeLevel.id, visibleLocalPreview, remotes, camera.zoom, ranStartOf, !confirmation);
+      },
+      // G-8 : les traits du MJ, sans aperçu ; le fog les recouvre, la table ne voit que le révélé.
+      drawings: () => {
+        drawingsLayer.render(stage.context, grid, activeLevel, state.campaign?.drawings ?? []);
       },
       templates: () => {
         lStart = typeof performance !== 'undefined' ? performance.now() : Date.now();

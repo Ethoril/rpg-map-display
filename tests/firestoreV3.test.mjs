@@ -472,6 +472,13 @@ test('garde structurel — tout champ de `Campaign` est éprouvé par l’aller-
         color: '#2563eb', visibleToPlayers: true,
       }],
     },
+    // G-8 : traits du MJ, rangés dans `state/current` comme les gabarits.
+    drawings: {
+      valeur: [{
+        id: 'garde-trait', levelId: 'garde-etage',
+        points: [{ cellX: 1.25, cellY: 2 }, { cellX: 4, cellY: 3.5 }], color: '#facc15', width: 0.3,
+      }],
+    },
     settings: { valeur: { copyCounters: { 'garde-temoin': 9 } } },
   };
 

@@ -40,7 +40,10 @@ export function identifiantAleatoire() {
  * @typedef {import('./types.js').Token} Token
  */
 
-import { STATUS_MARKER_IDS, HEALTH_STATE_IDS, VISION_MAX_RANGE_CELLS, LINKED_PLACES_MAX } from './constants.js';
+import {
+  STATUS_MARKER_IDS, HEALTH_STATE_IDS, VISION_MAX_RANGE_CELLS, LINKED_PLACES_MAX,
+  DRAWING_MAX_POINTS, DRAWINGS_MAX_PER_LEVEL, DRAWING_WIDTH_MAX_CELLS,
+} from './constants.js';
 
 /** @typedef {import('./constants.js').StatusMarker} StatusMarker */
 
@@ -498,6 +501,8 @@ export function createCampaign(overrides = {}) {
     // structurellement impossible qu'un pion rangé éclaire une pièce.
     reserve: overrides.reserve ?? [],
     templates: overrides.templates ?? [],
+    // G-8 : `drawings` n'est PAS initialisé ici — facultatif, absent = vide. Un `overrides.drawings`
+    // fourni est repris par l'étalement `...overrides` en fin d'objet ; aucune clé vide inventée.
     // ⛔ `settings` est un conteneur réservé, et il est **vide**. Il portait `ambientLevel`, retiré
     // le 12/08/2026 en tranchant la question n°4 du §12 : l'ambiante est **par étage**
     // (`level.ambient`), c'est elle que `fogLayer` lit, et le champ global n'était **relu par aucun
@@ -1154,6 +1159,51 @@ export function validateCampaign(campaign) {
           refs.add(place.ref);
         }
       });
+    }
+  }
+
+  // G-8 : traits à main levée du MJ. Facultatif, absent d'une campagne ancienne. Le plafond par
+  // étage et celui des points gardent le document Firestore `state/current` sous 1 MiB.
+  if (campaign.drawings !== undefined) {
+    const drawings = /** @type {any} */ (campaign.drawings);
+    if (!Array.isArray(drawings)) {
+      errors.push('drawings doit être un tableau');
+    } else {
+      const levelIds = new Set((campaign.levels ?? []).map((/** @type {any} */ l) => l?.id));
+      /** @type {Map<string, number>} */
+      const parEtage = new Map();
+      drawings.forEach((/** @type {any} */ drawing, /** @type {number} */ index) => {
+        const nom = `drawings[${index}]`;
+        if (!drawing || typeof drawing !== 'object') {
+          errors.push(`${nom} invalide`);
+          return;
+        }
+        if (typeof drawing.id !== 'string' || drawing.id === '') {
+          errors.push(`${nom} : id doit être une chaîne non vide`);
+        }
+        if (typeof drawing.levelId !== 'string' || !levelIds.has(drawing.levelId)) {
+          errors.push(`${nom} : levelId "${drawing.levelId}" ne désigne aucun étage`);
+        } else {
+          parEtage.set(drawing.levelId, (parEtage.get(drawing.levelId) ?? 0) + 1);
+        }
+        const pts = drawing.points;
+        if (!Array.isArray(pts) || pts.length < 2 || pts.length > DRAWING_MAX_POINTS) {
+          errors.push(`${nom} : points doit être un tableau de 2 à ${DRAWING_MAX_POINTS} points`);
+        } else if (!pts.every((/** @type {any} */ p) => p && typeof p === 'object' && Number.isFinite(p.cellX) && Number.isFinite(p.cellY))) {
+          errors.push(`${nom} : points doit contenir des { cellX, cellY } finis`);
+        }
+        if (!isValidHexColor(drawing.color)) {
+          errors.push(`${nom} : color "${drawing.color}" n'est pas une couleur #RRGGBB`);
+        }
+        if (!Number.isFinite(drawing.width) || drawing.width <= 0 || drawing.width > DRAWING_WIDTH_MAX_CELLS) {
+          errors.push(`${nom} : width doit être dans ]0, ${DRAWING_WIDTH_MAX_CELLS}] case`);
+        }
+      });
+      for (const [levelId, nombre] of parEtage) {
+        if (nombre > DRAWINGS_MAX_PER_LEVEL) {
+          errors.push(`drawings : plafond de ${DRAWINGS_MAX_PER_LEVEL} traits dépassé sur l'étage "${levelId}" (${nombre})`);
+        }
+      }
     }
   }
 

@@ -14,6 +14,8 @@ import { installBrowserTransport, waitForApp, waitForPlayerVision } from './brow
  * Interface attendue (palette « Dessin » du rail, `js/ui/gm/drawingTools.js`) :
  * `#gm-rail-drawing-tools`, `#gm-draw-pen` (outil `draw`), `#gm-draw-eraser` (outil `draw-erase`),
  * `#gm-draw-clear` (« Tout effacer », étage affiché). Défauts : rouge `#ef4444`, 0,15 case.
+ * Les tracés partent à droite de x = 450 px carte : la palette ouverte couvre le coin haut gauche du
+ * canvas, comme pour le pinceau de fog.
  */
 
 const PX = 100;
@@ -129,7 +131,7 @@ test('G-8 : un trait relâché apparaît sur la tablette ; rien n’est publié 
   const { context, gm, player, erreurs } = await monter(browser);
   try {
     await armerCrayon(gm);
-    await tracer(gm, [[150, 250], [450, 250], [450, 450]], async () => {
+    await tracer(gm, [[460, 250], [580, 250], [580, 450]], async () => {
       expect(await publies(gm), 'rien ne part pendant le tracé').toEqual([]);
       expect(await traits(player)).toEqual([]);
     });
@@ -142,16 +144,16 @@ test('G-8 : un trait relâché apparaît sur la tablette ; rien n’est publié 
     expect(d.levelId).toBe('rdc');
     expect(d.color).toBe('#ef4444');
     expect(d.width).toBe(0.15);
-    // Coordonnées de cellule, jamais de pixel (CONVENTIONS.md §1) : (150, 250) px → (1,5 ; 2,5).
-    expect(d.points[0].cellX).toBeCloseTo(1.5, 1);
+    // Coordonnées de cellule, jamais de pixel (CONVENTIONS.md §1) : (460, 250) px → (4,6 ; 2,5).
+    expect(d.points[0].cellX).toBeCloseTo(4.6, 1);
     expect(d.points[0].cellY).toBeCloseTo(2.5, 1);
-    expect(d.points.at(-1).cellX).toBeCloseTo(4.5, 1);
+    expect(d.points.at(-1).cellX).toBeCloseTo(5.8, 1);
     expect(d.points.at(-1).cellY).toBeCloseTo(4.5, 1);
     expect(await traits(player)).toEqual([d]);
 
     // La tablette le DESSINE, en rouge, dans la zone vue.
     await expect.poll(async () => {
-      const [r, g] = await pixel(player, 300, 250);
+      const [r, g] = await pixel(player, 520, 250);
       return r > 150 && g < 120;
     }).toBe(true);
     expect(erreurs).toEqual([]);
@@ -187,15 +189,15 @@ test('G-8 : gomme et « Tout effacer » sur les deux écrans ; un F5 du MJ retro
   const { context, gm, player, erreurs } = await monter(browser);
   try {
     await armerCrayon(gm);
-    await tracer(gm, [[150, 250], [450, 250]]);
-    await tracer(gm, [[150, 450], [450, 450]]);
+    await tracer(gm, [[460, 250], [580, 250]]);
+    await tracer(gm, [[460, 450], [580, 450]]);
     await expect.poll(() => traits(player).then((t) => t.length)).toBe(2);
     const [haut, bas] = await traits(gm);
 
     // Gomme : un tap sur le trait du haut le retire, et lui seul.
     await gm.locator('#gm-draw-eraser').click();
     await expect.poll(() => gm.evaluate(() => /** @type {any} */ (window).__RPG_APP__.gmPanel.getActiveToolName())).toBe('draw-erase');
-    const cible = await point(gm, 300, 252);
+    const cible = await point(gm, 520, 252);
     await gm.mouse.click(cible.x, cible.y);
     await expect.poll(() => traits(player).then((t) => t.map((d) => d.id))).toEqual([bas.id]);
     expect((await traits(gm)).map((d) => d.id)).toEqual([bas.id]);
@@ -249,7 +251,7 @@ test('G-8 : un long gribouillis est simplifié sous le plafond, jamais refusé',
     await armerCrayon(gm);
     /** @type {Array<[number, number]>} */
     const gribouillis = [];
-    for (let i = 0; i < 150; i++) gribouillis.push([120 + i * 2, i % 2 === 0 ? 120 : 520]);
+    for (let i = 0; i < 150; i++) gribouillis.push([460 + i * 0.8, i % 2 === 0 ? 120 : 520]);
     await tracer(gm, gribouillis);
     await expect.poll(() => traits(player).then((t) => t.length)).toBe(1);
     const { DRAWING_MAX_POINTS } = await gm.evaluate(() => import('../js/core/constants.js').then((m) => ({ DRAWING_MAX_POINTS: m.DRAWING_MAX_POINTS })));

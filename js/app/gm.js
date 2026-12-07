@@ -15,6 +15,9 @@ import { PortalsLayer } from '../render/layers/portals.js';
 import { LinksLayer } from '../render/layers/links.js';
 import { LightMarkersLayer } from '../render/layers/lightMarkers.js';
 import { WallsLayer } from '../render/layers/walls.js';
+import { DrawingsLayer } from '../render/layers/drawings.js';
+import { findHitDrawing } from '../input/drawingHit.js';
+import { simplifyStroke } from '../core/drawing.js';
 import { TemplatesLayer, resolveAttachedTemplates, attachedTemplateOrigin, obscuringZones } from '../render/layers/templates.js';
 import { PingsLayer } from '../render/layers/pings.js';
 import { FxLayer, prefersReducedMotion } from '../render/layers/fx.js';
@@ -128,6 +131,7 @@ export async function bootstrapGMApp(options = {}) {
   /** @type {import('../core/types.js').Cell|null} */
   let cancelledMoveAt = null;
   const templatesLayer = new TemplatesLayer();
+  const drawingsLayer = new DrawingsLayer();
   const pingsLayer = new PingsLayer();
   /** Effets de blessure et de mort (contrat §9) : éphémères, jamais persistés. */
   const fxLayer = new FxLayer();
@@ -1014,6 +1018,13 @@ export async function bootstrapGMApp(options = {}) {
             owner.cell.a === preview.start.a && owner.cell.b === preview.start.b;
         }));
         movePlanLayer.render(stage.context, grid, activeLevel.id, localPreview, remotes, camera.zoom, ranStartOf, !confirmation);
+      },
+      drawings: () => {
+        // G-8 : les traits du MJ, avec le tracé en cours (local, jamais publié avant le relâchement).
+        const enCours = drawingInProgress && drawingInProgress.levelId === activeLevel.id
+          ? { points: drawingInProgress.points, color: drawingInProgress.color, width: drawingInProgress.width }
+          : null;
+        drawingsLayer.render(stage.context, grid, activeLevel, state.campaign?.drawings ?? [], enCours);
       },
       templates: () => {
         lStart = typeof performance !== 'undefined' ? performance.now() : Date.now();
@@ -1966,12 +1977,74 @@ export async function bootstrapGMApp(options = {}) {
   }
 
   /**
+   * Tracé en cours du crayon (G-8) : points en pixels carte, étage, couleur et épaisseur figés au
+   * `start` pour que changer de palette ou d'étage en plein geste ne le déforme pas. ⛔ Purement
+   * local : rien n'est publié ni écrit au store avant `end` (règle réseau du projet).
+   *
+   * @type {{ levelId: string, points: import('../core/types.js').MapPoint[], color: string, width: number }|null}
+   */
+  let drawingInProgress = null;
+  let drawingCounter = 0;
+
+  /**
+   * Une phase du geste de crayon. `start` ouvre le tracé, `move` l'allonge, `end` le clôt : il est
+   * simplifié en coordonnées de cellule (lecture de géométrie), ajouté au store, puis publié UNE fois.
+   *
+   * @param {Extract<import('../input/gestures.js').InputIntention, { type: 'brushStroke' }>} intention
+   */
+  function drawStroke(intention) {
+    const activeLevel = store.getActiveLevel();
+    if (intention.phase === 'start') {
+      if (!activeLevel) return;
+      drawingInProgress = {
+        levelId: activeLevel.id,
+        points: [intention.mapPos],
+        color: gmPanel?.drawingTools?.getColor() ?? '#ef4444',
+        width: gmPanel?.drawingTools?.getWidth() ?? 0.15,
+      };
+    } else if (drawingInProgress) {
+      drawingInProgress.points.push(intention.mapPos);
+    }
+    if (intention.phase === 'end' && drawingInProgress) {
+      const stroke = drawingInProgress;
+      drawingInProgress = null;
+      const level = store.getRenderSnapshot().campaign?.levels.find((l) => l.id === stroke.levelId);
+      if (level) {
+        const grid = gridFor(level);
+        const points = simplifyStroke(stroke.points.map((p) => grid.geometryPointFromMap(p)));
+        if (points.length >= 2) {
+          /** @type {import('../core/types.js').Drawing} */
+          const drawing = {
+            id: `drawing-${Date.now()}-${++drawingCounter}`,
+            levelId: stroke.levelId,
+            points,
+            color: stroke.color,
+            width: stroke.width,
+          };
+          try {
+            store.addDrawing(drawing);
+            transport?.publish({ type: 'drawing.add', payload: { drawing }, at: Date.now(), by: 'gm' });
+          } catch (err) {
+            // Plafond de traits atteint : jamais de refus muet, et rien n'est publié.
+            gmPanel?.drawingTools?.setStatus(err instanceof Error ? err.message : String(err));
+          }
+        }
+      }
+    }
+    requestRender();
+  }
+
+  /**
    * @param {import('../input/gestures.js').InputIntention} intention
    */
   function handleIntention(intention) {
     if (intention.type !== 'tap') cancelledMoveAt = null;
     if (intention.type === 'brushStroke') {
       const activeTool = gmPanel?.getActiveToolName?.() ?? 'none';
+      if (activeTool === 'draw') {
+        drawStroke(intention);
+        return;
+      }
       if (activeTool !== 'fog-reveal' && activeTool !== 'fog-hide') return;
 
       const activeLevel = store.getActiveLevel();
@@ -2069,6 +2142,17 @@ export async function bootstrapGMApp(options = {}) {
           refreshImpactBanner();
         }
         impactHoverCell = null;
+        requestRender();
+        return;
+      }
+
+      if (activeToolName === 'draw-erase') {
+        // Gomme (G-8) : le trait le plus proche du tap, sur l'étage affiché seulement.
+        const grid = gridFor(activeLevel);
+        const hit = findHitDrawing(grid, activeLevel.id, store.getRenderSnapshot().campaign?.drawings ?? [], intention.mapPos, camera.zoom);
+        if (hit && store.removeDrawing(hit.drawing.id)) {
+          transport?.publish({ type: 'drawing.remove', payload: { drawingId: hit.drawing.id }, at: Date.now(), by: 'gm' });
+        }
         requestRender();
         return;
       }
@@ -2723,7 +2807,7 @@ export async function bootstrapGMApp(options = {}) {
     onIntention: handleIntention,
     canStartBrush: (_screenPos, _mapPos) => {
       const tool = gmPanel?.getActiveToolName?.() ?? 'none';
-      return tool === 'fog-reveal' || tool === 'fog-hide';
+      return tool === 'fog-reveal' || tool === 'fog-hide' || tool === 'draw';
     },
     canStartSelectedTemplateHandle: (_screenPos, mapPos) => {
       if (gmPanel?.getActiveToolName?.() !== 'none') return null;
