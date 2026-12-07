@@ -400,6 +400,8 @@ rpg-map-display/                  racine du dépôt — les deux postes de déve
     │                              à main levée du MJ (G-8) ; au backlog, rien de codé
     ├─ RECENSEMENT-ZONES-G7-2026-12-04.md les 40 cas de zones attachées tirés des livres,
     │                              livre, page et citation
+    ├─ PASSATION-G7-2026-12-07.md passation de G-7 : lot 1 fait (branche), lot 2 (ténèbres)
+    │                              à faire, publication des deux lots ensemble
     └─ ETAT.md                    avancement, reprise, corrections du plan
 ```
 
