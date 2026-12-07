@@ -2065,6 +2065,14 @@ amendement doit passer par le mainteneur, pas de dépôt à dépôt.
 > - **I-4 Scènes d'ambiance « Theatre of the Mind » (D8)** : **lot séparé, plus tard.** Il touche
 >   l'image partagée (§7 du CdC) : ⛔ arrêt et arbitrage à part avant d'y toucher.
 >
+> - **I-5 Chemins opaques (ajouté le 07/12/2026)** : dans le bucket, chaque fichier de pack prend un
+>   **chemin impossible à deviner** (identifiant aléatoire ou hachage) ; son **nom clair** reste celui
+>   que montrent l'outil et la bibliothèque, par la correspondance tenue dans le catalogue du pack.
+>   ⚠ Cela arrête la découverte au hasard (l'adresse `cartes.ethoril.party` est publique, le bucket ne
+>   se liste pas), pas un lecteur du dépôt public : la liste des packs y mène à leurs catalogues.
+>   Zone durcie le même jour par le mainteneur (TLS 1.2, HTTPS forcé, HSTS, DNSSEC), `robots.txt`
+>   « Disallow: / » à la racine du bucket.
+>
 > **Précisions de la relecture, retenues avec ces arbitrages :**
 > - La **liste des packs vit dans le dépôt** (`maps/catalog-sources.json` ou équivalent), pas dans
 >   un `packs.json` distant modifiable sans commit : ce qui n'est pas poussé n'existe pas, et la
