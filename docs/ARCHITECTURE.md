@@ -266,6 +266,8 @@ rpg-map-display/                  racine du dépôt — les deux postes de déve
 ├─ scripts/
 │   ├─ import-uvtt.mjs            [1a] CLI Node : .uvtt → maps/ + document de scène
 │   ├─ prepare-maps.mjs           [2]  CLI Node : scanne maps/*.uvtt, génère catalog.json
+│   ├─ prepare-pack.mjs           [L4] CLI Node : prépare un pack HORS DÉPÔT depuis son manifeste
+│                                      (échelle déclarée, chemins opaques stables, catalogue clair)
 │   ├─ resample.mjs               [1a] rééchantillonnage d'image (Node)
 │   ├─ extract-poster.mjs         [W]  première image d'un fond animé, encodée en WebP par la
 │                                      chaîne de resample.mjs ; importé par prepare-maps
@@ -333,6 +335,7 @@ rpg-map-display/                  racine du dépôt — les deux postes de déve
 │   ├─ workerCartes.test.mjs      [L3] Worker des packs hors réseau : paire RSA de test, faux bucket
 │   ├─ accesPacks.test.mjs        [L3] jeton au chargement, filtre d'origine, un seul nouvel essai
 │   ├─ accesPacks.spec.mjs        [L3] e2e : jeton sur les requêtes du pack, URL nue dans le store
+│   ├─ preparePack.test.mjs       [L4] préparation de pack : refus sans échelle, chemins opaques, scène relative
 │   ├─ marqueursOmbre.test.mjs    [O0] sept marqueurs de L'Ombre du Seigneur Démon (afflictions du livre de base p. 41-42) : ids, libellés, catégories, icônes et exemples du contrat §5
 │                                      *.test.mjs → node:test (logique pure)
 │                                      *.spec.mjs → Playwright (navigateur, vrai Canvas)
