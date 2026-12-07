@@ -40,7 +40,10 @@ JavaScript ne contient d’URL CDN ni de version. `scripts/check-deps.mjs` véri
 l’identité des import maps et l’alignement des versions.
 
 Firebase Storage reste hors périmètre : les cartes et portraits partagés sont publiés avec
-le site statique. Une référence persistante est vide, relative au site ou HTTPS ; `data:`,
+le site statique. Seule exception, depuis le 07/12/2026 (CdC §4, `QUESTIONS-EN-ATTENTE.md` I) :
+les gros packs de cartes sont servis par un stockage objet externe (Cloudflare R2) en HTTPS
+statique, lu par simples `GET`, sans SDK ni dépendance nouvelle ; leurs adresses vivent dans
+un fichier de données du dépôt, jamais en dur dans un `.js`. Une référence persistante est vide, relative au site ou HTTPS ; `data:`,
 `blob:`, HTTP non chiffré et chemins locaux sont refusés.
 
 ## 3. Rendu Canvas 2D

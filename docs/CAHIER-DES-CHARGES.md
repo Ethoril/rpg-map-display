@@ -40,7 +40,7 @@ progressivement et non spécifié d'un bloc à l'avance.
 | Conflit de saisie | Sans prise continue, **dernière écriture gagne**. Plus de préemption à gérer. |
 | Multi-étage | **Scènes indépendantes reliées par points de liaison.** Pas de superposition alignée. |
 | Nœud autoritaire | **Le Mac (poste MJ).** Il calcule vision + fog et publie les résultats. |
-| Hébergement | GitHub Pages (app statique) + Firebase RTDB (temps réel) + Firestore (scènes). Images de carte dans le dépôt. |
+| Hébergement | GitHub Pages (app statique) + Firebase RTDB (temps réel) + Firestore (scènes). Images de carte dans le dépôt ; les gros packs sur un stockage objet externe en HTTPS (amendement du 07/12/2026, §4). |
 | Cible de perf | **30 fps stables** sur la tablette, pas 60 fps crête. |
 | Modèle de confiance | **Assumé et documenté** (§4bis). Aucun filtrage côté données. |
 | Sources de cartes | UVTT **et** image simple avec calibration manuelle de grille. |
@@ -184,7 +184,8 @@ secure » → ajouter l'origine du Mac. Manip unique sur la tablette.
 
 | Composant | Responsabilité | Coût |
 |---|---|---|
-| GitHub Pages | App statique + **images de carte traitées** (commit) | Gratuit |
+| GitHub Pages | App statique + **images de carte traitées** du dépôt (commit) | Gratuit |
+| Stockage objet externe (Cloudflare R2) | **Packs de cartes hors dépôt**, servis en HTTPS statique sur un sous-domaine du mainteneur (amendement du 07/12/2026, `QUESTIONS-EN-ATTENTE.md` I) | Gratuit sous 10 Go |
 | Firebase RTDB | Canal temps réel : positions, portes, caméra, pings | Gratuit |
 | Firestore | Documents de scène durables, liaisons, masques de fog | Gratuit |
 | Mac (client MJ) | Import UVTT, sweep de visibilité, rasterisation du fog, persistance | — |
@@ -197,6 +198,16 @@ plan Blaze (carte bancaire requise) pour créer ou conserver un bucket, indépen
 volume. Les images de carte sont des assets statiques préparés à l'avance → **commit
 dans le dépôt Pages**, servi par le CDN GitHub. À 140 px/case une carte fait 2-6 Mo,
 très en-dessous des limites (100 Mo/fichier, ~1 Go/dépôt).
+
+> **Amendement du 07/12/2026 — packs de cartes hors dépôt** (`QUESTIONS-EN-ATTENTE.md` I).
+> Un corpus de plusieurs Go ne tient plus dans ce plafond. Les cartes déjà dans le dépôt y
+> restent ; les **nouveaux gros packs** vont sur un **stockage objet externe (Cloudflare R2)**,
+> servi en HTTPS statique avec CORS, sur un **sous-domaine du mainteneur**. Le client n'y fait
+> que des `GET` (`fetch`, `<img>`, `<video>`) : aucun SDK, aucune dépendance runtime nouvelle.
+> La **liste des packs vit dans le dépôt** ; chaque pack porte son propre catalogue, chargé à la
+> demande. L'application démarre et le catalogue du dépôt reste utilisable si l'hébergeur est
+> injoignable. La porte n'y fait aucun appel réseau. Les identifiants d'écriture restent sur le
+> poste du mainteneur. La règle 1 tient toujours : pas de Firebase Storage.
 
 **2. RTDB pour le live — préférable, plus indispensable.** Le modèle de déplacement
 discret (§5.3) supprime toute écriture haute fréquence : une séance fait quelques

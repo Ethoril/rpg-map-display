@@ -2040,3 +2040,42 @@ piste d'ambiance.
 effet d'attaque ou de projectile change cette ligne du **manifeste fermé** : l'amendement se
 demande, il ne s'improvise pas. Et le §9 du contrat de liaison est partagé avec l'outil MJ : son
 amendement doit passer par le mainteneur, pas de dépôt à dépôt.
+
+---
+
+## I. Catalogue de cartes hors du dépôt
+
+> Cadrage : `docs/CADRAGE-CATALOGUE-EXTERNE-2026-12-07.md` (rédigé avec Gemini, relu par Claude le
+> 07/12/2026). Pourquoi : GitHub Pages plafonne vers 1 Go, `maps/` en pèse déjà 271 Mo, et le pack
+> Warhammer 40K du mainteneur fait 2,27 Go (1 108 cartes tactiques sans grille, 1 583 scènes
+> d'ambiance).
+
+> ## ✅ TRANCHÉ le 07/12/2026 — arbitrages du mainteneur (quatre sélecteurs)
+>
+> - **I-1 Hébergement (D1, D3 du cadrage)** : les nouveaux packs de cartes vont sur un stockage
+>   objet externe, **Cloudflare R2**, servi en HTTPS statique avec CORS. Les cartes déjà dans le
+>   dépôt y restent (filet hors ligne, démonstration, tests) ; `maps/tokens/` ne bouge pas.
+>   **Pilote : le pack Rogue Trader (35 cartes)**, avant tout autre pack. Le CdC §4 et `STACK.md` §2
+>   sont amendés en conséquence le même jour. Firebase Storage reste hors périmètre.
+> - **I-2 Adresse (D2)** : un **sous-domaine appartenant au mainteneur**, pas l'adresse `r2.dev`,
+>   pour que les campagnes enregistrées survivent à un changement d'hébergeur.
+> - **I-3 Échelle des cartes sans grille (D6)** : **déclarée par le mainteneur pour chaque pack**
+>   (pixels par case), et le rapport de préparation l'affiche. La règle de `buildDecorLevel()` reste
+>   la même pour une image isolée : ⛔ jamais de valeur devinée en silence.
+> - **I-4 Scènes d'ambiance « Theatre of the Mind » (D8)** : **lot séparé, plus tard.** Il touche
+>   l'image partagée (§7 du CdC) : ⛔ arrêt et arbitrage à part avant d'y toucher.
+>
+> **Précisions de la relecture, retenues avec ces arbitrages :**
+> - La **liste des packs vit dans le dépôt** (`maps/catalog-sources.json` ou équivalent), pas dans
+>   un `packs.json` distant modifiable sans commit : ce qui n'est pas poussé n'existe pas, et la
+>   porte doit voir la liste.
+> - Tout fichier nouveau sous `js/` ou `scripts/` (script de préparation de pack, registre) **est
+>   inscrit au manifeste d'`ARCHITECTURE.md` §1 avant d'exister**.
+> - La porte reste **hermétique** : aucun appel réseau vers l'hébergeur, packs simulés par fixtures
+>   locales et `page.route()`.
+> - D4 (un catalogue par pack, chargé à la demande), D5 (vignette floue G-2 étendue aux cartes
+>   externes) et D7 (reprise contrôlée des `.webp` déjà conformes) suivent la recommandation du
+>   cadrage ; une forme qui toucherait le schéma de `Level` ou le §7 se redemande.
+>
+> **Ce qui attend le mainteneur avant le pilote** : créer le compte Cloudflare R2 et choisir le
+> sous-domaine. Les identifiants d'écriture restent sur son poste, jamais dans le dépôt.
