@@ -2092,6 +2092,19 @@ amendement doit passer par le mainteneur, pas de dépôt à dépôt.
 >     le teste hors réseau (jeton forgé avec une clé de test), sans appel à Cloudflare ni à Google.
 >   - Le déploiement du Worker et sa liste blanche se font par le mainteneur ou avec son accord.
 >
+> - **I-7 Bibliothèque de pions sur R2 (ajouté le 07/12/2026)** : **lot suivant, après validation du
+>   pilote des cartes**. Même mécanique : chemins opaques (I-5), noms clairs dans l'outil, Worker avec
+>   connexion (I-6). Ce qui revient à I-1 (« `maps/tokens/` ne bouge pas ») pour ce lot-là. À savoir :
+>   - `maps/tokens/` **est suivi par git** (1 030 fichiers, 202 Mo au 07/12/2026) : le lot le retire du
+>     dépôt, il ne l'y ajoute pas. Il est **partagé avec l'outil MJ** (`js/core/token-images.js`, test
+>     CA23, `mjLink.js`) : évolution des deux côtés, la carte publiée avant l'outil, contrat de liaison
+>     à relire.
+>   - **Charge** : une carte avec 20 pions fait environ 20 requêtes par appareil à froid, puis rien
+>     tant que le cache du navigateur tient. ⚠ La **bibliothèque de pions** du panneau MJ, si elle
+>     affiche ses vignettes d'un bloc, en ferait des centaines : chargement paresseux et vignettes
+>     légères obligatoires, et la limite de débit (100 requêtes en 10 s par IP, MJ et tablette sur la
+>     même IP) à vérifier contre ce cas-là.
+>
 > **Précisions de la relecture, retenues avec ces arbitrages :**
 > - La **liste des packs vit dans le dépôt** (`maps/catalog-sources.json` ou équivalent), pas dans
 >   un `packs.json` distant modifiable sans commit : ce qui n'est pas poussé n'existe pas, et la
