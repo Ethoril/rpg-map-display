@@ -926,8 +926,6 @@ export function createGMPanel(container, options = {}) {
   function showPalette(name) {
     openPaletteName = name;
     palette.hidden = name === null;
-    // G-8 : le style de la palette « Dessin » (posée en bas, hors de la zone tracée) s'accroche ici.
-    palette.dataset.palette = name ?? '';
     paletteTitle.textContent = name ? PALETTE_TITLES[name] ?? '' : '';
     for (const pane of palettePanes) pane.hidden = pane.id !== `palette-${name}`;
     for (const btn of paletteButtons) {

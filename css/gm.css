@@ -214,14 +214,6 @@ html, body {
   display: none;
 }
 
-/* G-8 : on trace sous la palette ouverte (le crayon reste armé, la palette aussi). Posée en haut à
-   gauche comme les autres, elle recouvrirait le coin où le MJ commence ses traits : celle-ci
-   s'ancre en bas. */
-.gm-palette[data-palette="drawing-tools"] {
-  top: auto;
-  bottom: 12px;
-}
-
 .gm-palette-head {
   display: flex;
   align-items: center;

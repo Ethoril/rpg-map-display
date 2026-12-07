@@ -1171,9 +1171,9 @@ test.describe('C-10 — onglet Pions', () => {
 });
 
 test.describe('UX-03 — Modes Jouer et Préparer', () => {
-  test('1. Mode Jouer (défaut) affiche 2 onglets, mode Préparer en affiche 3, et les 4 palettes restent au rail', async ({ page }) => {
+  test('1. Mode Jouer (défaut) affiche 2 onglets, mode Préparer en affiche 3, et les 5 palettes restent au rail', async ({ page }) => {
     await setupGMView(page);
-    const palettes = ['#gm-rail-fog-tools', '#gm-rail-template-tools', '#gm-rail-wall-editor', '#gm-rail-link-editor'];
+    const palettes = ['#gm-rail-fog-tools', '#gm-rail-template-tools', '#gm-rail-wall-editor', '#gm-rail-link-editor', '#gm-rail-drawing-tools'];
 
     // Par défaut : mode Jouer
     await expect(page.locator('#gm-mode-play')).toHaveAttribute('aria-pressed', 'true');
@@ -1184,7 +1184,7 @@ test.describe('UX-03 — Modes Jouer et Préparer', () => {
     await expect(page.locator('#gm-tab-token-maker')).toBeVisible();
     await expect(page.locator('#gm-tab-image-share')).toBeVisible();
     for (const id of palettes) await expect(page.locator(id)).toBeVisible();
-    await expect(page.locator('#gm-rail [data-palette]')).toHaveCount(4);
+    await expect(page.locator('#gm-rail [data-palette]')).toHaveCount(5);
 
     // Basculer en mode Préparer
     await page.click('#gm-mode-prep');
