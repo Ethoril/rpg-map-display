@@ -59,6 +59,8 @@ rpg-map-display/                  racine du dépôt — les deux postes de déve
 │   │   ├─ types.js               [1a] tous les @typedef partagés — AUCUN code exécutable
 │   │   ├─ constants.js           [1a] FOG_MASK_PX_PER_CELL, seuils, limites
 │   │   ├─ cellKey.js             [1a] cellKey, parseCellKey, edgeKey
+│   │   ├─ drawing.js            [G-8] simplification d'un trait du MJ (CellPoint, lecture de
+│   │   │                              géométrie) sous le plafond de points : jamais refusé
 │   │   ├─ donnees-communes.js    [L]  ⚙ COPIE de la source unique du dépôt de l'outil MJ
 │   │   │                                 (js/data/donnees-communes.js) : espèces et constantes
 │   │   │                                 de liaison. Ne pas modifier ici : recopier par
@@ -159,6 +161,8 @@ rpg-map-display/                  racine du dépôt — les deux postes de déve
 │   │   └─ layers/
 │   │       ├─ background.js      [1a] image de fond
 │   │       ├─ gridLayer.js       [1a] délègue le tracé à GridAdapter.renderGrid
+│   │       ├─ drawings.js       [G-8] traits à main levée du MJ, rang 3b : sur le décor éclairé,
+│   │       │                          SOUS tout le reste et donc sous le fog (cadrage G-8 §2.2)
 │   │       ├─ light.js           [Z]  champ lumineux agrandi et mélangé sur le décor.
 │   │                                  ⚠ SOUS les pions, décision du mainteneur du
 │   │                                  26/08/2026 : la lisibilité des pions à trois écrans
@@ -198,6 +202,7 @@ rpg-map-display/                  racine du dépôt — les deux postes de déve
 │   │   ├─ gestures.js            [1a] pan, pinch, tap, appui long
 │   │   ├─ portalHit.js           [2]  désignation d'une porte sous le tap (MJ et joueurs)
 │   │   ├─ templateHit.js         [2]  désignation d'un gabarit sous le tap (MJ et joueurs)
+│   │   ├─ drawingHit.js         [G-8] désignation d'un trait sous la gomme — ⛔ MJ SEUL
 │   │   ├─ tokenHit.js            [O]  désignation d'un pion sous le tap et glisser (MJ et joueurs)
 │   │   └─ lightHit.js          [C-2] désignation d une lampe sous le tap — ⛔ MJ SEUL,
 │   │                              les joueurs ne basculent pas une lampe (décision du 10/09/2026)
@@ -216,6 +221,7 @@ rpg-map-display/                  racine du dépôt — les deux postes de déve
 │   │   │   ├─ wallEditor.js      [2]  éditeur minimal de murs
 │   │   │   ├─ linkEditor.js      [3]  pose, association et suppression de liaisons
 │   │   │   ├─ templateTools.js   [2]  gabarits de zone d'effet (choix forme/rayon, armement, effacement)
+│   │   │   ├─ drawingTools.js   [G-8] palette « Dessin » : crayon, couleur, épaisseur, gomme, Tout effacer
 │   │   │   └─ levelSelector.js   [3]  sélecteur d'étage MJ
 │   │   └─ player/
 │   │       ├─ bootstrap.js       [1a] montage de la vue joueurs
@@ -318,6 +324,8 @@ rpg-map-display/                  racine du dépôt — les deux postes de déve
 │   ├─ contratLiaisonExemples.mjs [Liaison v3] ⚙ COPIE des messages exemples du contrat de liaison et de leur validation de
 │   │                                  forme (tests/fixtures/liaison-carte-exemples.mjs de l'outil MJ, source unique). Ne pas
 │   │                                  modifier ici : tools/recopier-donnees-communes.mjs de l'outil MJ
+│   ├─ drawings.test.mjs         [G-8] dessin du MJ : simplification, schéma, store, drawing.*, aller-retour Firestore, gomme
+│   ├─ drawings.spec.mjs         [G-8] e2e MJ + tablette : publié au relâcher, caché par le fog, gomme, Tout effacer, F5
 │   ├─ marqueursOmbre.test.mjs    [O0] sept marqueurs de L'Ombre du Seigneur Démon (afflictions du livre de base p. 41-42) : ids, libellés, catégories, icônes et exemples du contrat §5
 │                                      *.test.mjs → node:test (logique pure)
 │                                      *.spec.mjs → Playwright (navigateur, vrai Canvas)
@@ -714,6 +722,7 @@ Du fond vers la surface. Ordre figé : il détermine la lisibilité à table.
 | 1 | `background` image de fond (ou vidéo) | `background` |
 | 2 | `grid` quadrillage | `grid` |
 | 3 | **`light` champ lumineux** ← n'éclaire QUE le décor | **`light`** |
+| 3b | `drawings` traits du MJ (G-8) ← **sous le fog** | `drawings` |
 | 4 | `walls` murs de l'étage | — ⛔ **jamais côté joueurs** |
 | 5 | `portals` état des trois états de porte | `portals` |
 | 6 | `links` marqueurs de liaisons | `links` |
