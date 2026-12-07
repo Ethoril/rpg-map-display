@@ -221,9 +221,10 @@ test('A-11 fond d’un pack : deux refus → erreur, pas de troisième essai', a
   images[0].image.onerror(new Error('401'));
   await attendre();
   images[0].image.onerror(new Error('401'));
-  await fin;
   await attendre();
+  // Compté AVANT d'attendre la fin : un troisième essai laisserait la promesse en suspens.
   assert.equal(images[0].sources.length, 2);
+  await fin;
   assert.equal(layer.status, 'error');
 });
 
