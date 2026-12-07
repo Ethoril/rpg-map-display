@@ -118,18 +118,45 @@ function createThumbnailAsync(image, entry) {
 }
 
 /**
- * URL de la vignette préparée (320 px) d'un étage, ou `null` hors convention (G-2, arbitré le 03/12/2026).
+ * URL de la vignette préparée (320 px) d'un étage, ou `null` hors convention (G-2, arbitré le
+ * 03/12/2026, étendu au lot L2 des packs externes).
  *
- * Vignette d'abord sur la vue joueurs : rien pour un fond animé (`videoUrl`), et rien hors de la
- * convention `maps/generated/<id>.webp` → `maps/generated/<id>.thumb.webp` (échec ou absence =
- * comportement d'avant, fond neutre).
+ * Vignette d'abord sur la vue joueurs : rien pour un fond animé (`videoUrl`), et rien hors des
+ * conventions :
+ *   — locale : `maps/generated/<id>.webp` → `maps/generated/<id>.thumb.webp` ;
+ *   — pack externe (lot L2) : une URL `https://` dont le chemin finit par `.webp` sans être
+ *     déjà un `.thumb.webp`, sans query ni hash, et ne passant pas par le dossier `maps/` du
+ *     site (un tel chemin est un asset du dépôt, soumis à la seule convention locale — les
+ *     chemins des packs sont opaques, I-5) → la même URL avec `.webp` remplacée par
+ *     `.thumb.webp`.
+ * Échec ou absence de la vignette = comportement d'avant, fond neutre.
  *
  * @param {{ id: string, imageUrl?: string|null, videoUrl?: string|null }} level
  * @returns {string|null}
  */
 export function thumbUrlForLevel(level) {
   if (!level || !level.id || level.videoUrl) return null;
-  if (level.imageUrl !== `maps/generated/${level.id}.webp`) return null;
+  const imageUrl = level.imageUrl;
+  if (typeof imageUrl !== 'string' || imageUrl === '') return null;
+
+  // Lot L2 (G-2 étendu) : carte d'un pack externe préparée — <base>.webp → <base>.thumb.webp.
+  if (/^https:\/\//i.test(imageUrl)) {
+    /** @type {URL} */
+    let url;
+    try {
+      url = new URL(imageUrl);
+    } catch {
+      return null;
+    }
+    // Ni query ni hash : la convention du pack ne porte que sur le chemin.
+    if (url.search !== '' || url.hash !== '') return null;
+    // Chemin du dépôt (`maps/`), pas d'un pack opaque : la convention locale seule s'applique.
+    if (/(?:^|\/)maps\//.test(url.pathname)) return null;
+    if (!url.pathname.endsWith('.webp') || url.pathname.endsWith('.thumb.webp')) return null;
+    return `${imageUrl.slice(0, -'.webp'.length)}.thumb.webp`;
+  }
+
+  if (imageUrl !== `maps/generated/${level.id}.webp`) return null;
   return `maps/generated/${level.id}.thumb.webp`;
 }
 

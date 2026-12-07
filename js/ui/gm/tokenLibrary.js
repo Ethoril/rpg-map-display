@@ -8,6 +8,16 @@ import * as store from '../../state/store.js';
  */
 
 /**
+ * Comparaison sans casse ni accents : « eclaireur » doit trouver « Éclaireur ».
+ * Partagée avec la bibliothèque de cartes (lot L2) : un seul pliage pour toute l'appli.
+ * @param {string} texte
+ * @returns {string}
+ */
+export function plier(texte) {
+  return texte.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+}
+
+/**
  * Options du composant tokenLibrary
  * @typedef {Object} TokenLibraryOptions
  * @property {(token: Token) => void} [onArmPlacement] Rappel armant la pose du pion fabriqué
@@ -153,14 +163,6 @@ export async function createTokenLibrary(container, options = {}) {
 
     card.append(topRow, btnInstantiate);
     return card;
-  }
-
-  /**
-   * Comparaison sans casse ni accents : « eclaireur » doit trouver « Éclaireur ».
-   * @param {string} texte
-   */
-  function plier(texte) {
-    return texte.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   }
 
   /**

@@ -157,7 +157,7 @@ rpg-map-display/                  racine du dépôt — les deux postes de déve
 │   │   │                              reste à la demande — cf. CHANTIER-W §2
 
 │   │   └─ layers/
-│   │       ├─ background.js      [1a] image de fond
+│   │       ├─ background.js      [1a] image de fond, vignette G-2 locale et pack externe (L2)
 │   │       ├─ gridLayer.js       [1a] délègue le tracé à GridAdapter.renderGrid
 │   │       ├─ light.js           [Z]  champ lumineux agrandi et mélangé sur le décor.
 │   │                                  ⚠ SOUS les pions, décision du mainteneur du
@@ -209,7 +209,7 @@ rpg-map-display/                  racine du dépôt — les deux postes de déve
 │   │   │   ├─ panel.js           [1a] panneau latéral (conteneur)
 │   │   │   ├─ importPanel.js     [1a] import UVTT + image, calibration
 │   │   │   ├─ tokenMaker.js      [1a] générateur de pions (recadrage canvas)
-│   │   │   ├─ sceneLibrary.js    [2]  bibliothèque de cartes
+│   │   │   ├─ sceneLibrary.js    [2]  bibliothèque de cartes (packs externes, lot L2)
 │   │   │   ├─ tokenLibrary.js    [1b] bibliothèque de pions
 │   │   │   ├─ imageShare.js     [C-13] partage d'image : fichier local réduit au format TV, aperçu, fermeture
 │   │   │   ├─ fogTools.js        [2]  pinceaux révéler/masquer, reset

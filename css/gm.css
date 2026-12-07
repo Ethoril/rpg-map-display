@@ -958,6 +958,33 @@ details.gm-disclosure > .gm-disclosure-body {
   padding: 4px 2px;
 }
 
+/* Bibliothèque de cartes (lot L2, packs externes) : sélecteur de pack et recherche en tête,
+ * dossiers repliables, affichage progressif. Tout tient dans la colonne du panneau à 1024 px. */
+.scene-library-toolbar > * {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+}
+
+.scene-library-list,
+.scene-folder-cards {
+  min-width: 0;
+}
+
+.scene-folder {
+  min-width: 0;
+}
+
+details.gm-disclosure.scene-folder > summary.scene-folder-name {
+  cursor: pointer;
+  /* Le chevron tourné de 45° déborde de 2 px de sa boîte : il ne doit pas élargir la colonne. */
+  padding-right: 3px;
+}
+
+.scene-library-more {
+  align-self: flex-start;
+}
+
 /* ── Contrôles ─────────────────────────────────────────────────────────────────────────────── */
 
 input[type='number'],

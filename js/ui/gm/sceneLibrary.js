@@ -1,11 +1,15 @@
 // @ts-check
-import { loadCatalog } from '../../import/catalog.js';
+import { loadCatalog, validateCatalogSources } from '../../import/catalog.js';
+import { groupByFolder } from '../../import/tokenCatalog.js';
+import { plier } from './tokenLibrary.js';
 import { validateCampaign, normalizeCampaign } from '../../core/schema.js';
 import * as store from '../../state/store.js';
 
 /**
  * @typedef {import('../../transport/Transport.js').Transport} Transport
+ * @typedef {import('../../import/catalog.js').Catalog} Catalog
  * @typedef {import('../../import/catalog.js').CatalogMap} CatalogMap
+ * @typedef {import('../../import/catalog.js').CatalogSourcePack} CatalogSourcePack
  * @typedef {import('../../core/types.js').SceneLibraryEntry} SceneLibraryEntry
  * @typedef {import('../../core/types.js').Level} Level
  */
@@ -14,14 +18,26 @@ import * as store from '../../state/store.js';
  * Options du composant sceneLibrary
  * @typedef {Object} SceneLibraryOptions
  * @property {Transport} [transport] Transport optionnel pour la synchronisation
- * @property {string} [catalogUrl='maps/catalog.json'] URL relative du catalogue
+ * @property {string} [catalogUrl='maps/catalog.json'] URL relative du catalogue local (repli
+ *   quand le registre des packs est illisible, et pack présélectionné quand il y figure)
+ * @property {string} [sourcesUrl='maps/catalog-sources.json'] URL relative du registre des
+ *   packs de catalogues (lot L2)
  */
+
+/**
+ * Lot de cartes révélé à chaque étape de l'affichage progressif (lot L2).
+ */
+const TAILLE_LOT = 24;
 
 /**
  * Monte une bibliothèque de cartes préparées.
  *
- * Charge `maps/catalog.json`, affiche les cartes disponibles et permet de
- * charger une scène préparée sans qu'aucune URL ne soit saisie par le MJ.
+ * Charge `maps/catalog-sources.json` (registre des packs, lot L2) : un sélecteur propose chaque
+ * pack, et le catalogue d'un pack n'est téléchargé qu'à sa sélection (mis en cache pour la
+ * session). Sans registre lisible, repli sur le seul catalogue local `options.catalogUrl`, comme
+ * avant le lot L2. Les cartes sont cherchables par nom (sans casse ni accents) et rangées en
+ * dossiers repliables, par lots progressifs de vignettes. Une scène de pack externe voit ses
+ * chemins relatifs résolus contre sa `sceneUrl` avant validation.
  *
  * @param {HTMLElement} container Élément HTML conteneur
  * @param {SceneLibraryOptions} [options={}]
@@ -32,7 +48,7 @@ export async function createSceneLibrary(container, options = {}) {
     throw new Error('createSceneLibrary : conteneur HTML requis');
   }
 
-  const { transport, catalogUrl = 'maps/catalog.json' } = options;
+  const { transport, catalogUrl = 'maps/catalog.json', sourcesUrl = 'maps/catalog-sources.json' } = options;
   const listeners = new AbortController();
 
   container.innerHTML = `
@@ -40,12 +56,54 @@ export async function createSceneLibrary(container, options = {}) {
       <div class="scene-library-status gm-status gm-muted">
         Chargement du catalogue…
       </div>
+      <div class="scene-library-toolbar gm-stack" hidden>
+        <select class="scene-library-pack" aria-label="Choisir un pack de cartes"></select>
+        <input type="search" class="scene-library-search" placeholder="Rechercher une carte…"
+          aria-label="Rechercher une carte par son nom" />
+      </div>
       <div class="scene-library-list gm-stack"></div>
     </div>
   `;
 
   const statusEl = /** @type {HTMLElement} */ (container.querySelector('.scene-library-status'));
+  const toolbarEl = /** @type {HTMLElement} */ (container.querySelector('.scene-library-toolbar'));
+  const packSelect = /** @type {HTMLSelectElement} */ (container.querySelector('.scene-library-pack'));
+  const searchEl = /** @type {HTMLInputElement} */ (container.querySelector('.scene-library-search'));
   const listEl = /** @type {HTMLElement} */ (container.querySelector('.scene-library-list'));
+
+  /**
+   * Packs valides du registre (lot L2), ou `null` quand le registre est illisible : repli sur le
+   * seul catalogue local.
+   * @type {CatalogSourcePack[]|null}
+   */
+  let packs = null;
+  /**
+   * Entrées du registre refusées par `validateCatalogSources` : signalées dans la ligne d'état,
+   * sans empêcher les packs valides de s'afficher.
+   * @type {string[]}
+   */
+  let erreursRegistre = [];
+  /**
+   * Catalogues déjà téléchargés, par pack — cache de la session. Un pack en échec n'y entre
+   * pas : la prochaine sélection retente.
+   * @type {Map<string, Catalog>}
+   */
+  const cataloguesParPack = new Map();
+  /**
+   * Cartes du pack actuellement sélectionné.
+   * @type {CatalogMap[]}
+   */
+  let entrees = [];
+  /**
+   * Dossiers que le MJ a repliés. Ouverts par défaut : c'est le nombre de cartes qui a motivé
+   * les dossiers, une liste toute repliée n'aurait rien rangé.
+   * @type {Set<string>}
+   */
+  const dossiersReplets = new Set();
+  /**
+   * Nombre de cartes rendues sur le fil d'affichage aplati (affichage progressif, lot L2).
+   */
+  let nbVisibles = TAILLE_LOT;
 
   /**
    * Affiche un message d'état dans le panneau. Les erreurs doivent rester
@@ -59,6 +117,15 @@ export async function createSceneLibrary(container, options = {}) {
     statusEl.classList.add(kind === 'ok' ? 'gm-ok' : kind === 'error' ? 'gm-err' : 'gm-muted');
     statusEl.textContent = message;
   }
+
+  /**
+   * Entrées du registre des packs refusées à la validation, en une note de la ligne d'état.
+   * @returns {string}
+   */
+  const noteRegistre = () =>
+    erreursRegistre.length > 0
+      ? ` — ${erreursRegistre.length} entrée(s) du registre des packs refusée(s) : ${erreursRegistre.join(' ; ')}`
+      : '';
 
   /**
    * Pluriel français : c'est `n > 1` qui choisit le pluriel, donc 0 reste singulier.
@@ -87,10 +154,43 @@ export async function createSceneLibrary(container, options = {}) {
   }
 
   /**
+   * Résout contre `sceneUrl` chaque URL relative d'une scène de pack externe (lot L2) :
+   * `imageUrl` et `videoUrl` de chaque étage, et l'`url` de chaque `animatedOverlays`.
+   * `new URL` laisse une URL déjà absolue telle quelle. Mutée en place : la scène vient d'être
+   * relue du réseau, elle n'est partagée avec personne. L'URL retenue est l'URL https nue du
+   * pack — jamais un jeton ni une query ajoutés.
+   *
+   * @param {any} scene
+   * @param {string} sceneUrl
+   */
+  function resoudreUrlsScene(scene, sceneUrl) {
+    if (!scene || !Array.isArray(scene.levels)) return;
+    for (const level of scene.levels) {
+      if (!level || typeof level !== 'object') continue;
+      for (const champ of ['imageUrl', 'videoUrl']) {
+        const valeur = level[champ];
+        if (typeof valeur === 'string' && valeur !== '') {
+          level[champ] = new URL(valeur, sceneUrl).href;
+        }
+      }
+      if (Array.isArray(level.animatedOverlays)) {
+        for (const overlay of level.animatedOverlays) {
+          if (overlay && typeof overlay.url === 'string' && overlay.url !== '') {
+            overlay.url = new URL(overlay.url, sceneUrl).href;
+          }
+        }
+      }
+    }
+  }
+
+  /**
    * Charge une scène préparée dans le store, de façon transactionnelle.
    *
-   * Les URLs du catalogue restent RELATIVES : le navigateur les résout par
-   * rapport au document, ce qui fonctionne aussi sous un sous-chemin.
+   * Les URLs du catalogue **local** restent RELATIVES : le navigateur les résout par
+   * rapport au document, ce qui fonctionne aussi sous un sous-chemin. ⛔ Exception (lot L2) :
+   * une scène de pack externe, chargée depuis une `sceneUrl` https absolue, voit ses chemins
+   * relatifs résolus contre cette `sceneUrl` — c'est l'URL https nue du pack qui est alors
+   * persistée.
    *
    * @param {CatalogMap} mapEntry
    * @param {'load'|'add'} mode
@@ -113,6 +213,13 @@ export async function createSceneLibrary(container, options = {}) {
       }
 
       const sceneData = await response.json();
+
+      // Lot L2 : scène de pack externe = chemins relatifs à la `sceneUrl`, résolus AVANT
+      // `validateCampaign()` et AVANT la garde de cohérence scène/catalogue ci-dessous.
+      if (/^https:\/\//i.test(mapEntry.sceneUrl)) {
+        resoudreUrlsScene(sceneData, mapEntry.sceneUrl);
+      }
+
       const normalizedData = normalizeCampaign(sceneData);
 
       // Valider AVANT toute mutation du store (plan §7.2)
@@ -273,7 +380,9 @@ export async function createSceneLibrary(container, options = {}) {
       return substitut;
     }
 
-    // L'URL reste RELATIVE, comme partout ailleurs dans ce fichier.
+    // L'URL reste RELATIVE pour le catalogue local, comme partout ailleurs dans ce fichier ;
+    // pour un pack externe (lot L2), `loadCatalog` l'a déjà rendue absolue contre l'URL du
+    // catalogue du pack.
     const img = document.createElement('img');
     img.className = 'scene-card-thumb';
     img.src = thumbUrl;
@@ -432,25 +541,198 @@ export async function createSceneLibrary(container, options = {}) {
     return mapCard;
   }
 
-  try {
-    const catalog = await loadCatalog(catalogUrl);
+  /**
+   * Bouton « Afficher plus » (lot L2) : révèle le lot de cartes suivant sur le fil aplati.
+   *
+   * @returns {HTMLButtonElement}
+   */
+  function rendreBoutonPlus() {
+    const btn = document.createElement('button');
+    btn.className = 'scene-library-more gm-btn--sm';
+    btn.textContent = 'Afficher plus';
+    btn.addEventListener(
+      'click',
+      () => {
+        nbVisibles += TAILLE_LOT;
+        renderList();
+      },
+      { signal: listeners.signal }
+    );
+    return btn;
+  }
 
-    if (catalog.maps.length === 0) {
-      setStatus(
-        'info',
-        'Aucune carte disponible. Déposez un .uvtt dans maps/ puis lancez `pnpm maps:prepare`.'
-      );
-      return { destroy: () => listeners.abort() };
-    }
-
-    setStatus('ok', `✓ ${catalog.maps.length} carte(s) disponible(s)`);
-    for (const mapEntry of catalog.maps) {
-      listEl.appendChild(renderMapCard(mapEntry));
-    }
-  } catch (err) {
-    const errMsg = err instanceof Error ? err.message : String(err);
-    setStatus('error', `✗ Bibliothèque indisponible : ${errMsg}`);
+  /**
+   * Affiche les cartes du pack sélectionné, rangées par dossier (lot L2) : les cartes sans
+   * dossier en tête telles quelles — comme avant le lot L2 —, puis un volet repliable par
+   * dossier. L'affichage est progressif : au plus `TAILLE_LOT` cartes sont rendues au début,
+   * « Afficher plus » en révèle le lot suivant. Une recherche filtre sur le nom clair, sans
+   * casse ni accents (même `plier()` que la bibliothèque de pions).
+   */
+  function renderList() {
+    const requete = plier(searchEl.value.trim());
+    const retenues = requete ? entrees.filter((e) => plier(e.name).includes(requete)) : entrees;
     listEl.replaceChildren();
+
+    if (retenues.length === 0) {
+      const vide = document.createElement('div');
+      vide.className = 'scene-library-empty gm-muted';
+      vide.textContent = `Aucune carte ne contient « ${searchEl.value.trim()} ».`;
+      listEl.appendChild(vide);
+      return;
+    }
+
+    // Le fil d'affichage est celui de `groupByFolder` (sans dossier d'abord, puis dossiers par
+    // ordre alphabétique, cartes par nom dans chaque groupe) ; le lot progressif se compte
+    // sur ce fil aplati.
+    const groupes = groupByFolder(retenues);
+    let offset = 0;
+    for (const { folder, entries } of groupes) {
+      const nbRendues = Math.max(0, Math.min(entries.length, nbVisibles - offset));
+      offset += entries.length;
+      const cartes = entries.slice(0, nbRendues).map(renderMapCard);
+
+      if (folder === null) {
+        listEl.append(...cartes);
+        if (nbRendues < entries.length) listEl.appendChild(rendreBoutonPlus());
+        continue;
+      }
+
+      const volet = document.createElement('details');
+      volet.className = 'scene-folder gm-disclosure';
+      volet.dataset.folder = folder;
+      volet.open = requete !== '' || !dossiersReplets.has(folder);
+      const titre = document.createElement('summary');
+      titre.className = 'scene-folder-name';
+      titre.textContent = `${folder} · ${entries.length}`;
+      const corps = document.createElement('div');
+      corps.className = 'scene-folder-cards gm-stack';
+      corps.append(...cartes);
+      if (nbRendues < entries.length) corps.appendChild(rendreBoutonPlus());
+      volet.append(titre, corps);
+      volet.addEventListener(
+        'toggle',
+        () => {
+          // Pendant une recherche, l'ouverture est forcée : elle ne doit pas devenir un choix.
+          if (requete) return;
+          if (volet.open) dossiersReplets.delete(folder);
+          else dossiersReplets.add(folder);
+        },
+        { signal: listeners.signal }
+      );
+      listEl.appendChild(volet);
+    }
+  }
+
+  /**
+   * Charge et affiche le catalogue d'un pack (lot L2). Le catalogue d'un pack n'est
+   * téléchargé qu'à sa sélection, puis mis en cache pour la session ; un pack injoignable
+   * (erreur réseau, statut non 2xx, JSON ou catalogue invalide) vide la liste, dit le nom du
+   * pack dans la ligne d'état et laisse le sélecteur utilisable — sans rien mettre en cache,
+   * donc avec nouvelle tentative à la prochaine sélection.
+   *
+   * @param {string} id Identifiant du pack dans le registre
+   */
+  async function selectionnerPack(id) {
+    const pack = packs?.find((p) => p.id === id);
+    if (!pack) return;
+    listEl.replaceChildren();
+    setStatus('info', `Chargement du pack « ${pack.name} »…`);
+
+    /** @type {Catalog} */
+    let catalog;
+    const enCache = cataloguesParPack.get(id);
+    if (enCache) {
+      catalog = enCache;
+    } else {
+      try {
+        catalog = await loadCatalog(pack.catalogUrl);
+      } catch (err) {
+        const errMsg = err instanceof Error ? err.message : String(err);
+        listEl.replaceChildren();
+        setStatus('error', `✗ Bibliothèque indisponible — le pack « ${pack.name} » ne répond pas : ${errMsg}`);
+        return;
+      }
+      cataloguesParPack.set(id, catalog);
+    }
+
+    entrees = catalog.maps;
+    searchEl.value = '';
+    nbVisibles = TAILLE_LOT;
+    if (catalog.maps.length === 0) {
+      setStatus('info', `Aucune carte disponible dans le pack « ${pack.name} ».`);
+      return;
+    }
+    setStatus('ok', `✓ ${catalog.maps.length} carte(s) disponible(s)${noteRegistre()}`);
+    renderList();
+  }
+
+  // ── Montage : registre des packs (lot L2), ou repli sur le seul catalogue local ────────────
+
+  try {
+    // Le registre se charge comme `maps/catalog.json` : en relatif par rapport au document.
+    const response = await fetch(sourcesUrl, { cache: 'no-cache' });
+    if (!response.ok) {
+      throw new Error(`${response.status} ${response.statusText} en chargeant ${sourcesUrl}`);
+    }
+    const registre = validateCatalogSources(await response.json());
+    packs = registre.packs;
+    erreursRegistre = registre.errors;
+  } catch {
+    // Registre illisible : repli silencieux sur le seul catalogue local, comme avant le lot L2.
+    packs = null;
+  }
+
+  if (packs !== null && packs.length > 0) {
+    // Mode packs : le sélecteur est toujours rendu dès que le registre est lisible.
+    toolbarEl.hidden = false;
+    for (const pack of packs) {
+      const option = document.createElement('option');
+      option.value = pack.id;
+      option.textContent = pack.name;
+      packSelect.appendChild(option);
+    }
+    packSelect.addEventListener(
+      'change',
+      () => {
+        void selectionnerPack(packSelect.value);
+      },
+      { signal: listeners.signal }
+    );
+    searchEl.addEventListener(
+      'input',
+      () => {
+        nbVisibles = TAILLE_LOT;
+        renderList();
+      },
+      { signal: listeners.signal }
+    );
+    // Pack présélectionné : le catalogue local quand le registre le déclare, le premier sinon.
+    const initial = packs.find((p) => p.catalogUrl === catalogUrl) ?? packs[0];
+    packSelect.value = initial.id;
+    await selectionnerPack(initial.id);
+  } else {
+    // Repli : un seul catalogue, exactement comme avant le lot L2.
+    try {
+      const catalog = await loadCatalog(catalogUrl);
+
+      if (catalog.maps.length === 0) {
+        setStatus(
+          'info',
+          'Aucune carte disponible. Déposez un .uvtt dans maps/ puis lancez `pnpm maps:prepare`.'
+        );
+        return { destroy: () => listeners.abort() };
+      }
+
+      setStatus('ok', `✓ ${catalog.maps.length} carte(s) disponible(s)${noteRegistre()}`);
+      entrees = catalog.maps;
+      for (const mapEntry of catalog.maps) {
+        listEl.appendChild(renderMapCard(mapEntry));
+      }
+    } catch (err) {
+      const errMsg = err instanceof Error ? err.message : String(err);
+      setStatus('error', `✗ Bibliothèque indisponible : ${errMsg}`);
+      listEl.replaceChildren();
+    }
   }
 
   return {
