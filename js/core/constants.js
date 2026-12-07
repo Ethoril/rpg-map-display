@@ -96,7 +96,7 @@ export const PARTIAL_OBSCURE_SIGHT_CELLS = 2;
 
 /**
  * Côtés du polygone qui remplace le cercle de ténèbres dans le balayage de vision (G-7, lot 2).
- * Polygone CIRCONSCRIT : il couvre tout le disque dessiné.
+ * Polygone INSCRIT (voir `obscuringRingSegments`).
  */
 export const OBSCURE_RING_SIDES = 24;
 

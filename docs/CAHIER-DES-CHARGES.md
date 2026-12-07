@@ -1071,8 +1071,10 @@ réécrit par `saveSnapshot` à chaque mutation.
 > (choix du mainteneur du 07/12/2026) ; absent ou `null`, rien ne change. Le MJ le choisit à la pose
 > et le change sur un gabarit posé : chaque fois, `template.place` republie le gabarit entier. Un
 > pion est **dans** la zone quand **toutes** les cases de son emprise y sont (centre de case dans le
-> cercle). **Vue joueurs** : la zone se dessine (même si son porteur est caché dedans, jamais pour un
-> pion caché par le MJ) ; un pion entièrement dans une zone `total` n'est pas dessiné ni touchable,
+> cercle). Une zone « MJ seul » (`visibleToPlayers: false`) ou portée par un pion caché par le MJ ne
+> cache rien (ni pion ni vision) : rien dans le dos de la table. **Vue joueurs** : la zone se dessine ;
+> celle d'un porteur caché DANS son nuage, seulement si la table en voit les abords (une case juste
+> hors du cercle), jamais un cercle qui suit un pion hors de vue ; un pion entièrement dans une zone `total` n'est pas dessiné ni touchable,
 > **sauf un pion que les joueurs déplacent** (`playerMovable`), dessiné estompé même hors de la
 > vision ; dans une zone `partial`, il est estompé et suit la vision comme les autres. **Vision du
 > Mac** : pour une source **hors** de la zone, `total` arrête le regard au bord du cercle ; `partial`

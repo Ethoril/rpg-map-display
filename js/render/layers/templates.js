@@ -88,11 +88,14 @@ export function obscuringZones(templates, tokens, grid, levelId) {
   for (const template of templates) {
     if (!template || template.shape !== 'circle') continue;
     if (template.obscures !== 'partial' && template.obscures !== 'total') continue;
+    // ⛔ Une zone que la table ne voit pas ne cache rien à la table (rien dans le dos de personne),
+    // et celle d'un pion caché par le MJ non plus : la découpe ronde trahirait sa position.
+    if (!template.visibleToPlayers) continue;
     /** @type {import('../../core/types.js').MapPoint|null} */
     let center = null;
     if (template.attachedTo) {
       const token = (tokens ?? []).find((t) => t.id === template.attachedTo);
-      if (!token?.cell || token.levelId !== levelId) continue;
+      if (!token?.cell || token.levelId !== levelId || token.hidden) continue;
       const bounds = grid.cellBounds({ cellX: token.cell.a, cellY: token.cell.b }, Math.max(1, token.sizeCells || 1));
       center = { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
     } else {
@@ -108,6 +111,33 @@ export function obscuringZones(templates, tokens, grid, levelId) {
     zones.push({ id: template.id, mode: template.obscures, porteur: template.attachedTo || null, center, radiusPx: (template.radiusCells || 1) * cellPx });
   }
   return zones;
+}
+
+/**
+ * Cases qui bordent une zone de ténèbres, juste à l'extérieur du cercle (trois quarts de case au-delà) : la
+ * tablette montre le nuage d'un porteur caché dedans seulement si elle voit une de ces cases — on
+ * voit le nuage quand on en voit les abords, jamais un cercle qui suit un pion hors de vue.
+ * @param {ObscuringZone} zone
+ * @param {import('../../grid/GridAdapter.js').GridAdapter} grid
+ * @returns {import('../../core/types.js').Cell[]}
+ */
+export function obscuringZoneRim(zone, grid) {
+  const p0 = grid.mapFromGeometryPoint({ cellX: 0, cellY: 0 });
+  const p1 = grid.mapFromGeometryPoint({ cellX: 1, cellY: 0 });
+  const r = zone.radiusPx + (3 * Math.abs(p1.x - p0.x)) / 4;
+  const n = Math.max(16, Math.ceil((2 * Math.PI * r) / Math.max(1, Math.abs(p1.x - p0.x))));
+  /** @type {Map<string, import('../../core/types.js').Cell>} */
+  const cases = new Map();
+  for (let i = 0; i < n; i++) {
+    const a = (2 * Math.PI * i) / n;
+    const cell = grid.cellFromPoint({ x: zone.center.x + r * Math.cos(a), y: zone.center.y + r * Math.sin(a) });
+    if (!cell) continue;
+    // Une case dont le centre est dans le cercle est DEDANS (même règle que `tokenObscurity`).
+    const centre = grid.cellCenter(cell);
+    if (Math.hypot(centre.x - zone.center.x, centre.y - zone.center.y) <= zone.radiusPx + 1e-6) continue;
+    cases.set(`${cell.a},${cell.b}`, cell);
+  }
+  return [...cases.values()];
 }
 
 /**

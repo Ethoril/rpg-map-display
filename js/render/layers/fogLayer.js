@@ -22,13 +22,15 @@ import { tokenObscurity } from './templates.js';
 /** @typedef {import('./templates.js').ObscuringZone} ObscuringZone */
 
 /**
- * Ténèbres (G-7, lot 2) : le cercle d'une zone en segments opaques, polygone circonscrit.
+ * Ténèbres (G-7, lot 2) : le cercle d'une zone en segments opaques, polygone INSCRIT — une source
+ * hors du cercle est donc toujours hors du polygone (jamais enfermée dedans) ; l'écart au cercle
+ * vaut moins de 1 % du rayon.
  * @param {ObscuringZone} zone
  * @returns {Segment[]}
  */
 export function obscuringRingSegments(zone) {
   const n = OBSCURE_RING_SIDES;
-  const r = zone.radiusPx / Math.cos(Math.PI / n);
+  const r = zone.radiusPx;
   /** @type {MapPoint[]} */
   const pts = [];
   for (let i = 0; i < n; i++) {
@@ -40,13 +42,12 @@ export function obscuringRingSegments(zone) {
 
 /**
  * Une source de vision est-elle DANS la zone ? Elle voit alors normalement (G-7, lot 2 : la zone
- * n'arrête que les regards venus de l'extérieur). Jugé au centre de la source, contre le
- * polygone circonscrit, pour qu'une source ne se retrouve jamais coincée entre cercle et polygone.
+ * n'arrête que les regards venus de l'extérieur). Jugé au centre de la source, contre le cercle,
+ * comme `tokenObscurity`.
  * @param {MapPoint} point @param {ObscuringZone} zone
  */
 function sourceDansZone(point, zone) {
-  const r = zone.radiusPx / Math.cos(Math.PI / OBSCURE_RING_SIDES);
-  return Math.hypot(point.x - zone.center.x, point.y - zone.center.y) <= r;
+  return Math.hypot(point.x - zone.center.x, point.y - zone.center.y) <= zone.radiusPx + 1e-6;
 }
 
 let computeCount = 0;

@@ -767,3 +767,28 @@ test('G-7 lot 2 : tablette — masqué pas dessiné, forcé dessiné hors vision
   const noir = couche.render(/** @type {any} */ (ctx), grid, tokens, null, /** @type {any} */ (opts(masque(0))));
   assert.deepEqual(noir.renderedTokenIds, ['pj'], 'hors vision : seul le pion des joueurs, forcé, reste');
 });
+
+test('G-7 lot 2 (contre-vérification) : zone « MJ seul » ou porteur caché ne cachent rien ; abords du nuage ; source au ras du cercle', async () => {
+  const { obscuringZones, obscuringZoneRim } = await import('../js/render/layers/templates.js');
+  const level = createLevel({ id: 'nuit', widthCells: 20, heightCells: 10, pxPerCell: 100 });
+  const grid = gridFor(level);
+  assert.deepEqual(obscuringZones([tenebres('total', { visibleToPlayers: false })], [], grid, 'nuit'), []);
+  const cache = { ...pionG7('mage', 'nuit', { a: 10, b: 5 }), hidden: true };
+  assert.deepEqual(obscuringZones([tenebres('total', { attachedTo: 'mage' })], [cache], grid, 'nuit'), []);
+
+  const [z] = obscuringZones([tenebres('total')], [], grid, 'nuit');
+  const bord = obscuringZoneRim(z, grid);
+  assert.ok(bord.length >= 8, 'tout le tour');
+  const noms = bord.map((c) => `${c.a},${c.b}`);
+  assert.ok(['7,5', '13,5', '10,2', '10,8'].every((n) => noms.includes(n)), `les quatre abords : ${noms.join(' ')}`);
+  for (const c of bord) {
+    const p = grid.cellCenter(c);
+    const d = Math.hypot(p.x - 1050, p.y - 550);
+    assert.ok(d > 200 && d <= 350, `case ${c.a},${c.b} hors des abords (${d})`);
+  }
+
+  // Source à 2,05 cases du centre : hors du cercle, l'anneau l'arrête et elle n'y est pas enfermée.
+  const pres = await visionG7([pjG7('pj', { a: 12, b: 5 }, {})], [{ ...tenebres('total'), origin: { x: 1045, y: 550 } }]);
+  assert.ok(vuPar({ x: 1550, y: 550 }, pres.los), 'elle voit du côté opposé au nuage');
+  assert.ok(!vuPar({ x: 845, y: 550 }, pres.los), 'mais pas à travers le nuage');
+});

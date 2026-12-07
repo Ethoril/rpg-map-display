@@ -1561,3 +1561,66 @@ test.describe('G-7 lot 2 — ténèbres', () => {
     await expect.poll(() => dessines(player)).toEqual(['derriere', 'ombre', 'pj', 'pj2']);
   });
 });
+
+/**
+ * G-7 lot 2 (contre-vérification) — le nuage d'un porteur caché DEDANS se montre à la table
+ * seulement si elle en voit les abords : jamais un cercle qui suit un pion hors de vue.
+ */
+test.describe('G-7 lot 2 — nuage d’un porteur caché dedans', () => {
+  for (const [ambiant, attendu] of /** @type {const} */ ([[1, ['nuage']], [0, []]])) {
+    test(`étage ${ambiant ? 'éclairé : nuage montré' : 'noir, PJ sans vision nocturne : nuage tu'}`, async ({ context }) => {
+      const NIVEAU = {
+        id: 'lvl-n2', name: 'Étage', order: 0, imageUrl: 'maps/minimal.webp', videoUrl: null,
+        animatedOverlays: [], pxPerCell: 140, widthCells: 14, heightCells: 6,
+        grid: { type: /** @type {const} */ ('square'), offsetX: 0, offsetY: 0, color: '#000000', opacity: 0.25, visible: false },
+        terrainCost: null, walls: [], portals: [], lights: [], ambient: { level: ambiant, baked: false },
+      };
+      /** @param {string} id @param {{a: number, b: number}} cell @param {'pc'|'npc'} kind */
+      const pion = (id, cell, kind) => ({
+        id, levelId: 'lvl-n2', cell, sizeCells: 1, kind, imageUrl: '', borderColor: '#000000', label: id,
+        hidden: false, visionDim: 0, emitsLight: null, speedCells: 6, playerMovable: kind === 'pc', locked: false,
+        elevation: 0, markers: [], hp: null, health: /** @type {const} */ ('unharmed'),
+      });
+      const snapshot = {
+        campaign: {
+          schemaVersion: 2, campaignId: 'cmp-n2', name: 'C', levels: [NIVEAU], links: [],
+          tokens: [pion('pj', { a: 1, b: 2 }, 'pc'), pion('mage', { a: 7, b: 2 }, 'npc')],
+          templates: [{
+            id: 'nuage', levelId: 'lvl-n2', shape: /** @type {const} */ ('circle'), origin: { x: 10, y: 10 },
+            radiusCells: 2, directionDeg: 0, widthCells: 1, color: '#111111', visibleToPlayers: true,
+            attachedTo: 'mage', obscures: /** @type {const} */ ('total'),
+          }],
+          settings: {},
+        },
+        activeLevelId: 'lvl-n2',
+        selectedTokenId: null,
+      };
+      const sessionId = `test-g7-n2-${ambiant}-${Date.now()}`;
+      const gm = await context.newPage();
+      await installBrowserTransport(gm, sessionId, snapshot);
+      await gm.goto(`/gm.html?session=${sessionId}`);
+      await waitForApp(gm);
+      const player = await context.newPage();
+      await installBrowserTransport(player, sessionId, snapshot);
+      await player.goto(`/player.html?session=${sessionId}`);
+      await waitForApp(player);
+      await waitForPlayerVision(player);
+      const dessines = () => player.evaluate(async () => {
+        const w = /** @type {any} */ (window);
+        const mod = await import('../js/render/layers/templates.js');
+        const proto = /** @type {any} */ (mod.TemplatesLayer.prototype);
+        if (!proto.__n2) {
+          const render = proto.render;
+          proto.__n2 = true;
+          proto.render = function (/** @type {any[]} */ ...args) {
+            w.__N2__ = (args[3] ?? []).map((/** @type {any} */ t) => t.id);
+            return render.apply(this, args);
+          };
+        }
+        w.__RPG_APP__.frameLoop.requestFrame();
+        return w.__N2__ ?? null;
+      });
+      await expect.poll(dessines).toEqual(attendu);
+    });
+  }
+});

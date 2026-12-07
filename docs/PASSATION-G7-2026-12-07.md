@@ -1,5 +1,14 @@
 # Passation G-7 — zones attachées — 07/12/2026
 
+> **Mise à jour du 07/12/2026 (second fil) : le lot 2 (ténèbres) est FAIT** — commits après `1b60aa5`,
+> `verify` vert, contre-vérifié ; arbitrages dans `QUESTIONS-EN-ATTENTE.md` (G-7, « TRANCHÉ le
+> 07/12/2026 ») et CdC §7 « Amendement G-7, lot 2 ». **Reste** : feu vert de David pour publier les
+> lots 1 et 2 sur `main` ; à la table, essai des deux lots et **mesure de coût** sur la tablette
+> (`player.html?probe=1`, cartouche de la sonde, 20 pions, avec et sans zone de ténèbres posée) ;
+> puis lot 3 (`mj.aura`, outil MJ). Connu et laissé : un pion qui entre en ténèbres totales disparaît
+> dès le début de son animation (la règle lit la case d'arrivée). La section « Reste à faire » plus
+> bas est historique.
+
 > Fil cloud arrêté à son seuil de contexte (règle du projet : passation au premier point stable).
 > Cadrage qui fait foi : `docs/CADRAGE-G7-G8-2026-12-04.md` (§1.2, §1.5, §1.6, arbitrages §3).
 

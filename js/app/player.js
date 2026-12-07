@@ -14,7 +14,7 @@ import { TokensLayer } from '../render/layers/tokens.js';
 import { FogLayer } from '../render/layers/fogLayer.js';
 import { PortalsLayer } from '../render/layers/portals.js';
 import { LinksLayer } from '../render/layers/links.js';
-import { TemplatesLayer, resolveAttachedTemplates, obscuringZones, tokenObscurity } from '../render/layers/templates.js';
+import { TemplatesLayer, resolveAttachedTemplates, obscuringZones, obscuringZoneRim, tokenObscurity } from '../render/layers/templates.js';
 import { PingsLayer } from '../render/layers/pings.js';
 import { FxLayer, parseFx, prefersReducedMotion, shouldPlayFx } from '../render/layers/fx.js';
 import { decodeFogPng, getOrExtractMaskAlpha, isCellVisibleInMask } from '../vision/fog.js';
@@ -735,12 +735,23 @@ export async function bootstrapPlayerApp(options = {}) {
         // G-7 : une zone attachée ne se montre qu'avec son pion — même règle que `TokensLayer`
         // (pion non caché, une case de l'emprise dans la vision publiée). Un cercle autour de rien
         // trahirait un pion caché ou hors de vue.
+        // Porteur caché dans son nuage : le nuage se montre si la table en voit les abords.
+        const zonesEtage = ombres.size > 0
+          ? obscuringZones(state.campaign?.templates, campaignTokens, grid, activeLevel.id)
+          : [];
+        const bordVu = (/** @type {string} */ id) => {
+          const zone = zonesEtage.find((z) => z.id === id);
+          return Boolean(zone && maskAlpha) && obscuringZoneRim(/** @type {any} */ (zone), grid).some((c) => isCellVisibleInMask(
+            c, /** @type {Uint8Array} */ (maskAlpha), activeLevel.widthCells, activeLevel.heightCells,
+            activeLevel.grid?.type === 'hex' ? 'hex' : 'square', grid.maskLatticeShift()
+          ));
+        };
         const posees = resolveAttachedTemplates(
           state.campaign?.templates ?? [], campaignTokens, grid, Date.now(),
           // G-7, lot 2 : une zone de ténèbres se dessine même quand son porteur est caché DEDANS
           // (on voit le nuage, pas ce qu'il y a dedans) — mais jamais celle d'un pion que le MJ cache.
           (token, template) => visibleALaTable(token, activeLevel, maskAlpha, ombres) ||
-            (Boolean(template.obscures) && !token.hidden && token.levelId === activeLevel.id)
+            (Boolean(template.obscures) && ombres.has(token.id) && bordVu(template.id))
         );
         templatesLayer.render(
           stage.context, grid, activeLevel,
