@@ -231,6 +231,18 @@
  * @property {Record<string, number>} markerLevels
  */
 
+/**
+ * Trait à main levée du MJ (G-8). `points` est en **lecture de géométrie** (`CONVENTIONS.md` §1,
+ * amendement D-11) : un trait appartient à l'image, comme un mur. Rien en pixels dans le document.
+ *
+ * @typedef {Object} Drawing
+ * @property {string} id
+ * @property {string} levelId
+ * @property {CellPoint[]} points De 2 à `DRAWING_MAX_POINTS`
+ * @property {string} color `#RRGGBB`
+ * @property {number} width Épaisseur en cases, dans `]0, DRAWING_WIDTH_MAX_CELLS]`
+ */
+
 /** @typedef {'circle'|'cone'|'line'} TemplateShape */
 
 /**
@@ -301,6 +313,8 @@
  *   au plus `LINKED_PLACES_MAX`. Un `token.add` du même `ref` y reprend sa case, puis l'entrée s'efface.
  *   Absente d'une campagne ancienne, où elle vaut vide : le chargement ne l'ajoute pas.
  * @property {Template[]} templates
+ * @property {Drawing[]} [drawings] Traits à main levée du MJ (G-8), par étage. Facultatif : absent d'une
+ *   campagne ancienne ou sans trait, il vaut vide ; le chargement ne l'ajoute pas.
  * @property {CampaignSettings} settings
  */
 

@@ -17,7 +17,7 @@ import {
 import { gridFor } from '../grid/index.js';
 import { numberLibraryCopy } from '../import/tokenCatalog.js';
 import { cellKey, parseCellKey } from '../core/cellKey.js';
-import { LINKED_PLACES_MAX } from '../core/constants.js';
+import { LINKED_PLACES_MAX, DRAWINGS_MAX_PER_LEVEL } from '../core/constants.js';
 
 /** @typedef {import('../core/types.js').Campaign} Campaign */
 /** @typedef {import('../core/types.js').Level} Level */
@@ -1136,6 +1136,10 @@ export function removeLevel(levelId) {
   syncAttachedTemplateLevels(candidate);
   candidate.tokens = candidate.tokens.filter((t) => t.levelId !== levelId);
   candidate.templates = (candidate.templates || []).filter((t) => t.levelId !== levelId);
+  // G-8 : les traits de l'étage partent avec lui. La clé n'est touchée que si elle existe.
+  if (candidate.drawings) {
+    candidate.drawings = candidate.drawings.filter((d) => d.levelId !== levelId);
+  }
   candidate.links = (candidate.links || []).filter(
     (link) => link.a.levelId !== levelId && link.b.levelId !== levelId
   );
@@ -2428,6 +2432,98 @@ export function clearTemplates(levelId) {
   candidate.templates = (candidate.templates || []).filter((t) => t.levelId !== levelId);
 
   assertValidCampaign(candidate, `Effacement des gabarits de l'étage "${levelId}"`);
+  replaceCampaign(candidate);
+  notifySubscribers();
+}
+
+/**
+ * Ajoute un trait à main levée du MJ, ou remplace celui de même `id` (G-8) : idempotent, donc
+ * `drawing.add` est rejouable. Un `id` NOUVEAU sur un étage déjà au plafond
+ * (`DRAWINGS_MAX_PER_LEVEL`) est refusé ; remplacer un trait existant reste permis.
+ *
+ * @param {import('../core/types.js').Drawing} drawing
+ * @returns {void}
+ */
+export function addDrawing(drawing) {
+  if (!campaign) {
+    throw new Error('Aucune campagne chargée');
+  }
+  if (!drawing || typeof drawing !== 'object') {
+    throw new Error('Données de trait requises');
+  }
+
+  const candidate = structuredClone(campaign);
+  if (!Array.isArray(candidate.drawings)) {
+    candidate.drawings = [];
+  }
+
+  const idx = candidate.drawings.findIndex((d) => d.id === drawing.id);
+  if (idx >= 0) {
+    candidate.drawings[idx] = structuredClone(drawing);
+  } else {
+    const surLEtage = candidate.drawings.filter((d) => d.levelId === drawing.levelId).length;
+    if (surLEtage >= DRAWINGS_MAX_PER_LEVEL) {
+      throw new Error(
+        `Plafond de ${DRAWINGS_MAX_PER_LEVEL} traits atteint sur l'étage "${drawing.levelId}" : effacez-en un avant d'en tracer un autre`
+      );
+    }
+    candidate.drawings.push(structuredClone(drawing));
+  }
+
+  assertValidCampaign(candidate, `Ajout du trait "${drawing.id || 'inconnu'}"`);
+  replaceCampaign(candidate);
+  notifySubscribers();
+}
+
+/**
+ * Retire un trait et lui seul (G-8). L'absence rend `false` sans lever ni notifier : c'est ce qui
+ * rend `drawing.remove` rejouable (`CONVENTIONS.md` §4), comme `removeTemplate`.
+ *
+ * @param {string} drawingId
+ * @returns {boolean} true si un trait a été retiré
+ */
+export function removeDrawing(drawingId) {
+  if (!campaign) {
+    throw new Error('Aucune campagne chargée');
+  }
+  if (!drawingId || typeof drawingId !== 'string') {
+    throw new Error('Identifiant de trait requis');
+  }
+
+  const index = (campaign.drawings || []).findIndex((d) => d.id === drawingId);
+  if (index < 0) return false;
+
+  const candidate = structuredClone(campaign);
+  /** @type {import('../core/types.js').Drawing[]} */ (candidate.drawings).splice(index, 1);
+  assertValidCampaign(candidate, `Retrait du trait "${drawingId}"`);
+  replaceCampaign(candidate);
+  notifySubscribers();
+  return true;
+}
+
+/**
+ * Efface tous les traits d'un étage, et eux seuls (G-8).
+ *
+ * @param {string} levelId
+ * @returns {void}
+ */
+export function clearDrawings(levelId) {
+  if (!campaign) {
+    throw new Error('Aucune campagne chargée');
+  }
+  if (!levelId || typeof levelId !== 'string') {
+    throw new Error('Identifiant d\'étage requis');
+  }
+  if (!campaign.levels.some((l) => l.id === levelId)) {
+    throw new Error(`Étage inconnu : "${levelId}"`);
+  }
+
+  const candidate = structuredClone(campaign);
+  if (candidate.drawings) {
+    candidate.drawings = candidate.drawings.filter((d) => d.levelId !== levelId);
+  }
+
+  assertValidCampaign(candidate, `Effacement des traits de l'étage "${levelId}"`);
   replaceCampaign(candidate);
   notifySubscribers();
 }
