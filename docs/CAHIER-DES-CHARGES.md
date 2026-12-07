@@ -833,6 +833,12 @@ boule de feu ? » — en le rendant visible de tous sur l'écran partagé.
     obscures                            // facultatif : 'partial'|'total', ténèbres (G-7 lot 2, cercle seul)
   }],
 
+  drawings: [{                          // facultatif, absent = vide : traits à main levée du MJ (G-8)
+    id, levelId,
+    points: [{cellX, cellY}],           // 2 à 100 points, lecture de GÉOMÉTRIE (CONVENTIONS §1, D-11)
+    color: '#ef4444', width: 0.15       // épaisseur en cases, ]0, 1] ; 50 traits au plus par étage
+  }],
+
   settings: { ambientLevel: 1.0 }
 }
 ```
@@ -961,6 +967,9 @@ réécrit par `saveSnapshot` à chaque mutation.
 | `ambient.set` | MJ | throttlé |
 | ~~`handout.show` / `handout.hide`~~ | — | **retirés par C-13** : le partage d'image n'est pas un événement, c'est le nœud d'état `session/{sid}/sharedImage` (§5.8, §6). Un ancien `handout.*` reçu est ignoré comme tout type inconnu |
 | `template.place` / `remove` / `clear` | MJ | ponctuel |
+| `drawing.add` | **MJ seul** | ponctuel — `{ drawing }`, idempotent par `id`, publié **au relâcher** du trait, jamais pendant (G-8, voir l'amendement ci-dessous) |
+| `drawing.remove` | **MJ seul** | ponctuel — `{ drawingId }`, gomme ; rejeu inoffensif |
+| `drawing.clear` | **MJ seul** | ponctuel — `{ levelId }`, « Tout effacer » de l'étage affiché |
 | `token.markers` / `token.elevation` | MJ | ponctuel |
 | `token.link` | MJ | ponctuel — `{ tokenId, ref? }`, état **absolu** ; sans `ref` le pion est délié ; seul écrivain de `link` sur un pion posé (liaison durable d'un PJ, `docs/CONTRAT-LIAISON-OUTIL-MJ.md` §3) |
 | `token.mounted` | MJ, **joueurs** | ponctuel — `{ tokenId, mounted }`, état **absolu**, seul écrivain de `mounted`, voir l'amendement C-9 |
@@ -1082,6 +1091,19 @@ réécrit par `saveSnapshot` à chaque mutation.
 > la zone : le **porteur** (`attachedTo`) voit normalement ; tout autre pion entièrement dans une zone
 > `total` perd la vision, entièrement dans une zone `partial` ne voit qu'à 2 cases. La lumière n'est
 > pas touchée. Coût sur la tablette : à mesurer à la table avant de cocher (`tests/mesures/`).
+
+> **Amendement G-8 (07/12/2026) — dessin à main levée du MJ.** Trois noms nouveaux, tranchés par le
+> mainteneur le 04/12/2026 (`docs/CADRAGE-G7-G8-2026-12-04.md` §3) : `drawing.add`, `drawing.remove`,
+> `drawing.clear`, **MJ seul**. Un trait est publié **au relâcher**, jamais pendant le tracé (règle de
+> tout geste du MJ) ; il est rangé **par étage** dans `Campaign.drawings` (§6, facultatif) et persisté
+> dans `state/current` comme les gabarits ; un F5 le retrouve. Ses points sont des `CellPoint` en
+> **lecture de géométrie** (un trait appartient à l'image, comme un mur : changer de pavage ne le
+> déplace pas). **Taille bornée** : un tracé est simplifié à 100 points au plus (jamais refusé) ;
+> 50 traits au plus par étage, au-delà le MJ est prévenu et rien n'est publié. Le calque `drawings`
+> est au rang 3b (ARCHITECTURE §5), sur le décor éclairé et **sous le fog** : c'est l'ordre des calques
+> qui cache un trait dans une zone non révélée, sans condition d'affichage. Gomme : un trait à la fois ;
+> « Tout effacer » : l'étage affiché, sans confirmation, comme les gabarits. La tablette n'a aucun outil
+> de dessin. Retirer un étage emporte ses traits. Pas de liaison avec l'outil MJ.
 
 > **Amendement UX-15 (07/09/2026) — `level.show`, le geste qui emmène la table.** UX-10 a découplé
 > l'étage affiché des joueurs de celui du MJ : `level.select` est **ignoré par la tablette**, et le

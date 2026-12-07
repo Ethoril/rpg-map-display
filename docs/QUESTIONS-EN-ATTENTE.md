@@ -1734,6 +1734,8 @@ précisément le genre de décision qui s'arrête. Grande, à discuter.
 >
 > ✅ **TRANCHÉ le 04/12/2026** (cadrage §3) : trait publié au relâcher, gardé par étage, effacé
 > trait par trait ; `drawing.add`, `drawing.remove`, `drawing.clear`.
+>
+> 🟡 **Fait et vérifié le 07/12/2026, non publié** (branche `claude/project-thread-jdvu0g`) : voir la ligne G-8 de la table « Suite produit » d'`ETAT.md`. Choix de détail faits sans arbitrage, à confirmer à la table : rang 3b du calque, plafonds (100 points, 50 traits par étage), couleurs et épaisseurs, « Tout effacer » sans confirmation comme les gabarits.
 
 
 Visible en direct côté joueurs, masqué par le brouillard comme le reste du décor. Cohérent avec une
