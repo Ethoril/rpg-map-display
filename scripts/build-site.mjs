@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { TOKEN_IMAGES } from '../js/core/token-images.js';
+import { validateCatalogSources } from '../js/import/catalog.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -54,6 +55,9 @@ export const SITE_MANIFEST = Object.freeze({
   generatedFiles: Object.freeze([
     'maps/catalog.json',
     'maps/tokens/catalog.json',
+    // Registre des packs de cartes (lot L1, catalogue externe) : publié comme les
+    // catalogues, écrit par le build à partir du fichier du dépôt validé.
+    'maps/catalog-sources.json',
   ]),
 });
 
@@ -152,6 +156,18 @@ export function publishedTokenEntries() {
 }
 
 /**
+ * Indique si une URL d'actif est **externe** — servie hors du site — plutôt que
+ * relative au site : `https://…`, `http://…` ou `//…`. Un chemin relatif au site,
+ * même s'il contient « https » dans son nom de fichier, reste local.
+ *
+ * @param {string} url
+ * @returns {boolean}
+ */
+export function estActifExterne(url) {
+  return /^(?:https?:)?\/\//i.test(url);
+}
+
+/**
  * Images de pions à publier : celles du catalogue **et** celles de la table de la bibliothèque (copie de la
  * table de l'outil MJ, `js/core/token-images.js`). L'outil MJ en envoie le chemin dans `imageUrl` ou
  * `formImageUrl`, et Pages ne sert que la liste blanche : une image absente d'ici est une 404, donc un pion
@@ -166,7 +182,9 @@ export function publishedTokenAssets() {
   const assets = new Set();
   for (const t of publishedTokenEntries()) {
     if (!t.imageUrl) continue;
-    if (/^(?:https?:)?\/\//i.test(t.imageUrl) || t.imageUrl.startsWith('data:')) continue;
+    // Les URL externes (pack hors dépôt, lot L1) ne sont ni copiées ni vérifiées :
+    // elles vivent chez leur pack, le site ne fait que les référencer.
+    if (estActifExterne(t.imageUrl) || t.imageUrl.startsWith('data:')) continue;
     assets.add(t.imageUrl);
   }
   for (const entree of TOKEN_IMAGES) assets.add(entree.path);
@@ -185,25 +203,31 @@ export function publishedTokenAssets() {
 export function publishedMapAssets() {
   const assets = new Set();
   for (const entry of publishedMapEntries()) {
-    if (entry.sceneUrl) assets.add(entry.sceneUrl);
-    if (entry.imageUrl) assets.add(entry.imageUrl);
+    // ⛔ Les URL externes (pack hors dépôt, lot L1) ne sont **ni copiées ni vérifiées
+    // sur le disque** : elles vivent chez leur pack, le site ne fait que les référencer.
+    if (entry.sceneUrl && !estActifExterne(entry.sceneUrl)) assets.add(entry.sceneUrl);
+    if (entry.imageUrl && !estActifExterne(entry.imageUrl)) assets.add(entry.imageUrl);
     // ⛔ La VIGNETTE aussi, et celle de chaque étage. Oubliées ici le 21/09/2026 : le catalogue
     // partait avec ses `thumbUrl`, les images ne partaient pas, et le panneau MJ affichait huit
     // images cassées sur un site par ailleurs vert. Un fichier référencé par le catalogue qui ne
     // serait pas publié est un défaut de cette fonction, jamais du catalogue.
-    if (entry.thumbUrl) assets.add(entry.thumbUrl);
+    if (entry.thumbUrl && !estActifExterne(entry.thumbUrl)) assets.add(entry.thumbUrl);
     for (const niveau of entry.levels ?? []) {
-      if (niveau.thumbUrl) assets.add(niveau.thumbUrl);
+      if (niveau.thumbUrl && !estActifExterne(niveau.thumbUrl)) assets.add(niveau.thumbUrl);
     }
 
-    const scenePath = path.join(rootDir, entry.sceneUrl);
-    if (!fs.existsSync(scenePath)) {
-      throw new Error(`Scène absente pour la carte publiable « ${entry.id} » : ${entry.sceneUrl}`);
-    }
-    const scene = JSON.parse(fs.readFileSync(scenePath, 'utf8'));
-    for (const level of scene.levels ?? []) {
-      if (level.imageUrl) assets.add(level.imageUrl);
-      if (level.videoUrl) assets.add(level.videoUrl);
+    // La scène n'est lue sur le disque que si son URL est locale ; une scène externe
+    // n'existe pas dans le dépôt et ne doit pas provoquer d'erreur de publication.
+    if (entry.sceneUrl && !estActifExterne(entry.sceneUrl)) {
+      const scenePath = path.join(rootDir, entry.sceneUrl);
+      if (!fs.existsSync(scenePath)) {
+        throw new Error(`Scène absente pour la carte publiable « ${entry.id} » : ${entry.sceneUrl}`);
+      }
+      const scene = JSON.parse(fs.readFileSync(scenePath, 'utf8'));
+      for (const level of scene.levels ?? []) {
+        if (level.imageUrl && !estActifExterne(level.imageUrl)) assets.add(level.imageUrl);
+        if (level.videoUrl && !estActifExterne(level.videoUrl)) assets.add(level.videoUrl);
+      }
     }
   }
 
@@ -261,6 +285,16 @@ export function buildSite() {
 
   writeJson('maps/catalog.json', { version: 1, maps: publishedMapEntries() });
   writeJson('maps/tokens/catalog.json', { version: 1, tokens: publishedTokenEntries() });
+
+  // Le registre des packs part avec le site, écrit à partir du fichier du dépôt et
+  // validé au passage : un registre invalide bloque la publication plutôt que de
+  // livrer un sélecteur de packs cassé.
+  const sourcesBrut = JSON.parse(fs.readFileSync(path.join(rootDir, 'maps', 'catalog-sources.json'), 'utf8'));
+  const sources = validateCatalogSources(sourcesBrut);
+  if (sources.errors.length > 0) {
+    throw new Error(`maps/catalog-sources.json invalide :\n${sources.errors.join('\n')}`);
+  }
+  writeJson('maps/catalog-sources.json', { version: sourcesBrut.version, packs: sources.packs });
 
   for (const relative of [...publishedMapAssets(), ...publishedTokenAssets()]) {
     copyRelative(path.join(rootDir, relative));

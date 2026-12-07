@@ -1,4 +1,5 @@
 // @ts-check
+import { isPersistableAssetUrl } from '../core/schema.js';
 
 /**
  * @typedef {import('../core/types.js').Campaign} Campaign
@@ -14,6 +15,9 @@
  * @property {string} imageUrl - URL relative de l'image (WebP, PNG, etc.)
  * @property {string} [thumbUrl] - URL relative de la vignette du premier étage, 320 px de large.
  *   **Optionnel** : les catalogues publiés avant la tranche C-1 n'en portent pas.
+ * @property {string} [folder] - Dossier d'affichage de la carte dans la bibliothèque.
+ *   **Optionnel** : absent ou null, la carte n'est dans aucun dossier (même normalisation
+ *   que `tokenCatalog.js`).
  * @property {SceneLibraryEntry[]} [levels] - Un descriptif par étage de la scène, dans l'ordre
  *   d'empilement. **Optionnel** : les catalogues publiés avant la tranche C-1 n'en portent pas.
  * @property {string} sourceHash - Hash SHA256 de la source : "sha256-xxx"
@@ -31,6 +35,27 @@
  * @typedef {object} Catalog
  * @property {number} version - Version du format du catalogue
  * @property {CatalogMap[]} maps - Liste des cartes disponibles
+ */
+
+/**
+ * @typedef {object} CatalogSourcePack
+ * @property {string} id - Identifiant unique et stable du pack
+ * @property {string} name - Nom affiché du pack (sélecteur de la bibliothèque)
+ * @property {string} catalogUrl - URL du catalogue du pack : relative au site (dépôt)
+ *   ou https absolue (pack externe)
+ * @property {string} kind - Type de pack ; seul « maps » est pris en charge pour l'instant
+ */
+
+/**
+ * @typedef {object} CatalogSources
+ * @property {number} version - Version du format du registre
+ * @property {CatalogSourcePack[]} packs - Packs déclarés, dans l'ordre du registre
+ */
+
+/**
+ * @typedef {object} CatalogSourcesValidation
+ * @property {CatalogSourcePack[]} packs - Packs valides, dans l'ordre ; les invalides sont exclus
+ * @property {string[]} errors - Erreurs en français, une par entrée refusée
  */
 
 /**
@@ -86,6 +111,12 @@ export function validateCatalog(obj) {
       errors.push(`${prefix} : name manquant`);
     }
 
+    // Même idée que `tokenCatalog.js` : `folder` est facultatif (absent ou null = sans
+    // dossier) ; présent, il doit être une chaîne — tout autre type est refusé.
+    if (map.folder !== undefined && map.folder !== null && typeof map.folder !== 'string') {
+      errors.push(`${prefix} : folder doit être une chaîne, absent ou null`);
+    }
+
     /** @param {string} field */
     const checkUrl = (field) => {
       const url = map[field];
@@ -109,6 +140,13 @@ export function validateCatalog(obj) {
         }
         if (u.startsWith('blob:')) {
           errors.push(`${prefix} : ${field} ne doit pas être une blob: URL`);
+          return false;
+        }
+        // Contrat de persistance (I-5/I-6) : seules une URL https absolue et une URL
+        // relative au site sont persistables — `http:`, `//…`, `javascript:`, `file:`…
+        // sont refusés.
+        if (!isPersistableAssetUrl(u)) {
+          errors.push(`${prefix} : ${field} n'est pas une URL persistable : ${u}`);
           return false;
         }
       }
@@ -149,6 +187,8 @@ export function validateCatalog(obj) {
             errors.push(`${levelPrefix} : thumbUrl manquant ou invalide`);
           } else if (level.thumbUrl.startsWith('data:') || level.thumbUrl.startsWith('blob:')) {
             errors.push(`${levelPrefix} : thumbUrl ne doit pas être une data: ou blob: URL`);
+          } else if (!isPersistableAssetUrl(level.thumbUrl)) {
+            errors.push(`${levelPrefix} : thumbUrl n'est pas une URL persistable : ${level.thumbUrl}`);
           }
           if (level.gridType !== 'square' && level.gridType !== 'hex') {
             errors.push(`${levelPrefix} : gridType invalide`);
@@ -221,6 +261,123 @@ export function validateCatalog(obj) {
 }
 
 /**
+ * Copie profonde d'un catalogue dont on résout les URL relatives contre `catalogUrl`.
+ *
+ * La résolution ne s'applique qu'à un catalogue chargé depuis une URL **https absolue**
+ * (pack externe, lot L1) : chaque chemin relatif (`sourceUrl`, `sceneUrl`, `imageUrl`,
+ * `thumbUrl`, `levels[].thumbUrl`) devient `new URL(chemin, catalogUrl).href`. Une URL
+ * déjà absolue reste telle quelle (`new URL` ignore alors la base), et `name`/`folder`
+ * ne viennent jamais du chemin (I-5). Pour toute autre `catalogUrl` — le catalogue local
+ * du dépôt, servi sous un éventuel sous-chemin — la copie est rendue inchangée : les
+ * chemins restent relatifs au site.
+ *
+ * Pure : le catalogue reçu n'est jamais muté, une copie neuve est rendue.
+ *
+ * @param {any} catalog - catalogue à copier
+ * @param {string} catalogUrl - URL de chargement du catalogue
+ * @returns {any} copie neuve du catalogue, URL résolues si `catalogUrl` est en https absolue
+ */
+export function resolveCatalogUrls(catalog, catalogUrl) {
+  const copie = structuredClone(catalog);
+
+  /** @type {URL} */
+  let base;
+  try {
+    base = new URL(catalogUrl);
+  } catch {
+    return copie;
+  }
+  if (base.protocol !== 'https:') return copie;
+
+  /** @param {any} valeur */
+  const resoudre = (valeur) =>
+    typeof valeur === 'string' && valeur !== '' ? new URL(valeur, base).href : valeur;
+
+  for (const map of copie.maps ?? []) {
+    if (!map || typeof map !== 'object') continue;
+    map.sourceUrl = Array.isArray(map.sourceUrl) ? map.sourceUrl.map(resoudre) : resoudre(map.sourceUrl);
+    map.sceneUrl = resoudre(map.sceneUrl);
+    map.imageUrl = resoudre(map.imageUrl);
+    map.thumbUrl = resoudre(map.thumbUrl);
+    for (const niveau of map.levels ?? []) {
+      if (niveau && typeof niveau === 'object') niveau.thumbUrl = resoudre(niveau.thumbUrl);
+    }
+  }
+  return copie;
+}
+
+/**
+ * Valide le registre des packs de catalogues (`maps/catalog-sources.json`).
+ *
+ * Une entrée invalide est écartée avec un message en français et ne fait pas tomber
+ * les autres ; les valides sont rendues dans l'ordre, copiées.
+ *
+ * @param {unknown} obj
+ * @returns {CatalogSourcesValidation}
+ */
+export function validateCatalogSources(obj) {
+  /** @type {string[]} */
+  const errors = [];
+  /** @type {CatalogSourcePack[]} */
+  const packs = [];
+
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
+    errors.push('Registre des packs : un objet est attendu');
+    return { packs, errors };
+  }
+
+  /** @type {any} */
+  const registre = obj;
+
+  if (typeof registre.version !== 'number' || registre.version < 1) {
+    errors.push('Registre des packs : version manquante, invalide ou non supportée');
+  }
+
+  if (!Array.isArray(registre.packs)) {
+    errors.push('Registre des packs : packs doit être un tableau');
+    return { packs, errors };
+  }
+
+  const ids = new Set();
+  for (let i = 0; i < registre.packs.length; i++) {
+    const pack = registre.packs[i];
+    const prefix = `Registre[packs[${i}]]`;
+
+    if (!pack || typeof pack !== 'object') {
+      errors.push(`${prefix} : objet attendu`);
+      continue;
+    }
+    if (!pack.id || typeof pack.id !== 'string') {
+      errors.push(`${prefix} : id manquant ou invalide`);
+      continue;
+    }
+    if (ids.has(pack.id)) {
+      errors.push(`${prefix} : id dupliqué « ${pack.id} »`);
+      continue;
+    }
+    if (!pack.name || typeof pack.name !== 'string') {
+      errors.push(`${prefix} (« ${pack.id} ») : name manquant ou invalide`);
+      continue;
+    }
+    if (!pack.catalogUrl || typeof pack.catalogUrl !== 'string' || !isPersistableAssetUrl(pack.catalogUrl)) {
+      errors.push(`${prefix} (« ${pack.id} ») : catalogUrl manquant ou non persistable`);
+      continue;
+    }
+    if (pack.kind !== 'maps') {
+      // Les autres kinds (scènes d'ambiance I-4, pions I-7) arrivent après : on les
+      // signale plutôt que de les ignorer silencieusement.
+      errors.push(`${prefix} (« ${pack.id} ») : kind « ${String(pack.kind)} » non supporté, seul « maps » l'est`);
+      continue;
+    }
+
+    ids.add(pack.id);
+    packs.push({ id: pack.id, name: pack.name, catalogUrl: pack.catalogUrl, kind: pack.kind });
+  }
+
+  return { packs, errors };
+}
+
+/**
  * Charge un catalogue depuis une URL.
  * L'URL est relative au document courant (resolveUrl gère /rpg-map-display/).
  *
@@ -277,13 +434,21 @@ export async function loadCatalog(catalogUrl, baseUrl = globalThis.location?.hre
     throw new Error(`loadCatalog: Catalogue invalide:\n${errors.join('\n')}`);
   }
 
+  // ⛔ Exception au « relatif au site » ci-dessous : un catalogue chargé depuis une URL
+  // https absolue (pack externe) voit ses chemins relatifs résolus contre l'URL de son
+  // propre catalogue — c'est l'URL https nue du pack qui est alors persistée. Le
+  // catalogue local du dépôt garde ses chemins relatifs au site.
+  if (/^https:\/\//i.test(resolvedUrl)) {
+    return resolveCatalogUrls(data, resolvedUrl);
+  }
+
   return data;
 }
 
 /*
  * Pas de resolveMapUrl() ici, volontairement.
  *
- * Les URLs du catalogue sont relatives au site (plan §4). Le navigateur les
+ * Les URLs du catalogue **local** sont relatives au site (plan §4). Le navigateur les
  * résout déjà par rapport au document courant, ce qui couvre nativement le cas
  * d'un site servi sous un sous-chemin (`/rpg-map-display/`) : `fetch()` comme
  * `img.src` acceptent le relatif.
@@ -291,4 +456,10 @@ export async function loadCatalog(catalogUrl, baseUrl = globalThis.location?.hre
  * Les transformer en URL absolue serait activement nuisible : une URL
  * `http://…` est refusée par `isPersistableAssetUrl()` et une URL `https://…`
  * figerait l'origine dans le document persisté et synchronisé.
+ *
+ * ⛔ **Exception (lot L1, catalogue externe)** : un catalogue chargé depuis une URL
+ * `https://` absolue — un pack hors dépôt — est résolu par `resolveCatalogUrls()`
+ * contre l'URL de son propre catalogue, au chargement. C'est alors l'URL https nue
+ * du pack qui circule et se persiste, jamais une origine figée du site. Le catalogue
+ * local, lui, garde toujours ses chemins relatifs au site.
  */

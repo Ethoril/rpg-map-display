@@ -286,6 +286,8 @@ rpg-map-display/                  racine du dépôt — les deux postes de déve
 │                                      videos/ [C-12] : copies figées dont les tests vivent
 ├─ maps/                          [1a] images traitées, commitées. ⛔ Le POOL du mainteneur :
 │                                      aucun test ne le lit (FIXTURES.md §2bis)
+│   └─ catalog-sources.json       [L1] registre des packs de cartes : le dépôt et les packs
+│                                      externes (QUESTIONS-EN-ATTENTE I)
 ├─ assets/
 │   ├─ icons/status/              [2]  les 23 icônes d'états, une par valeur de
 │   │                                  `token.markers`. Le nom de fichier EST l'identifiant.

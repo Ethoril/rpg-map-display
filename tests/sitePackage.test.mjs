@@ -7,6 +7,7 @@ import test from 'node:test';
 
 import {
   buildSite,
+  estActifExterne,
   publishedMapAssets,
   publishedMapEntries,
   publishedTokenAssets,
@@ -100,17 +101,25 @@ test('R1-06 : le paquet Pages suit exactement la liste blanche et est détermini
 
   // Les actifs référencés par le catalogue publié doivent exister DANS le paquet. Une
   // entrée de catalogue dont l'image ou la vidéo n'est pas copiée donne une carte au
-  // fond noir sur la tablette, et le catalogue seul ne le dit pas.
+  // fond noir sur la tablette, et le catalogue seul ne le dit pas. ⛔ Les URL externes
+  // (pack hors dépôt, lot L1) sont sautées comme dans R1-06b : elles ne vivent pas dans
+  // le paquet, le contrôle d'existence ne s'applique qu'aux chemins locaux.
   for (const entry of publie.maps) {
-    assert.ok(fs.existsSync(path.join(siteDir, entry.sceneUrl)), `scène absente : ${entry.sceneUrl}`);
-    assert.ok(fs.existsSync(path.join(siteDir, entry.imageUrl)), `image absente : ${entry.imageUrl}`);
-    const scene = JSON.parse(fs.readFileSync(path.join(siteDir, entry.sceneUrl), 'utf8'));
-    for (const level of scene.levels) {
-      if (level.videoUrl) {
-        assert.ok(
-          fs.existsSync(path.join(siteDir, level.videoUrl)),
-          `fond animé absent du paquet : ${level.videoUrl}`
-        );
+    if (!estActifExterne(entry.sceneUrl)) {
+      assert.ok(fs.existsSync(path.join(siteDir, entry.sceneUrl)), `scène absente : ${entry.sceneUrl}`);
+    }
+    if (!estActifExterne(entry.imageUrl)) {
+      assert.ok(fs.existsSync(path.join(siteDir, entry.imageUrl)), `image absente : ${entry.imageUrl}`);
+    }
+    if (!estActifExterne(entry.sceneUrl)) {
+      const scene = JSON.parse(fs.readFileSync(path.join(siteDir, entry.sceneUrl), 'utf8'));
+      for (const level of scene.levels) {
+        if (level.videoUrl && !estActifExterne(level.videoUrl)) {
+          assert.ok(
+            fs.existsSync(path.join(siteDir, level.videoUrl)),
+            `fond animé absent du paquet : ${level.videoUrl}`
+          );
+        }
       }
     }
   }

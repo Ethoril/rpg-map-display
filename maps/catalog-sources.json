@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "packs": [
+    {
+      "id": "local",
+      "name": "Cartes du dépôt",
+      "catalogUrl": "maps/catalog.json",
+      "kind": "maps"
+    }
+  ]
+}
