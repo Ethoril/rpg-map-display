@@ -2073,6 +2073,25 @@ amendement doit passer par le mainteneur, pas de dépôt à dépôt.
 >   Zone durcie le même jour par le mainteneur (TLS 1.2, HTTPS forcé, HSTS, DNSSEC), `robots.txt`
 >   « Disallow: / » à la racine du bucket.
 >
+> - **I-6 Lecture réservée aux postes connectés (ajouté le 07/12/2026)** : un **Worker Cloudflare**
+>   sert le bucket et **vérifie le jeton Firebase** (ID token, RS256, clés publiques de Google, projet
+>   `rpg-map-display`, expiration) avant chaque fichier. Le MJ et la tablette sont connectés
+>   (précision du mainteneur). Côté chat, le même jour : cache long et limite de débit sur
+>   `cartes.ethoril.party`. Ce qui en découle, à respecter dans le lot :
+>   - ⛔ **L'accès public direct du bucket est coupé** (domaine personnalisé retiré du bucket et
+>     porté par le Worker, `r2.dev` fermé) ; sinon le Worker se contourne.
+>   - ⛔ **Un jeton valide ne suffit pas** : n'importe quel compte Google peut s'identifier sur le
+>     projet. Le Worker n'accepte que les `uid` d'une **liste blanche** tenue dans sa configuration
+>     chez Cloudflare, jamais dans le dépôt.
+>   - **Transport du jeton** : `<img>` et `<video>` n'envoient pas d'en-tête. Retenu par défaut, sauf
+>     avis contraire : le jeton est ajouté **au moment du chargement** en paramètre d'URL, retiré par le
+>     Worker de la clé de cache ; l'URL **persistée** (Firestore, catalogue) reste nue. Le cookie est
+>     écarté (cookie tiers entre `github.io` et `ethoril.party`, bloqué par Safari). Jeton expiré
+>     (1 h) : rechargement avec un jeton frais, sans écran noir.
+>   - Le code du Worker est un fichier de plus : il s'inscrit au manifeste avant d'exister. La porte
+>     le teste hors réseau (jeton forgé avec une clé de test), sans appel à Cloudflare ni à Google.
+>   - Le déploiement du Worker et sa liste blanche se font par le mainteneur ou avec son accord.
+>
 > **Précisions de la relecture, retenues avec ces arbitrages :**
 > - La **liste des packs vit dans le dépôt** (`maps/catalog-sources.json` ou équivalent), pas dans
 >   un `packs.json` distant modifiable sans commit : ce qui n'est pas poussé n'existe pas, et la
