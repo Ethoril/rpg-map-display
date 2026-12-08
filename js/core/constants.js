@@ -803,3 +803,28 @@ export const TOKEN_BORDER_DEFAULT = TOKEN_BORDER_PALETTE[0].color;
  * vingt-cinq pions sans que la campagne enregistrée ne grossisse sans limite.
  */
 export const LINKED_PLACES_MAX = 200;
+
+/**
+ * Plafond de points d'un trait du MJ (G-8). Le document Firestore `state/current` pèse 1 MiB au plus :
+ * un trait à main levée brut compte des milliers de points. Borné à l'écriture (`simplifyStroke`) et
+ * à la validation — leçon du bug F5, « le danger est le non borné ».
+ */
+export const DRAWING_MAX_POINTS = 100;
+
+/**
+ * Nombre de traits gardés par étage (G-8). Même raison que `DRAWING_MAX_POINTS` : le document
+ * `state/current` de 1 MiB. Au plafond, un trait nouveau est refusé avec un message, jamais perdu en silence.
+ */
+export const DRAWINGS_MAX_PER_LEVEL = 50;
+
+/**
+ * Épaisseur maximale d'un trait, en cases (G-8) : au-delà, un trait couvrirait la carte. Même
+ * principe de borne que les deux constantes précédentes.
+ */
+export const DRAWING_WIDTH_MAX_CELLS = 1;
+
+/**
+ * Marge de désignation d'un trait à la gomme (G-8), en pixels ÉCRAN : un doigt ou un curseur
+ * attrape un trait fin quel que soit le zoom.
+ */
+export const DRAWING_HIT_SCREEN_PX = 20;

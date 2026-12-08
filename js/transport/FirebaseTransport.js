@@ -731,6 +731,9 @@ export function splitSnapshotForFirestoreV3(snapshot, sessionId, revision = Date
     // exactement comme ceux du plateau, pour ne pas ressusciter en mouvement à la relecture.
     reserve: (campaign.reserve ?? []).map((/** @type {any} */ { move: _animation, ...token }) => token),
     removedLinkedPlaces: campaign.removedLinkedPlaces ?? [],
+    // G-8 : les traits du MJ vivent dans `state`, comme les gabarits — le parent reste léger. Ils
+    // sont bornés (`DRAWING_MAX_POINTS` × `DRAWINGS_MAX_PER_LEVEL`) pour tenir sous 1 MiB.
+    drawings: campaign.drawings ?? [],
   };
 
   const documents = [
@@ -920,6 +923,9 @@ export function joinSnapshotFromFirestoreV3(parent, levels, tokens, state) {
       // liste vide, la relecture reste identique à l'instantané d'origine et jamais invalide.
       ...(Array.isArray(state?.reserve) && state.reserve.length > 0 ? { reserve: state.reserve } : {}),
       ...(Array.isArray(state?.removedLinkedPlaces) && state.removedLinkedPlaces.length > 0 ? { removedLinkedPlaces: state.removedLinkedPlaces } : {}),
+      // G-8 : au modèle de H-1 — relus depuis `state` quand ils portent du contenu. Un `state/current`
+      // d'avant G-8 ne porte pas la clé, et une liste vide ne devient pas une clé : l'absence vaut vide.
+      ...(Array.isArray(state?.drawings) && state.drawings.length > 0 ? { drawings: state.drawings } : {}),
     },
     activeLevelId: parent.activeLevelId ?? null,
     selectedTokenId: parent.selectedTokenId ?? null,

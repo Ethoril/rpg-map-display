@@ -8,6 +8,7 @@ import { createFogTools } from './fogTools.js';
 import { createWallEditor } from './wallEditor.js';
 import { createLinkEditor } from './linkEditor.js';
 import { createTemplateTools } from './templateTools.js';
+import { createDrawingTools } from './drawingTools.js';
 import { createLevelSelector } from './levelSelector.js';
 import { VERSION } from '../../core/version.js';
 import {
@@ -80,7 +81,7 @@ function naturalImageSize(url) {
  *
  * @param {HTMLElement} container Élément HTML conteneur
  * @param {GMPanelOptions} [options]
- * @returns {{hasPendingToken: () => boolean, placePendingTokenAt: (levelId: string, cell: import('../../core/types.js').Cell) => boolean, armRiderPose: (tokenId: string, around: { levelId: string, cell: import('../../core/types.js').Cell, sizeCells: number }) => void, getMode: () => 'play'|'prep', setMode: (mode: 'play'|'prep') => void, getMarkersVisible: () => boolean, tokenMaker: ReturnType<typeof createTokenMaker>, fogTools: ReturnType<typeof createFogTools>|null, wallEditor: ReturnType<typeof createWallEditor>|null, linkEditor: ReturnType<typeof createLinkEditor>|null, templateTools: ReturnType<typeof createTemplateTools>|null, getActiveToolName: () => string, setActiveTool: (toolName: 'none'|'fog-reveal'|'fog-hide'|'wall-draw'|'wall-delete'|'link-place'|'template-place'|'token-place'|'ping'|'measure'|'light-place'|'light-delete') => void, disarmActiveTool: () => void, armImpactPick: (banner: { text: string, hint: string, onLeave: () => void, onValidate?: (() => void)|null }) => void, destroy: () => void}}
+ * @returns {{hasPendingToken: () => boolean, placePendingTokenAt: (levelId: string, cell: import('../../core/types.js').Cell) => boolean, armRiderPose: (tokenId: string, around: { levelId: string, cell: import('../../core/types.js').Cell, sizeCells: number }) => void, getMode: () => 'play'|'prep', setMode: (mode: 'play'|'prep') => void, getMarkersVisible: () => boolean, tokenMaker: ReturnType<typeof createTokenMaker>, fogTools: ReturnType<typeof createFogTools>|null, wallEditor: ReturnType<typeof createWallEditor>|null, linkEditor: ReturnType<typeof createLinkEditor>|null, templateTools: ReturnType<typeof createTemplateTools>|null, drawingTools: ReturnType<typeof createDrawingTools>|null, getActiveToolName: () => string, setActiveTool: (toolName: 'none'|'fog-reveal'|'fog-hide'|'wall-draw'|'wall-delete'|'link-place'|'template-place'|'draw'|'draw-erase'|'token-place'|'ping'|'measure'|'light-place'|'light-delete') => void, disarmActiveTool: () => void, armImpactPick: (banner: { text: string, hint: string, onLeave: () => void, onValidate?: (() => void)|null }) => void, destroy: () => void}}
  */
 export function createGMPanel(container, options = {}) {
   if (!container) {
@@ -245,6 +246,13 @@ export function createGMPanel(container, options = {}) {
       traces: '<circle cx="12" cy="12" r="8" stroke-dasharray="3 2.4"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/>',
     })}
     ${boutonDuRail({
+      id: 'gm-rail-drawing-tools',
+      palette: 'drawing-tools',
+      label: 'Dessin',
+      title: 'Ouvrir la palette de dessin',
+      traces: '<path d="M4 20l1-4L16 5l3 3L8 19z"/><path d="M14 7l3 3"/>',
+    })}
+    ${boutonDuRail({
       id: 'gm-rail-wall-editor',
       palette: 'wall-editor',
       label: 'Murs',
@@ -272,6 +280,7 @@ export function createGMPanel(container, options = {}) {
       <div class="gm-palette-body">
         <div id="palette-fog-tools" class="gm-palette-pane" hidden><div id="fog-tools-mount"></div></div>
         <div id="palette-template-tools" class="gm-palette-pane" hidden><div id="template-tools-mount"></div></div>
+        <div id="palette-drawing-tools" class="gm-palette-pane" hidden><div id="drawing-tools-mount"></div></div>
         <div id="palette-wall-editor" class="gm-palette-pane" hidden><div id="wall-editor-mount"></div></div>
         <div id="palette-link-editor" class="gm-palette-pane" hidden><div id="link-editor-mount"></div></div>
       </div>
@@ -618,6 +627,8 @@ export function createGMPanel(container, options = {}) {
     'wall-delete': 'Murs (Effacer)',
     'link-place': 'Liaisons (Poser)',
     'template-place': 'Gabarits (Poser)',
+    draw: 'Dessin (Crayon)',
+    'draw-erase': 'Dessin (Gomme)',
     'token-place': 'Pion (Poser)',
     ping: 'Ping',
     measure: 'Mesure',
@@ -634,6 +645,8 @@ export function createGMPanel(container, options = {}) {
    * @type {Record<string, string>}
    */
   const TOOL_HINTS = {
+    draw: 'Tracer sur la carte, relâcher pour montrer',
+    'draw-erase': 'Taper un trait pour l’effacer',
     ping: 'Cliquez sur la carte',
     measure: 'Cliquer 2 points sur la carte',
     'light-place': 'Taper une case pour y poser une lampe',
@@ -650,6 +663,8 @@ export function createGMPanel(container, options = {}) {
     'fog-reveal': 'gm-rail-fog-tools',
     'fog-hide': 'gm-rail-fog-tools',
     'template-place': 'gm-rail-template-tools',
+    draw: 'gm-rail-drawing-tools',
+    'draw-erase': 'gm-rail-drawing-tools',
     'wall-draw': 'gm-rail-wall-editor',
     'wall-delete': 'gm-rail-wall-editor',
     'link-place': 'gm-rail-link-editor',
@@ -663,6 +678,7 @@ export function createGMPanel(container, options = {}) {
   const PALETTE_TITLES = {
     'fog-tools': 'Fog',
     'template-tools': 'Gabarits',
+    'drawing-tools': 'Dessin',
     'wall-editor': 'Murs',
     'link-editor': 'Liaisons d’escalier',
   };
@@ -687,7 +703,7 @@ export function createGMPanel(container, options = {}) {
   );
   const tabPanes = /** @type {NodeListOf<HTMLElement>} */ (container.querySelectorAll('.gm-tab-pane'));
 
-  /** @type {'none'|'fog-reveal'|'fog-hide'|'wall-draw'|'wall-delete'|'link-place'|'template-place'|'token-place'|'ping'|'measure'|'light-place'|'light-delete'|'impact-pick'} */
+  /** @type {'none'|'fog-reveal'|'fog-hide'|'wall-draw'|'wall-delete'|'link-place'|'template-place'|'draw'|'draw-erase'|'token-place'|'ping'|'measure'|'light-place'|'light-delete'|'impact-pick'} */
   let activeToolName = 'none';
 
   /**
@@ -755,6 +771,8 @@ export function createGMPanel(container, options = {}) {
   let templateTools = null;
   /** @type {ReturnType<typeof createFogTools>|null} */
   let fogTools = null;
+  /** @type {ReturnType<typeof createDrawingTools>|null} */
+  let drawingTools = null;
 
   /**
    * Le rappel d'outil armé (C-10) : visible dès qu'un outil est armé, quel que soit le mode, et
@@ -821,7 +839,7 @@ export function createGMPanel(container, options = {}) {
    */
   let settingActiveTool = false;
 
-  /** @param {'none'|'fog-reveal'|'fog-hide'|'wall-draw'|'wall-delete'|'link-place'|'template-place'|'token-place'|'ping'|'measure'|'light-place'|'light-delete'|'impact-pick'} toolName */
+  /** @param {'none'|'fog-reveal'|'fog-hide'|'wall-draw'|'wall-delete'|'link-place'|'template-place'|'draw'|'draw-erase'|'token-place'|'ping'|'measure'|'light-place'|'light-delete'|'impact-pick'} toolName */
   function setActiveTool(toolName) {
     if (activeToolName === toolName) return;
 
@@ -857,6 +875,9 @@ export function createGMPanel(container, options = {}) {
     }
     if (prevTool === 'template-place' && toolName !== 'template-place') {
       templateTools?.disarm();
+    }
+    if (prevTool.startsWith('draw') || toolName.startsWith('draw')) {
+      drawingTools?.setActiveTool(toolName.startsWith('draw') ? toolName : null);
     }
     // ⭐ Le pion en attente meurt avec l'armement, quelle qu'en soit la cause : changement
     // d'onglet, autre outil armé, Échap, ou pose effectuée. Le garder vivant après un
@@ -1254,6 +1275,22 @@ export function createGMPanel(container, options = {}) {
         }
       },
       requestRender,
+    });
+  }
+
+  // G-8 : palette « Dessin ». Elle ne publie que « Tout effacer » ; le tracé et la gomme vivent dans
+  // `js/app/gm.js` (même découpage que le pinceau de fog).
+  const drawingToolsMount = /** @type {HTMLElement|null} */ (palette.querySelector('#drawing-tools-mount'));
+  if (drawingToolsMount) {
+    drawingTools = createDrawingTools(drawingToolsMount, {
+      onArm: (tool) => setActiveTool(activeToolName === tool ? 'none' : tool),
+      onClear: () => {
+        const levelId = store.getActiveLevelId();
+        if (!levelId) return;
+        store.clearDrawings(levelId);
+        transport?.publish({ type: 'drawing.clear', payload: { levelId }, at: Date.now(), by: 'gm' });
+        requestRender();
+      },
     });
   }
 
@@ -2928,6 +2965,7 @@ export function createGMPanel(container, options = {}) {
     wallEditor,
     linkEditor,
     templateTools,
+    drawingTools,
     getActiveToolName,
     setActiveTool,
     disarmActiveTool,

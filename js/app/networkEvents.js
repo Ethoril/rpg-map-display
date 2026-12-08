@@ -847,6 +847,61 @@ export function applyNetworkEvent(event) {
       }
       return true;
     }
+    // ── Dessin du MJ (G-8) : trois lignes calquées sur `template.*`, publiées au relâcher ───
+    case 'drawing.add': {
+      if (!payload.drawing || typeof payload.drawing !== 'object' || !payload.drawing.levelId) {
+        console.error('Événement "drawing.add" refusé : payload malformé');
+        return false;
+      }
+      if (!campaign?.levels.some((l) => l.id === payload.drawing.levelId)) {
+        console.error(`Événement "drawing.add" refusé : étage inconnu "${payload.drawing.levelId}"`);
+        return false;
+      }
+      try {
+        store.addDrawing(payload.drawing);
+      } catch (err) {
+        console.error(
+          `Événement "drawing.add" refusé : ${err instanceof Error ? err.message : String(err)}`
+        );
+        return false;
+      }
+      return true;
+    }
+    case 'drawing.remove': {
+      if (!payload.drawingId || typeof payload.drawingId !== 'string') {
+        console.error('Événement "drawing.remove" refusé : payload malformé');
+        return false;
+      }
+      try {
+        // Le `false` du store passe tel quel : un trait déjà retiré rend `false` sans lever,
+        // le rejeu reste inoffensif (`CONVENTIONS.md` §4).
+        return store.removeDrawing(payload.drawingId);
+      } catch (err) {
+        console.error(
+          `Événement "drawing.remove" refusé : ${err instanceof Error ? err.message : String(err)}`
+        );
+        return false;
+      }
+    }
+    case 'drawing.clear': {
+      if (!payload.levelId || typeof payload.levelId !== 'string') {
+        console.error('Événement "drawing.clear" refusé : payload malformé');
+        return false;
+      }
+      if (!campaign?.levels.some((l) => l.id === payload.levelId)) {
+        console.error(`Événement "drawing.clear" refusé : étage inconnu "${payload.levelId}"`);
+        return false;
+      }
+      try {
+        store.clearDrawings(payload.levelId);
+      } catch (err) {
+        console.error(
+          `Événement "drawing.clear" refusé : ${err instanceof Error ? err.message : String(err)}`
+        );
+        return false;
+      }
+      return true;
+    }
     // ── Tour de jeu (22/11/2026) : désignation du pion actif et annulation du tour ──────────
     //
     // `turn.select` est émis par le MJ vers la tablette ; `turn.undo` part de la tablette vers

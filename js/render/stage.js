@@ -13,6 +13,10 @@ export const CANVAS_LAYER_ORDER = Object.freeze([
   // d'ici n'est jamais appelée, **en silence**. C'est ce qui est arrivé à `light` le 26/08, et
   // ni le typage ni la porte ne l'ont vu — seule l'image l'a montré.
   'light',
+  // ⭐ Rang 3b — G-8 : le trait du MJ se pose sur le décor éclairé et SOUS tout le reste, donc sous
+  // le fog : un trait dans une zone non révélée ne se voit pas sur la tablette, et apparaît à la
+  // révélation sans nouvel envoi.
+  'drawings',
   'walls',
   'portals',
   'links',
