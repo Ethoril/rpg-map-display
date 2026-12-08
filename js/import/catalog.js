@@ -441,7 +441,10 @@ export async function loadCatalog(catalogUrl, baseUrl = globalThis.location?.hre
   // https absolue (pack externe) voit ses chemins relatifs résolus contre l'URL de son
   // propre catalogue — c'est l'URL https nue du pack qui est alors persistée. Le
   // catalogue local du dépôt garde ses chemins relatifs au site.
-  if (/^https:\/\//i.test(resolvedUrl)) {
+  // ⛔ Le test porte sur l'URL DONNÉE, pas sur `resolvedUrl` : sur Pages, la page est en https
+  // et le catalogue local relatif y devient https une fois résolu — ses chemins étaient alors
+  // résolus une seconde fois contre lui (`maps/maps/generated/…`, régression du 08/12/2026).
+  if (/^https:\/\//i.test(catalogUrl)) {
     return resolveCatalogUrls(data, resolvedUrl);
   }
 

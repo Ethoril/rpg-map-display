@@ -79,6 +79,22 @@ test('L1-4 catalogue local : chemins relatifs au site conservés tels quels', ()
   assert.equal(res.maps[0].sceneUrl, 'maps/generated/x.scene.json');
 });
 
+// Régression du 08/12/2026, vue sur Pages : la page est servie en https, le catalogue local
+// relatif devenait https une fois résolu contre la page, et ses chemins étaient résolus une
+// seconde fois contre lui — `maps/maps/generated/…`, vignettes cassées. Les e2e ne le voyaient
+// pas : servis en http, et leurs routes de vignettes acceptaient le chemin doublé.
+test('L1-4 loadCatalog du catalogue local, page en https : chemins relatifs au site conservés', async () => {
+  const fausseReponse = async () =>
+    new Response(
+      JSON.stringify({ version: 1, maps: [entree({ imageUrl: 'maps/generated/x.webp', sceneUrl: 'maps/generated/x.scene.json', thumbUrl: 'maps/generated/x.thumb.webp' })] }),
+      { status: 200 }
+    );
+  const cat = await loadCatalog('maps/catalog.json', 'https://ethoril.github.io/rpg-map-display/gm.html', fausseReponse);
+  assert.equal(cat.maps[0].thumbUrl, 'maps/generated/x.thumb.webp');
+  assert.equal(cat.maps[0].imageUrl, 'maps/generated/x.webp');
+  assert.equal(cat.maps[0].sceneUrl, 'maps/generated/x.scene.json');
+});
+
 test('L1-4 loadCatalog d’un pack https rend des URL absolues du pack', async () => {
   const original = globalThis.fetch;
   globalThis.fetch = async () => new Response(JSON.stringify({ version: 1, maps: [entree()] }), { status: 200 });
