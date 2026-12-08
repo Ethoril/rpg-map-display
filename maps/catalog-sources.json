@@ -6,6 +6,12 @@
       "name": "Cartes du dépôt",
       "catalogUrl": "maps/catalog.json",
       "kind": "maps"
+    },
+    {
+      "id": "wh40k-rogue-trader",
+      "name": "Rogue Trader",
+      "catalogUrl": "https://cartes.ethoril.party/147e65965dc15407ccd449d4/catalog.json",
+      "kind": "maps"
     }
   ]
 }
