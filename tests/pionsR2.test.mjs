@@ -19,7 +19,14 @@ const PACK = { id: 'pions', baseUrl: BASE };
 /** Même règle que `opaqueId` de `scripts/prepare-pack.mjs` (Node), recalculée ici à la main. */
 const attendu = (/** @type {string} */ chemin) =>
   crypto.createHash('sha256').update(`pions\n${chemin}`).digest('hex').slice(0, 24);
-const attendre = () => new Promise((r) => setTimeout(r, 0));
+/**
+ * Attend qu'une condition se réalise : le hachage passe par `crypto.subtle`, dont la durée varie avec
+ * la charge de la machine — un seul tour de boucle ne suffit pas sous la porte complète.
+ * @param {() => boolean} condition
+ */
+async function jusqua(condition) {
+  for (let i = 0; i < 200 && !condition(); i++) await new Promise((r) => setTimeout(r, 5));
+}
 
 /** @param {{ sansJeton?: boolean, pack?: any }} [opts] */
 function resolveur(opts = {}) {
@@ -134,12 +141,12 @@ test('P-6 couche des pions : jeton au chargement, clé de cache nue, un seul nou
   });
   const url = 'maps/tokens/goblin.webp';
   const fin = layer.preload(url);
-  await attendre();
+  await jusqua(() => images[0]?.sources.length === 1);
   const opaque = `${BASE}${attendu('goblin.webp')}.webp`;
   assert.deepEqual(images[0].sources, [`${opaque}?t=jeton-1`]);
   assert.equal(layer.imageStatus(url), 'loading');
   images[0].onerror(new Error('401'));
-  await attendre();
+  await jusqua(() => images[0].sources.length === 2);
   assert.deepEqual(images[0].sources, [`${opaque}?t=jeton-1`, `${opaque}?t=jeton-2`]);
   assert.deepEqual(demandes, [false, true]);
   images[0].onerror(new Error('401'));
@@ -154,13 +161,13 @@ test('P-7 image d’interface : vignette demandée, un seul nouvel essai sur err
   const ecouteurs = [];
   const img = { src: '', addEventListener: (/** @type {string} */ _t, /** @type {() => void} */ f) => ecouteurs.push(f) };
   poserImageAvecJeton(img, 'maps/tokens/goblin.webp', resoudre, { vignette: true });
-  await attendre();
+  await jusqua(() => img.src !== '');
   const vignette = `${BASE}${attendu('goblin.webp')}.thumb.webp`;
   assert.equal(img.src, `${vignette}?t=jeton-1`);
   ecouteurs.forEach((f) => f());
-  await attendre();
+  await jusqua(() => img.src.endsWith('jeton-2'));
   assert.equal(img.src, `${vignette}?t=jeton-2`, 'le nouvel essai garde la vignette');
   ecouteurs.forEach((f) => f());
-  await attendre();
+  await new Promise((r) => setTimeout(r, 50));
   assert.equal(img.src, `${vignette}?t=jeton-2`);
 });
