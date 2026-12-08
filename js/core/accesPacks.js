@@ -15,15 +15,71 @@
  * application) ; le rendu reçoit un `ResolveurUrl` et ne sait rien d'autre.
  */
 
+import { isTokenLibraryPath } from './schema.js';
+
 /** Paramètre d'URL qui porte le jeton — le même que `worker/cartes.mjs`. */
 export const PARAMETRE_JETON = 't';
+
+/**
+ * Bibliothèque de pions sur R2 (QUESTIONS-EN-ATTENTE I-7). Le nom clair `maps/tokens/<chemin>`
+ * reste partout — campagnes, catalogue, contrat de liaison §6 — et n'est traduit qu'au chargement
+ * en `<baseUrl><opaque><extension>`, où `<opaque>` est le hachage du pack et du chemin sous
+ * `maps/tokens/` (même règle que `opaqueId` de `scripts/prepare-pack.mjs`).
+ */
+export const PREFIXE_PIONS = 'maps/tokens/';
+/** Suffixe de la vignette légère d'un pion, à côté de l'image pleine. */
+export const SUFFIXE_VIGNETTE_PION = '.thumb.webp';
+/** Longueur du chemin opaque, en caractères hexadécimaux — `OPAQUE_LENGTH` du script de pack. */
+export const LONGUEUR_OPAQUE = 24;
+
+/**
+ * Pack de pions déclaré par le registre : son identifiant (qui entre dans le hachage) et l'URL
+ * `https:` du dossier du bucket, terminée par `/`.
+ *
+ * @typedef {{ id: string, baseUrl: string }} PackPions
+ */
+
+/**
+ * Chemin opaque d'une image de pion : les 24 premiers caractères hexadécimaux du SHA-256 de
+ * `<idPack>
+<chemin sous maps/tokens/>`.
+ *
+ * @param {string} idPack
+ * @param {string} chemin chemin relatif à `maps/tokens/`, séparateurs `/`
+ * @returns {Promise<string>}
+ */
+export async function idOpaquePion(idPack, chemin) {
+  const octets = new TextEncoder().encode(`${idPack}\n${chemin}`);
+  const empreinte = new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', octets));
+  return Array.from(empreinte, (o) => o.toString(16).padStart(2, '0')).join('').slice(0, LONGUEUR_OPAQUE);
+}
+
+/**
+ * URL nue, dans le bucket, de l'image (ou de la vignette) d'un pion de la bibliothèque. `null`
+ * pour tout ce qui n'est pas un chemin de bibliothèque valide (contrat §6).
+ *
+ * @param {string} url
+ * @param {PackPions} pack
+ * @param {{ vignette?: boolean }} [options]
+ * @returns {Promise<string|null>}
+ */
+export async function urlDePion(url, pack, options = {}) {
+  if (!isTokenLibraryPath(url)) return null;
+  const chemin = url.slice(PREFIXE_PIONS.length);
+  const extension = /\.[A-Za-z0-9]+$/.exec(chemin)?.[0].toLowerCase() ?? '';
+  const opaque = await idOpaquePion(pack.id, chemin);
+  return `${pack.baseUrl}${opaque}${options.vignette ? SUFFIXE_VIGNETTE_PION : extension}`;
+}
 
 /**
  * Rend l'URL à donner au navigateur pour charger `url`. Synchrone (une chaîne) quand aucun jeton
  * n'est en jeu, asynchrone sinon. `frais: true` demande un jeton renouvelé : c'est le nouvel essai
  * après un refus, jamais le chargement ordinaire.
  *
- * @typedef {(url: string, options?: { frais?: boolean }) => string|Promise<string>} ResolveurUrl
+ * `vignette: true` demande, pour une image de pion de la bibliothèque, sa vignette légère au lieu
+ * de l'image pleine ; sans effet sur toute autre URL.
+ *
+ * @typedef {(url: string, options?: { frais?: boolean, vignette?: boolean }) => string|Promise<string>} ResolveurUrl
  */
 
 /**
@@ -83,21 +139,58 @@ export function urlAvecJeton(url, origines, jeton) {
 /**
  * Fabrique le résolveur d'une page.
  *
- * Une URL qui n'est pas en `https:` absolue (dépôt, pions, `data:`, `blob:`) est rendue telle
- * quelle et **en synchrone** : le chargement des cartes du dépôt ne change pas d'un iota. Une URL
- * `https:` attend le registre des packs (`origines`, demandé à la première URL `https:` puis
- * gardé), puis le jeton si elle en relève.
+ * Une URL qui n'est pas en `https:` absolue (dépôt, `data:`, `blob:`) est rendue telle quelle et
+ * **en synchrone** : le chargement des cartes du dépôt ne change pas d'un iota. Une URL `https:`
+ * attend le registre des packs (`origines`, demandé à la première URL `https:` puis gardé), puis
+ * le jeton si elle en relève.
+ *
+ * Une image de pion de la bibliothèque (`maps/tokens/…`, I-7) part vers le pack de pions du
+ * registre (`pions`), avec le jeton. Sans pack de pions déclaré, ou **sans jeton** (poste non
+ * connecté, mode local, tests), elle reste le chemin du dépôt : le poste de préparation qui garde
+ * `maps/tokens/` sur son disque voit ses pions, les autres retombent sur le disque de camp.
  *
  * @param {{
  *   origines: () => Promise<ReadonlyArray<string>>,
- *   jeton: (frais: boolean) => Promise<string|null>
+ *   jeton: (frais: boolean) => Promise<string|null>,
+ *   pions?: () => Promise<PackPions|null>
  * }} sources
  * @returns {ResolveurUrl}
  */
 export function creerResolveurUrl(sources) {
   /** @type {Promise<ReadonlyArray<string>>|null} */
   let originesConnues = null;
+  /** @type {Promise<PackPions|null>|null} */
+  let pionsConnus = null;
+  /** @param {boolean} frais */
+  const jetonOuRien = async (frais) => {
+    try {
+      return await sources.jeton(frais);
+    } catch {
+      return null;
+    }
+  };
   return (url, options = {}) => {
+    if (typeof url === 'string' && sources.pions && url.startsWith(PREFIXE_PIONS) && isTokenLibraryPath(url)) {
+      const lirePions = sources.pions;
+      return (async () => {
+        /** @type {PackPions|null} */
+        let pack;
+        try {
+          pionsConnus ??= lirePions();
+          pack = await pionsConnus;
+        } catch {
+          pack = null;
+        }
+        if (!pack) return url;
+        const jeton = await jetonOuRien(options.frais === true);
+        if (!jeton) return url;
+        const nue = await urlDePion(url, pack, options);
+        if (!nue) return url;
+        const avec = new URL(nue);
+        avec.searchParams.set(PARAMETRE_JETON, jeton);
+        return avec.href;
+      })();
+    }
     if (typeof url !== 'string' || !/^https:\/\//i.test(url)) return url;
     return (async () => {
       /** @type {ReadonlyArray<string>} */
@@ -109,14 +202,7 @@ export function creerResolveurUrl(sources) {
         return url;
       }
       if (!estUrlDePack(url, origines)) return url;
-      /** @type {string|null} */
-      let jeton = null;
-      try {
-        jeton = await sources.jeton(options.frais === true);
-      } catch {
-        jeton = null;
-      }
-      return urlAvecJeton(url, origines, jeton);
+      return urlAvecJeton(url, origines, await jetonOuRien(options.frais === true));
     })();
   };
 }
@@ -194,4 +280,27 @@ export async function fetchAvecJeton(url, resoudre, init, fetchImpl = globalThis
   if (reponse.status !== 401 || premiere === url) return reponse;
   const seconde = await resoudre(url, { frais: true });
   return fetchImpl(seconde, init);
+}
+
+/**
+ * Pose la source d'un `<img>` d'interface par le résolveur, avec un seul nouvel essai à jeton frais
+ * sur erreur (même règle que `poserSourceAvecJeton`). `vignette: true` demande la vignette légère
+ * d'un pion de la bibliothèque (I-7) ; sans effet sur toute autre URL.
+ *
+ * @param {{ src: string, addEventListener: (type: 'error', ecouteur: () => void) => void }} img
+ * @param {string} url URL nue
+ * @param {ResolveurUrl} resoudre
+ * @param {{ vignette?: boolean }} [options]
+ * @returns {{ reessayer: () => boolean, confirmer: () => void, annuler: () => void }}
+ */
+export function poserImageAvecJeton(img, url, resoudre, options = {}) {
+  /** @type {ResolveurUrl} */
+  const avecOptions = options.vignette ? (u, o) => resoudre(u, { ...o, vignette: true }) : resoudre;
+  const source = poserSourceAvecJeton(url, avecOptions, (src) => {
+    img.src = src;
+  });
+  img.addEventListener('error', () => {
+    source.reessayer();
+  });
+  return source;
 }

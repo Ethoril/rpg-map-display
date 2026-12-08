@@ -239,7 +239,7 @@ export async function bootstrapGMApp(options = {}) {
   };
   /** @type {{ levelId: string, start: import('../core/types.js').MapPoint, end: import('../core/types.js').MapPoint|null, distance: number }|null} */
   let currentMeasure = null;
-  const tokensLayer = new TokensLayer({ invalidate: requestRender });
+  const tokensLayer = new TokensLayer({ invalidate: requestRender, resolveUrl: resoudreUrl });
   const fogLayer = new FogLayer();
 
   /** @type {Map<string, ExploredFog>} */

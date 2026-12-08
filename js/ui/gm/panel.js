@@ -1,4 +1,5 @@
 // @ts-check
+import { poserImageAvecJeton, RESOLVEUR_NEUTRE } from '../../core/accesPacks.js';
 import { createImportPanel } from './importPanel.js';
 import { createTokenMaker, mountBorderSwatches } from './tokenMaker.js';
 import { createSceneLibrary } from './sceneLibrary.js';
@@ -1331,7 +1332,7 @@ export function createGMPanel(container, options = {}) {
   /** @type {{destroy: () => void} | null} */
   let tokenLibrary = null;
   if (tokenLibraryMount) {
-    createTokenLibrary(tokenLibraryMount, { onArmPlacement: (token) => armerPose(token) })
+    createTokenLibrary(tokenLibraryMount, { onArmPlacement: (token) => armerPose(token), resolveUrl: options.resolveUrl })
       .then((lib) => {
         tokenLibrary = lib;
       })
@@ -1875,7 +1876,8 @@ export function createGMPanel(container, options = {}) {
         const imagePion = displayImageUrl(pion);
         if (imagePion) {
           const image = document.createElement('img');
-          image.src = imagePion;
+          // Image pleine, pas la vignette : le canvas l'a déjà chargée, le cache du navigateur la rend sans requête (I-7, limite de débit).
+          poserImageAvecJeton(image, imagePion, options.resolveUrl ?? RESOLVEUR_NEUTRE);
           image.alt = '';
           pastille.append(image);
         } else {

@@ -274,6 +274,9 @@ rpg-map-display/                  racine du dépôt — les deux postes de déve
 │   ├─ prepare-maps.mjs           [2]  CLI Node : scanne maps/*.uvtt, génère catalog.json
 │   ├─ prepare-pack.mjs           [L4] CLI Node : prépare un pack HORS DÉPÔT depuis son manifeste
 │                                      (échelle déclarée, chemins opaques stables, catalogue clair)
+│   ├─ prepare-pions.mjs          [I-7] CLI Node : pack de pions HORS DÉPÔT depuis le dossier de
+│                                      travail maps/tokens/ (chemins opaques, vignettes) ; --envoyer
+│                                      lance rclone, refusé s'il manque une image demandée (CA23)
 │   ├─ resample.mjs               [1a] rééchantillonnage d'image (Node)
 │   ├─ extract-poster.mjs         [W]  première image d'un fond animé, encodée en WebP par la
 │                                      chaîne de resample.mjs ; importé par prepare-maps
@@ -304,8 +307,11 @@ rpg-map-display/                  racine du dépôt — les deux postes de déve
 │                                      videos/ [C-12] : copies figées dont les tests vivent
 ├─ maps/                          [1a] images traitées, commitées. ⛔ Le POOL du mainteneur :
 │                                      aucun test ne le lit (FIXTURES.md §2bis)
-│   └─ catalog-sources.json       [L1] registre des packs de cartes : le dépôt et les packs
-│                                      externes (QUESTIONS-EN-ATTENTE I)
+│   ├─ catalog-sources.json       [L1] registre des packs de cartes : le dépôt et les packs
+│                                      externes (QUESTIONS-EN-ATTENTE I) ; champ `pions` [I-7] : pack
+│                                      de pions sur R2 (identifiant du hachage, dossier du bucket)
+│   └─ tokens/catalog.json        [I-7] seul fichier versionné de maps/tokens/ : les images y sont
+│                                      un dossier de travail hors de git, servies depuis R2
 ├─ assets/
 │   ├─ icons/status/              [2]  les 23 icônes d'états, une par valeur de
 │   │                                  `token.markers`. Le nom de fichier EST l'identifiant.
@@ -342,6 +348,8 @@ rpg-map-display/                  racine du dépôt — les deux postes de déve
 │   ├─ accesPacks.test.mjs        [L3] jeton au chargement, filtre d'origine, un seul nouvel essai
 │   ├─ accesPacks.spec.mjs        [L3] e2e : jeton sur les requêtes du pack, URL nue dans le store
 │   ├─ preparePack.test.mjs       [L4] préparation de pack : refus sans échelle, chemins opaques, scène relative
+│   ├─ pionsR2.test.mjs           [I-7] pions sur R2 : chemin opaque, jeton au chargement, repli sans jeton, registre
+│   ├─ preparePions.test.mjs      [I-7] pack de pions : chemins opaques de la carte, vignettes, passes incrémentales
 │   ├─ drawings.test.mjs         [G-8] dessin du MJ : simplification, schéma, store, drawing.*, aller-retour Firestore, gomme
 │   ├─ drawings.spec.mjs         [G-8] e2e MJ + tablette : publié au relâcher, caché par le fog, gomme, Tout effacer, F5
 │   ├─ marqueursOmbre.test.mjs    [O0] sept marqueurs de L'Ombre du Seigneur Démon (afflictions du livre de base p. 41-42) : ids, libellés, catégories, icônes et exemples du contrat §5

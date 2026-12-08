@@ -311,16 +311,24 @@ export const CLE_REPRISE_HORS_LIGNE = 'rpg_reprise_hors_ligne';
  */
 export function creerResolveurDePage(transportPret, options = {}) {
   const sourcesUrl = options.sourcesUrl ?? 'maps/catalog-sources.json';
+  /** @type {Promise<import('../import/catalog.js').CatalogSourcesValidation|null>|null} */
+  let registre = null;
+  // Un seul aller-retour pour les deux usages (origines des packs, pack de pions).
+  const lireRegistre = () => (registre ??= (async () => {
+    try {
+      const reponse = await (options.fetchImpl ?? globalThis.fetch)(sourcesUrl, { cache: 'no-cache' });
+      if (!reponse.ok) return null;
+      return validateCatalogSources(await reponse.json());
+    } catch {
+      return null;
+    }
+  })());
   return creerResolveurUrl({
     origines: async () => {
-      try {
-        const reponse = await (options.fetchImpl ?? globalThis.fetch)(sourcesUrl, { cache: 'no-cache' });
-        if (!reponse.ok) return [];
-        return originesDesPacks(validateCatalogSources(await reponse.json()).packs);
-      } catch {
-        return [];
-      }
+      const valide = await lireRegistre();
+      return valide ? originesDesPacks(valide.packs) : [];
     },
+    pions: async () => (await lireRegistre())?.pions ?? null,
     jeton: async (frais) => {
       const transport = await transportPret;
       return transport?.getAccessToken ? transport.getAccessToken(frais) : null;

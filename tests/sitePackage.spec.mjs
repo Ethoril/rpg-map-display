@@ -25,6 +25,9 @@ test('le paquet Pages charge réellement les vues MJ et joueurs sans module ni a
     if (response.status() >= 400) failures.push(`${response.status()}: ${response.url()}`);
   });
 
+  // I-7 : les images de la bibliothèque de pions ne sont plus dans le dépôt ni sur Pages (servies depuis R2
+  // avec un jeton) ; hors connexion, la page les demande au chemin du dépôt. Une copie figée en tient lieu.
+  await page.route('**/maps/tokens/**/*.webp', (route) => route.fulfill({ path: 'fixtures/images/pion-goblin.webp', contentType: 'image/webp' }));
   await page.goto(`${baseURL}/gm.html?session=PACKAGE-SMOKE`);
   await expect(page.locator('#board')).toBeVisible();
   await expect(page.locator('[data-status="local"]')).toBeVisible();

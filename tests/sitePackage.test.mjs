@@ -131,8 +131,15 @@ test('R1-06 : le paquet Pages suit exactement la liste blanche et est détermini
     pions.tokens.map((/** @type {any} */ t) => t.id),
     publishedTokenEntries().map((t) => t.id)
   );
+  // I-7 : avec un pack de pions déclaré, les images de la bibliothèque vivent sur R2 — le registre
+  // publié doit alors porter le pack, sans quoi la carte les chercherait en vain sur Pages.
+  const registrePublie = JSON.parse(fs.readFileSync(path.join(siteDir, 'maps/catalog-sources.json'), 'utf8'));
   for (const t of pions.tokens) {
     if (!t.imageUrl || /^(?:https?:)?\/\//i.test(t.imageUrl)) continue;
+    if (registrePublie.pions && t.imageUrl.startsWith('maps/tokens/')) {
+      assert.equal(fs.existsSync(path.join(siteDir, t.imageUrl)), false, `image de pion publiée sur Pages : ${t.imageUrl}`);
+      continue;
+    }
     assert.ok(
       fs.existsSync(path.join(siteDir, t.imageUrl)),
       `image du pion « ${t.id} » absente du paquet : ${t.imageUrl}`

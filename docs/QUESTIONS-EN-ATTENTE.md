@@ -2094,7 +2094,7 @@ amendement doit passer par le mainteneur, pas de dépôt à dépôt.
 >     le teste hors réseau (jeton forgé avec une clé de test), sans appel à Cloudflare ni à Google.
 >   - Le déploiement du Worker et sa liste blanche se font par le mainteneur ou avec son accord.
 >
-> - **I-7 Bibliothèque de pions sur R2 (ajouté le 07/12/2026)** : **lot suivant, après validation du
+> - **I-7 Bibliothèque de pions sur R2 (ajouté le 07/12/2026)** — ✅ **TRANCHÉ le 08/12/2026** : lot lancé ; l'outil MJ garde ses vignettes, servies depuis R2 avec le jeton de son propre projet Firebase, que le Worker accepte pour un uid inscrit (1A) ; `maps/tokens/` reste le dossier de travail du poste du mainteneur, hors de git, et `scripts/prepare-pions.mjs --envoyer` envoie les nouveautés (2A). Historique git non purgé. Rappel du cadrage : **lot suivant, après validation du
 >   pilote des cartes**. Même mécanique : chemins opaques (I-5), noms clairs dans l'outil, Worker avec
 >   connexion (I-6). Ce qui revient à I-1 (« `maps/tokens/` ne bouge pas ») pour ce lot-là. À savoir :
 >   - `maps/tokens/` **est suivi par git** (1 030 fichiers, 202 Mo au 07/12/2026) : le lot le retire du

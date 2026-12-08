@@ -1,9 +1,10 @@
 // @ts-check
 // Garde-fou de publication des images de pions (chantier « images des pions », CA23) : chaque image que l'outil MJ
 // peut envoyer (table copiée de l'outil) et chaque image du catalogue de pions doit exister dans le dépôt.
-// ⚠ En local, la bibliothèque `maps/tokens/` est là (non versionnée) et le test passe. Sur un checkout git — la CI —
-// il échoue tant que le MJ n'a pas versionné les images : c'est voulu, la publication attend (Pages afficherait des
-// pions sans image).
+// I-7 (08/12/2026) : les images vivent sur R2 et `maps/tokens/` n'est plus qu'un dossier de travail hors de git,
+// présent sur le poste du mainteneur seulement. Les deux tests d'existence y tournent ; sur un checkout sans ce
+// dossier (la CI), ils sont sautés, et c'est `scripts/prepare-pions.mjs --envoyer` qui refuse d'envoyer un pack
+// auquel manque une image demandée.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
@@ -14,6 +15,9 @@ import { isTokenLibraryPath } from '../js/core/schema.js';
 const racine = fileURLToPath(new URL('../', import.meta.url));
 /** @param {string} chemin */
 const existe = (chemin) => existsSync(racine + chemin);
+/** Dossier de travail présent ? Une seule image suffit à le dire (le catalogue, lui, est versionné). */
+const dossierDeTravail = existsSync(`${racine}maps/tokens/goblin.webp`);
+const sansDossier = dossierDeTravail ? false : 'maps/tokens/ absent (hors de git, I-7) : vérifié par prepare-pions';
 
 test('table des images : chemins valides au contrat, sans doublon', () => {
   assert.ok(TOKEN_IMAGES.length > 0);
@@ -22,12 +26,12 @@ test('table des images : chemins valides au contrat, sans doublon', () => {
   assert.equal(new Set(chemins).size, chemins.length, 'chemin en double');
 });
 
-test('CA23 : chaque image de la table existe dans le dépôt de la carte', () => {
+test('CA23 : chaque image de la table existe dans le dossier de travail', { skip: sansDossier }, () => {
   const absentes = TOKEN_IMAGES.map((e) => e.path).filter((c) => !existe(c));
   assert.deepEqual(absentes, [], `${absentes.length} image(s) de la table absente(s) du dépôt (à versionner par le MJ avant publication)`);
 });
 
-test('CA23 : chaque imageUrl de maps/tokens/catalog.json existe dans le dépôt de la carte', () => {
+test('CA23 : chaque imageUrl de maps/tokens/catalog.json existe dans le dossier de travail', { skip: sansDossier }, () => {
   const catalogue = JSON.parse(readFileSync(`${racine}maps/tokens/catalog.json`, 'utf8'));
   const chemins = /** @type {{ imageUrl: string }[]} */ (catalogue.tokens).map((t) => t.imageUrl);
   assert.ok(chemins.length > 0);
@@ -35,14 +39,8 @@ test('CA23 : chaque imageUrl de maps/tokens/catalog.json existe dans le dépôt 
   assert.deepEqual(absentes, [], `${absentes.length} image(s) du catalogue absente(s) du dépôt (à versionner par le MJ avant publication)`);
 });
 
-test('publication : ce que build-site publie couvre chaque image de la table et du catalogue (Pages sert une liste blanche)', async () => {
-  const { publishedTokenAssets } = await import('../scripts/build-site.mjs');
-  const publiees = new Set(publishedTokenAssets());
-  const catalogue = JSON.parse(readFileSync(`${racine}maps/tokens/catalog.json`, 'utf8'));
-  const attendues = [
-    ...TOKEN_IMAGES.map((e) => e.path),
-    ...(/** @type {{ imageUrl: string }[]} */ (catalogue.tokens)).map((t) => t.imageUrl),
-  ];
-  const manquantes = attendues.filter((c) => !publiees.has(c));
-  assert.deepEqual(manquantes, [], `${manquantes.length} image(s) ne seraient pas publiées : le pion sortirait sans image en production`);
+test('publication (I-7) : pack de pions déclaré → aucune image de pion publiée, le registre publié le porte', async () => {
+  const { publishedTokenAssets, pionsSurR2 } = await import('../scripts/build-site.mjs');
+  assert.equal(pionsSurR2(), true, 'le registre du dépôt déclare le pack de pions');
+  assert.deepEqual(publishedTokenAssets(), []);
 });

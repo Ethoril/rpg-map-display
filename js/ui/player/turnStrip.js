@@ -1,4 +1,5 @@
 // @ts-check
+import { poserImageAvecJeton, RESOLVEUR_NEUTRE } from '../../core/accesPacks.js';
 import { displayImageUrl } from '../../core/schema.js';
 import { CAMP_FILL, campInitials } from '../../render/layers/tokens.js';
 
@@ -12,6 +13,7 @@ import { CAMP_FILL, campInitials } from '../../render/layers/tokens.js';
  * @property {() => TurnFrise | null} getFrise Frise DÉJÀ rendue affichable (`turnOrderForDisplay`,
  *   étage affiché par la tablette compris) ; `null` = pas de frise, bandeau absent
  * @property {() => Token[]} getTokens Pions que la tablette connaît (plateau et réserve)
+ * @property {import('../../core/accesPacks.js').ResolveurUrl} [resolveUrl] URL de chargement des images (pions de la bibliothèque sur R2, I-7)
  * @property {() => number} [getTopInset] Hauteur à laisser libre en haut (barre d'étages visible)
  */
 
@@ -73,7 +75,7 @@ export function createTurnStrip(container, options) {
     };
     if (image) {
       const img = document.createElement('img');
-      img.src = image;
+      poserImageAvecJeton(img, image, options.resolveUrl ?? RESOLVEUR_NEUTRE);
       img.alt = token.label || '';
       img.draggable = false;
       img.addEventListener('error', initiales, { once: true });

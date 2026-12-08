@@ -287,3 +287,28 @@ test('W-14 une entrée en cache ne contourne jamais la vérification du jeton', 
   assert.equal((await appeler(avec('/a1/b2.webp', jeton({}, { cle: AUTRE.privateKey })))).status, 401);
   assert.equal((await appeler(avec('/a1/b2.webp', jeton({ sub: 'uid-inconnu' })))).status, 403);
 });
+
+// ─── I-7 : comptes de l'outil MJ (autre projet Firebase), vignettes de la bibliothèque de pions ──
+
+test('W-I7 jeton de l’outil MJ : accepté seulement si son uid est inscrit préfixé du projet', async () => {
+  const OUTIL = 'outil-mj-warhammer';
+  const outil = (/** @type {Record<string, unknown>} */ charge = {}) =>
+    jeton({ iss: `https://securetoken.google.com/${OUTIL}`, aud: OUTIL, sub: 'uid-outil', ...charge });
+  // Inscrit préfixé : 200.
+  let { appeler } = monter({ uids: `uid-mj, ${OUTIL}:uid-outil` });
+  assert.equal((await appeler(avec('/a1/b2.webp', outil()))).status, 200);
+  // Inscrit SANS préfixe : un uid de l'outil n'ouvre pas l'accès au titre de la carte.
+  ({ appeler } = monter({ uids: 'uid-mj, uid-outil' }));
+  assert.equal((await appeler(avec('/a1/b2.webp', outil()))).status, 403);
+  // Un uid de la carte inscrit nu ne vaut pas pour l'outil, et inversement.
+  ({ appeler } = monter({ uids: `${OUTIL}:uid-mj` }));
+  assert.equal((await appeler(avec('/a1/b2.webp', jeton({ sub: 'uid-mj' })))).status, 403);
+  // Émetteur d'un projet, audience de l'autre : refusé.
+  ({ appeler } = monter({ uids: `uid-mj, ${OUTIL}:uid-outil` }));
+  assert.equal((await appeler(avec('/a1/b2.webp', outil({ iss: EMETTEUR })))).status, 401);
+  // Projet inconnu, même cohérent : refusé.
+  assert.equal(
+    (await appeler(avec('/a1/b2.webp', outil({ aud: 'autre', iss: 'https://securetoken.google.com/autre' })))).status,
+    401
+  );
+});

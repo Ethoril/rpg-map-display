@@ -1,5 +1,9 @@
 {
   "version": 1,
+  "pions": {
+    "id": "pions",
+    "baseUrl": "https://cartes.ethoril.party/7b18a13df6b79bf21bcd4e3d/"
+  },
   "packs": [
     {
       "id": "local",

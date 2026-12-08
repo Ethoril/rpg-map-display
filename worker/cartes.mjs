@@ -27,7 +27,8 @@
  *     comme module (ou `wrangler deploy worker/cartes.mjs` avec `main = "worker/cartes.mjs"`).
  *  2. Réglages du Worker › Liaisons › R2 : variable **`BUCKET`** → le bucket des packs.
  *  3. Réglages › Variables (type texte, ou secret pour la liste blanche) :
- *       - **`UID_AUTORISES`** : uid Firebase autorisés, séparés par des virgules (console Firebase ›
+ *       - **`UID_AUTORISES`** : uid Firebase autorisés, séparés par des virgules ; un compte de
+ *         l'outil MJ s'écrit `outil-mj-warhammer:<uid>` (I-7) (console Firebase ›
  *         Authentication › Utilisateurs : le poste MJ et la tablette). ⛔ Jamais dans le dépôt.
  *       - **`ORIGINES`** : `https://ethoril.github.io` en production ; ajouter
  *         `http://127.0.0.1:4173,http://localhost:4173` pour essayer depuis le poste.
@@ -40,10 +41,18 @@
  *  La limite de débit (I-6) se règle dans Sécurité › WAF › Règles de limitation, pas ici.
  */
 
-/** Projet Firebase dont les jetons sont acceptés. */
+/** Projet Firebase de la carte : ses uid s'inscrivent tels quels dans `UID_AUTORISES`. */
 export const PROJET_FIREBASE = 'rpg-map-display';
 /** Émetteur attendu des jetons du projet. */
 export const EMETTEUR = `https://securetoken.google.com/${PROJET_FIREBASE}`;
+/**
+ * Projet Firebase de l'outil MJ (I-7, choix du 08/12/2026) : il affiche les vignettes de la
+ * bibliothèque de pions. Ses uid s'inscrivent **préfixés** dans `UID_AUTORISES`
+ * (`outil-mj-warhammer:<uid>`) : un compte d'un projet n'ouvre jamais l'accès au titre de l'autre.
+ */
+export const PROJET_OUTIL_MJ = 'outil-mj-warhammer';
+/** Projets dont les jetons sont acceptés. */
+export const PROJETS_ACCEPTES = Object.freeze([PROJET_FIREBASE, PROJET_OUTIL_MJ]);
 /** Clés publiques de Google pour les jetons Firebase, au format JWK. */
 export const URL_CLES_GOOGLE =
   'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
@@ -129,7 +138,8 @@ function importer(jwk) {
 }
 
 /**
- * Vérifie un ID token Firebase et rend son `uid`, ou `null` au moindre écart. Aucune raison
+ * Vérifie un ID token Firebase et rend son identifiant de liste blanche — l'`uid` pour le projet
+ * de la carte, `<projet>:<uid>` pour l'outil MJ —, ou `null` au moindre écart. Aucune raison
  * n'est rendue : le corps des réponses de refus ne doit rien apprendre à l'appelant.
  *
  * @param {string} jeton
@@ -158,12 +168,12 @@ export async function verifierJeton(jeton, cles, maintenantMs) {
     const charge = jsonDe(p);
     if (!charge || typeof charge !== 'object') return null;
     const maintenant = maintenantMs / 1000;
-    if (charge.iss !== EMETTEUR) return null;
-    if (charge.aud !== PROJET_FIREBASE) return null;
+    if (typeof charge.aud !== 'string' || !PROJETS_ACCEPTES.includes(charge.aud)) return null;
+    if (charge.iss !== `https://securetoken.google.com/${charge.aud}`) return null;
     if (typeof charge.exp !== 'number' || !(charge.exp > maintenant)) return null;
     if (typeof charge.iat !== 'number' || !(charge.iat <= maintenant + TOLERANCE_HORLOGE_S)) return null;
     if (typeof charge.sub !== 'string' || charge.sub === '') return null;
-    return charge.sub;
+    return charge.aud === PROJET_FIREBASE ? charge.sub : `${charge.aud}:${charge.sub}`;
   } catch {
     return null;
   }

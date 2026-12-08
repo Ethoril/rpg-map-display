@@ -370,7 +370,7 @@ export async function bootstrapPlayerApp(options = {}) {
    * @type {{levelId: string, mapPos: {x: number, y: number}, at: number, fromGm?: boolean}|null}
    */
   let currentPing = null;
-  const tokensLayer = new TokensLayer({ invalidate: requestRender });
+  const tokensLayer = new TokensLayer({ invalidate: requestRender, resolveUrl: resoudreUrl });
   const fogLayer = new FogLayer();
   // Passive, comme côté MJ : aucun timer ni rAF ne vient entretenir la tablette au repos.
   const frameProbe = new FrameProbe();
@@ -1079,6 +1079,7 @@ export async function bootstrapPlayerApp(options = {}) {
   const turnStripMount = /** @type {HTMLElement|null} */ (document.getElementById('player-turn-strip'));
   const turnStrip = turnStripMount
     ? createTurnStrip(turnStripMount, {
+        resolveUrl: resoudreUrl,
         getFrise: () =>
           turnOrderForDisplay({
             frise: store.getTurnOrder(),
@@ -1164,6 +1165,7 @@ export async function bootstrapPlayerApp(options = {}) {
   };
   const selectionStrip = selectionStripMount
     ? createSelectionStrip(selectionStripMount, {
+        resolveUrl: resoudreUrl,
         getSelectedToken: () => store.getSelectedToken(),
         getInspectedToken: inspectedToken,
         getInspectionDistance: (from, to) => {

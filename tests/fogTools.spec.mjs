@@ -40,6 +40,9 @@ async function setupGM(page, sessionId) {
 }
 
 test('Démarrage vue MJ avec campagne restaurée et PJ doté de vision : zéro erreur de page et zéro console.error', async ({ page }) => {
+  // I-7 : les images de la bibliothèque de pions ne sont plus dans le dépôt ni sur Pages (servies depuis R2
+  // avec un jeton) ; hors connexion, la page les demande au chemin du dépôt. Une copie figée en tient lieu.
+  await page.route('**/maps/tokens/**/*.webp', (route) => route.fulfill({ path: 'fixtures/images/pion-goblin.webp', contentType: 'image/webp' }));
   const sessionId = `fog-init-vision-${Date.now()}`;
 
   /** @type {string[]} */

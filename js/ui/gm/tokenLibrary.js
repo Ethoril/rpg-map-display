@@ -1,4 +1,5 @@
 // @ts-check
+import { poserImageAvecJeton, RESOLVEUR_NEUTRE } from '../../core/accesPacks.js';
 import { validateTokenCatalog, createTokenFromLibraryEntry, groupByFolder } from '../../import/tokenCatalog.js';
 import * as store from '../../state/store.js';
 
@@ -24,6 +25,7 @@ export function plier(texte) {
  *   (UX-08/UX-14) — le composant ne l'ajoute plus lui-même à la campagne. Optionnel : un appelant
  *   qui ne le fournit pas ne voit rien s'armer.
  * @property {string} [catalogUrl='maps/tokens/catalog.json'] URL relative du catalogue de pions
+ * @property {import('../../core/accesPacks.js').ResolveurUrl} [resolveUrl] URL de chargement des images (pions de la bibliothèque sur R2, I-7)
  */
 
 /**
@@ -126,7 +128,7 @@ export async function createTokenLibrary(container, options = {}) {
 
     const img = document.createElement('img');
     img.className = 'token-card-image';
-    img.src = entry.imageUrl;
+    poserImageAvecJeton(img, entry.imageUrl, options.resolveUrl ?? RESOLVEUR_NEUTRE, { vignette: true });
     img.alt = entry.name;
     img.style.width = '48px';
     img.style.height = '48px';

@@ -59,3 +59,10 @@ maps/generated/.recipes.json
 
 # Boite aux lettres du test de reveil Antigravity (18/08/2026). Jetable.
 bridge/
+
+# Bibliothèque de pions (I-7, 08/12/2026) : servie depuis R2 (`maps/catalog-sources.json`, champ
+# `pions`). `maps/tokens/` reste un dossier de travail sur le poste du mainteneur, où l'outil de
+# préparation écrit ; `node scripts/prepare-pions.mjs <sortie> --envoyer` en fait le pack et l'envoie.
+# Seul le catalogue des pions pré-réglés reste versionné.
+maps/tokens/*
+!maps/tokens/catalog.json

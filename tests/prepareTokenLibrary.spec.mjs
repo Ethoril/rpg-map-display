@@ -108,13 +108,13 @@ test('V-03 — les champs du formulaire arrivent intacts dans l’entrée de bib
   // Le fabricant vit dans l'atelier Pions : un champ caché ne se remplit pas.
   await page.click('#onglet-pions');
 
-  // Une vraie image du dépôt plutôt qu'un pixel inventé : le générateur la décode, la recadre et
+  // Une vraie image de pion (copie figée de goblin.webp, I-7 : maps/tokens/ est hors de git) plutôt qu'un pixel inventé : le générateur la décode, la recadre et
   // la réencode réellement. Une fixture d'un seul pixel « vérifierait » un redimensionnement qui
   // n'a jamais eu lieu — c'est l'erreur déjà corrigée sur les fixtures de cartes.
   await page.setInputFiles('#token-file-input', {
     name: 'goblin.webp',
     mimeType: 'image/webp',
-    buffer: fs.readFileSync(path.join(rootDir, 'maps/tokens/goblin.webp')),
+    buffer: fs.readFileSync(path.join(rootDir, 'fixtures/images/pion-goblin.webp')),
   });
 
   // Le bouton reste désarmé tant qu'aucune image n'est chargée : son activation est le signal

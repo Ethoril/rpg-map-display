@@ -211,6 +211,9 @@ test.describe('Chantier I — Bibliothèque de pions (tokenLibrary)', () => {
   });
 
   test('4. Image de démonstration se décode réellement (naturalWidth > 0)', async ({ page }) => {
+    // I-7 : les images de la bibliothèque de pions ne sont plus dans le dépôt ni sur Pages (servies depuis R2
+    // avec un jeton) ; hors connexion, la page les demande au chemin du dépôt. Une copie figée en tient lieu.
+    await page.route('**/maps/tokens/**/*.webp', (route) => route.fulfill({ path: 'fixtures/images/pion-goblin.webp', contentType: 'image/webp' }));
     await page.goto('/gm.html');
     await page.waitForSelector('.gm-tab-btn[data-tab="token-maker"]');
     await page.click('.gm-tab-btn[data-tab="token-maker"]');

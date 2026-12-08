@@ -1,5 +1,6 @@
 // @ts-check
 
+import { poserSourceAvecJeton, RESOLVEUR_NEUTRE } from '../../core/accesPacks.js';
 import { displayImageUrl } from '../../core/schema.js';
 import { getOrExtractMaskAlpha, isCellVisibleInMask } from '../../vision/fog.js';
 import {
@@ -198,11 +199,14 @@ export class TokensLayer {
    *   imageFactory?: () => HTMLImageElement,
    *   maxCacheEntries?: number,
    *   medallionImageFactory?: (() => import('../medallion.js').MedallionImage)|null,
-   *   canvasFactory?: ((width: number, height: number) => import('../medallion.js').MedallionCanvas)|null
+   *   canvasFactory?: ((width: number, height: number) => import('../medallion.js').MedallionCanvas)|null,
+   *   resolveUrl?: import('../../core/accesPacks.js').ResolveurUrl
    * }} [options]
    */
   constructor(options = {}) {
     this.invalidate = options.invalidate ?? (() => {});
+    /** URL de chargement : un pion de la bibliothèque part vers R2 avec le jeton (I-7). */
+    this.resolveUrl = options.resolveUrl ?? RESOLVEUR_NEUTRE;
     this.imageFactory = options.imageFactory ?? (() => new Image());
     this.maxCacheEntries = Math.max(1, options.maxCacheEntries ?? TOKEN_IMAGE_CACHE_LIMIT);
     /** @type {Map<string, TokenImageEntry>} */
@@ -257,14 +261,18 @@ export class TokensLayer {
         this.invalidate();
         resolve();
       };
+      // La clé du cache reste l'URL nue : le jeton n'est qu'un détail du chargement.
+      const source = poserSourceAvecJeton(url, this.resolveUrl, (src) => {
+        image.src = src;
+      });
       image.onerror = (reason) => {
+        if (source.reessayer()) return;
         entry.status = 'error';
         entry.error = asError(reason);
         this._remember(url, entry);
         this.invalidate();
         resolve();
       };
-      image.src = url;
     });
     this._remember(url, entry);
     return entry.promise;

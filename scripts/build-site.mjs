@@ -168,6 +168,16 @@ export function estActifExterne(url) {
 }
 
 /**
+ * Le registre du dépôt déclare-t-il un pack de pions (I-7) ?
+ *
+ * @returns {boolean}
+ */
+export function pionsSurR2() {
+  const brut = JSON.parse(fs.readFileSync(path.join(rootDir, 'maps', 'catalog-sources.json'), 'utf8'));
+  return validateCatalogSources(brut).pions !== null;
+}
+
+/**
  * Images de pions à publier : celles du catalogue **et** celles de la table de la bibliothèque (copie de la
  * table de l'outil MJ, `js/core/token-images.js`). L'outil MJ en envoie le chemin dans `imageUrl` ou
  * `formImageUrl`, et Pages ne sert que la liste blanche : une image absente d'ici est une 404, donc un pion
@@ -179,6 +189,9 @@ export function estActifExterne(url) {
  * @returns {string[]}
  */
 export function publishedTokenAssets() {
+  // I-7 : quand le registre déclare un pack de pions, les images vivent sur R2 et `maps/tokens/`
+  // n'est plus qu'un dossier de travail hors de git ; le site n'en publie aucune.
+  if (pionsSurR2()) return [];
   const assets = new Set();
   for (const t of publishedTokenEntries()) {
     if (!t.imageUrl) continue;
@@ -294,7 +307,11 @@ export function buildSite() {
   if (sources.errors.length > 0) {
     throw new Error(`maps/catalog-sources.json invalide :\n${sources.errors.join('\n')}`);
   }
-  writeJson('maps/catalog-sources.json', { version: sourcesBrut.version, packs: sources.packs });
+  writeJson('maps/catalog-sources.json', {
+    version: sourcesBrut.version,
+    ...(sources.pions ? { pions: sources.pions } : {}),
+    packs: sources.packs,
+  });
 
   for (const relative of [...publishedMapAssets(), ...publishedTokenAssets()]) {
     copyRelative(path.join(rootDir, relative));

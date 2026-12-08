@@ -92,8 +92,10 @@ fixtures/
 │  └─ no-geometry.json
 ├─ images/
 │  ├─ checker-10x8.png          damier généré, 1 case = 1 carreau
-│  └─ seconde-image.webp        image quelconque de 3 Ko, figée (C-12) : « une autre image »
-│                               des e2e de remplacement d'étage
+│  ├─ seconde-image.webp        image quelconque de 3 Ko, figée (C-12) : « une autre image »
+│  │                            des e2e de remplacement d'étage
+│  └─ pion-goblin.webp          copie figée de maps/tokens/goblin.webp (I-7 : les images de pions
+│                               sont hors de git) pour le fabricant de pions de l'outil local
 ├─ scenes/                      copies FIGÉES de scènes publiées (C-12, cf. §2bis)
 │  ├─ catalog.json              catalogue de test : les trois scènes ci-dessous, sceneUrl
 │  │                            vers ce dossier, vignettes vers maps/minimal.webp

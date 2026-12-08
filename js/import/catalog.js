@@ -55,6 +55,9 @@ import { isPersistableAssetUrl } from '../core/schema.js';
 /**
  * @typedef {object} CatalogSourcesValidation
  * @property {CatalogSourcePack[]} packs - Packs valides, dans l'ordre ; les invalides sont exclus
+ * @property {{ id: string, baseUrl: string }|null} pions - Pack de pions sur R2 (I-7) : son
+ *   identifiant, qui entre dans le hachage des chemins opaques, et l'URL `https:` de son dossier,
+ *   terminée par `/` ; `null` s'il est absent ou invalide (les pions restent alors ceux du dépôt)
  * @property {string[]} errors - Erreurs en français, une par entrée refusée
  */
 
@@ -321,9 +324,12 @@ export function validateCatalogSources(obj) {
   /** @type {CatalogSourcePack[]} */
   const packs = [];
 
+  /** @type {{ id: string, baseUrl: string }|null} */
+  let pions = null;
+
   if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
     errors.push('Registre des packs : un objet est attendu');
-    return { packs, errors };
+    return { packs, pions, errors };
   }
 
   /** @type {any} */
@@ -333,9 +339,23 @@ export function validateCatalogSources(obj) {
     errors.push('Registre des packs : version manquante, invalide ou non supportée');
   }
 
+  // Pack de pions (I-7) : facultatif, absent = pions du dépôt. Une URL hors `https:` ou sans `/`
+  // final se signale au lieu de produire des chemins faux.
+  if (registre.pions !== undefined) {
+    const p = registre.pions;
+    if (
+      p && typeof p === 'object' && typeof p.id === 'string' && /^[a-z0-9-]+$/.test(p.id) &&
+      typeof p.baseUrl === 'string' && /^https:\/\/[^/?#]+\/[^?#]*\/$/i.test(p.baseUrl)
+    ) {
+      pions = { id: p.id, baseUrl: p.baseUrl };
+    } else {
+      errors.push('Registre des packs : pions invalide (id en minuscules, baseUrl https terminée par « / »)');
+    }
+  }
+
   if (!Array.isArray(registre.packs)) {
     errors.push('Registre des packs : packs doit être un tableau');
-    return { packs, errors };
+    return { packs, pions, errors };
   }
 
   const ids = new Set();
@@ -374,7 +394,7 @@ export function validateCatalogSources(obj) {
     packs.push({ id: pack.id, name: pack.name, catalogUrl: pack.catalogUrl, kind: pack.kind });
   }
 
-  return { packs, errors };
+  return { packs, pions, errors };
 }
 
 /**

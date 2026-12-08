@@ -1,5 +1,6 @@
 // @ts-check
 
+import { poserImageAvecJeton, RESOLVEUR_NEUTRE } from '../../core/accesPacks.js';
 import {
   HEALTH_STATE_LABEL_FR,
   MOUNTED_ICON_URL,
@@ -20,6 +21,7 @@ const formatDistance = new Intl.NumberFormat('fr-FR');
  *
  * @typedef {Object} SelectionStripOptions
  * @property {() => Token | null} getSelectedToken Pion sélectionné à la tablette
+ * @property {import('../../core/accesPacks.js').ResolveurUrl} [resolveUrl] URL de chargement des images (pions de la bibliothèque sur R2, I-7)
  * @property {() => Token | null} [getInspectedToken] Pion **consulté** (combat du 21/11/2026) :
  *   pion que la tablette ne déplace pas, touché sans sélection ou consulté le temps d'un appui.
  * @property {(from: Token, to: Token) => number|null} [getInspectionDistance] Distance réelle en cases
@@ -115,7 +117,7 @@ export function createSelectionStrip(container, options) {
   function ouvrirApercu(token, image) {
     masquerBulle();
     const rect = container.getBoundingClientRect();
-    apercuImage.src = image;
+    poserImageAvecJeton(apercuImage, image, options.resolveUrl ?? RESOLVEUR_NEUTRE);
     apercu.classList.toggle('is-dead', token.dead === true);
     apercu.setAttribute('aria-label', `Fermer le portrait de ${token.label || 'ce pion'}`);
     apercu.style.right = `${window.innerWidth - rect.left + 8}px`;
@@ -233,7 +235,7 @@ export function createSelectionStrip(container, options) {
     if (token.dead === true) portrait.classList.add('is-dead');
     if (image) {
       const img = document.createElement('img');
-      img.src = image;
+      poserImageAvecJeton(img, image, options.resolveUrl ?? RESOLVEUR_NEUTRE);
       img.alt = '';
       portrait.appendChild(img);
       portrait.classList.add('is-zoomable');
