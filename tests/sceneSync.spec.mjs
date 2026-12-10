@@ -209,6 +209,39 @@ test.describe('U-05 — remplacement de scène synchronisé', () => {
     await context.close();
   });
 
+  // Recette G-7/G-8 du 09/12/2026 : le défaut E-1 existait aussi sur la tablette, sans message.
+  // Un fond en échec y restait en cache jusqu'au F5 ; une scène de nouveau reçue doit le retenter.
+  test('une scène de nouveau reçue retente un fond en échec sur la tablette', async ({ browser }) => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+    const sessionId = `scene-fond-${Date.now()}`;
+    let requetesJoueurs = 0;
+    const player = await context.newPage();
+    await player.route('**/maps/minimal.webp', (route) => {
+      requetesJoueurs++;
+      if (requetesJoueurs === 1) return route.abort('failed');
+      return route.fulfill({ status: 200, contentType: 'image/png', body: Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+        'base64'
+      ) });
+    });
+    await installBrowserTransport(player, sessionId, EMPTY_SNAPSHOT);
+    await player.goto(`/player.html?session=${sessionId}`);
+    await waitForApp(player);
+    const statutFond = () => player.evaluate(() => /** @type {any} */ (window).__RPG_APP__.backgroundLayer.status);
+
+    const gm = await context.newPage();
+    await setupGm(gm, sessionId);
+    await gm.click('.scene-card-load');
+    await expect.poll(statutFond).toBe('error');
+
+    await gm.click('.scene-card-load');
+    await expect(gm.locator('.scene-library-status')).toContainText('chargée');
+    await expect.poll(statutFond).toBe('ready');
+    expect(requetesJoueurs).toBe(2);
+
+    await context.close();
+  });
+
   test('aucun UVTT complet ni base64 ne transite', async ({ browser }) => {
     const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
     const sessionId = `scene-payload-${Date.now()}`;

@@ -1389,6 +1389,9 @@ export async function bootstrapPlayerApp(options = {}) {
       } finally {
         applyingRemote = false;
       }
+      // Recette G-7/G-8 du 09/12/2026 : une carte de nouveau chargée par le MJ retente un fond en
+      // échec — sans quoi il le restait jusqu'au F5. Sur un geste du MJ, jamais par frame.
+      if (event.type === 'scene.load' || event.type === 'level.add') backgroundLayer.clearFailures();
       // C3 (D-10) : le MJ a refusé le coup de la table — la case était prise. Le pion vient de
       // revenir ; le même retour transitoire qu'un refus local dit pourquoi.
       const donnees = /** @type {any} */ (event.payload);
