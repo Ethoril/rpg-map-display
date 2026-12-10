@@ -1842,6 +1842,8 @@ export async function bootstrapGMApp(options = {}) {
     ? createGMPanel(panelContainer, {
         transport: transport || undefined,
         resolveUrl: resoudreUrl,
+        // Recette G-7/G-8 (E-1) : « Charger » de nouveau retente un fond en échec.
+        onSceneLoaded: () => backgroundLayer.clearFailures(),
         sessionId,
         mjLink,
         getExploredFog: (levelId) => getExploredFog(levelId || store.getActiveLevelId() || ''),

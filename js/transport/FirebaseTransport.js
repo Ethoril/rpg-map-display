@@ -2489,6 +2489,13 @@ export class FirebaseTransport {
       });
       return { ok: true };
     } catch (err) {
+      // Préparation close entre-temps (trajet validé ou annulé) : l'aperçu n'a plus d'objet, et
+      // `clearMovePreview`, en file derrière lui, retire ce qui aurait pu partir. Le signaler
+      // peignait « Erreur réseau » sur la tablette après un déplacement réussi (recette G-7/G-8
+      // du 09/12/2026) : le résultat dit « rien publié », les handlers d'erreur n'en savent rien.
+      if (this._movePreviewClosedPlanIds.has(preview?.planId)) {
+        return { ok: false, error: err instanceof Error ? err : new Error(String(err)) };
+      }
       return { ok: false, error: this._reportError(err, 'publication de l’aperçu de déplacement') };
     }
   }

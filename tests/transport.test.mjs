@@ -725,3 +725,28 @@ test('aperçus de déplacement : une fermeture tardive respecte la nouvelle pré
     assert.equal(decideMovePreviewClear(recent, 'ancien'), undefined);
     assert.equal(decideMovePreviewClear(null, 'ancien'), null, 'un cache vide force la lecture de la valeur serveur');
 });
+
+// Recette G-7/G-8 du 09/12/2026, écart E-3 : un second appui rapide sur l'arrivée valide le trajet
+// pendant que l'aperçu du premier appui attend encore le réseau. La préparation est alors close :
+// l'aperçu n'a plus rien à publier, et ce n'est PAS une panne. Le signaler peignait le bandeau
+// rouge « Erreur réseau » sur la tablette après un déplacement réussi.
+test('un aperçu de déplacement dont la préparation est close ne remonte aucune erreur réseau', async () => {
+    const transport = new FirebaseTransport(validConfig);
+    transport._db = /** @type {any} */ ({});
+    transport._sessionId = 'session-apercu';
+    transport._clientId = 'client-apercu';
+    transport._role = 'players';
+    /** @type {unknown[]} */
+    const signalees = [];
+    transport.onError((err) => signalees.push(err));
+    // La validation du trajet ferme la préparation avant que l'aperçu en file ne parte.
+    /** @type {any} */ (transport)._rememberClosedMovePlan('plan-1');
+
+    const resultat = await transport.publishMovePreview({
+        planId: 'plan-1', revision: 1, levelId: 'etage-1', tokenId: 'pion-1',
+        start: { a: 0, b: 0 }, path: [{ a: 0, b: 0 }, { a: 1, b: 0 }], destination: { a: 1, b: 0 }, remaining: 3,
+    });
+
+    assert.equal(signalees.length, 0, 'une préparation close n’est pas une erreur réseau');
+    assert.equal(resultat.ok, false, 'rien n’a été publié : le résultat ne doit pas dire le contraire');
+});

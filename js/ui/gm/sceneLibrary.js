@@ -27,6 +27,8 @@ import { fetchAvecJeton, poserSourceAvecJeton, RESOLVEUR_NEUTRE } from '../../co
  *   packs de catalogues (lot L2)
  * @property {ResolveurUrl} [resolveUrl] URL donnée au navigateur au chargement (jeton des packs
  *   externes, lot L3). ⛔ Jamais écrite : le store reçoit toujours l'URL nue du catalogue.
+ * @property {() => void} [onSceneLoaded] Après chaque scène posée (« Charger » ou « Ajouter
+ *   étage ») : la vue MJ y oublie ses fonds en échec, que le geste retente (recette du 09/12).
  */
 
 /**
@@ -290,6 +292,10 @@ export async function createSceneLibrary(container, options = {}) {
           store.addLevel(level);
         }
       }
+
+      // Le MJ vient de redemander la carte : un fond en échec doit repartir du réseau. Avant la
+      // publication, dont un échec ne défait pas la pose locale.
+      options.onSceneLoaded?.();
 
       // Synchronisation joueurs (U-05). Les deux modes ne diffusent pas la même
       // chose parce qu'ils ne font pas la même chose côté MJ :

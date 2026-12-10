@@ -702,3 +702,25 @@ test('G-3 — « Ajouter étage » donne le même bilan', async ({ page }) => {
   await page.click('.scene-card-add');
   await expect(page.locator('.scene-library-status')).toContainText('ajoutée comme étage — 2 murs, 1 porte, 3 lumières');
 });
+
+// Recette G-7/G-8 du 09/12/2026, écart E-1 : un fond en échec affiche « Carte indisponible —
+// réessayez le chargement », mais l'échec restait en cache — charger de nouveau la même carte le
+// rendait aussitôt, sans requête, jusqu'au rechargement de l'onglet. « Charger » doit retenter.
+test('E-1 — « Charger » de nouveau une carte dont le fond a échoué retente le fond', async ({ page }) => {
+  let requetesFond = 0;
+  await page.route('**/maps/minimal.webp', (route) => {
+    requetesFond++;
+    if (requetesFond === 1) return route.abort('failed');
+    return route.fulfill({ status: 200, contentType: 'image/png', body: PNG_1PX });
+  });
+  await setupWithCatalog(page);
+  const statutFond = () => page.evaluate(() => /** @type {any} */ (window).__RPG_APP__.backgroundLayer.status);
+
+  await page.click('.scene-card-load');
+  await expect.poll(statutFond).toBe('error');
+
+  await page.click('.scene-card-load');
+  await expect(page.locator('.scene-library-status')).toContainText('chargée');
+  await expect.poll(statutFond).toBe('ready');
+  expect(requetesFond).toBe(2);
+});

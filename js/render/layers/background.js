@@ -337,6 +337,24 @@ export class BackgroundLayer {
     return this.pending;
   }
 
+  /**
+   * Oublie les fonds en échec : le prochain `load` de ces URL repart du réseau. Appelé par le
+   * geste « Charger » du MJ, jamais par une frame — une image définitivement absente ne boucle
+   * donc pas (recette G-7/G-8 du 09/12/2026, E-1 : « réessayez le chargement » ne retentait rien).
+   */
+  clearFailures() {
+    for (const [url, entry] of imageCache) {
+      if (entry.status === 'error') imageCache.delete(url);
+    }
+    if (this.status !== 'error') return;
+    this.loadVersion++;
+    this.currentUrl = null;
+    this.image = null;
+    this.error = null;
+    this.status = 'idle';
+    this.invalidate();
+  }
+
   /** @returns {Promise<void>} */
   retry() {
     if (!this.currentUrl) return Promise.resolve();

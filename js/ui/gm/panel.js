@@ -38,6 +38,8 @@ import * as store from '../../state/store.js';
  * @property {Transport} [transport] Transport réseau optionnel pour la synchronisation
  * @property {import('../../core/accesPacks.js').ResolveurUrl} [resolveUrl] URL de chargement
  *   des packs externes (jeton, lot L3), transmise à la bibliothèque de cartes
+ * @property {() => void} [onSceneLoaded] Transmis à la bibliothèque de cartes : après chaque
+ *   scène posée
  * @property {string} [sessionId] Code de session, affiché pour être dicté à la tablette
  * @property {(levelId: string) => import('../../vision/fog.js').ExploredFog|null} [getExploredFog]
  * @property {() => void} [scheduleFogPublish]
@@ -1349,7 +1351,11 @@ export function createGMPanel(container, options = {}) {
   // Initialisation de la bibliothèque de cartes
   /** @type {{destroy: () => void} | null} */
   let sceneLibrary = null;
-  createSceneLibrary(sceneLibraryMount, { transport, resolveUrl: options.resolveUrl })
+  createSceneLibrary(sceneLibraryMount, {
+    transport,
+    resolveUrl: options.resolveUrl,
+    onSceneLoaded: options.onSceneLoaded,
+  })
     .then((lib) => {
       sceneLibrary = lib;
     })
