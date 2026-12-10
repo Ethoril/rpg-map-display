@@ -305,3 +305,58 @@ test('5 — le « ? » d’étage suit l’étage affiché par la tablette : l�
   expect(erreurs).toEqual([]);
   await context.close();
 });
+
+test('6 — bandeau centré et haut (09/12/2026) ; portrait = image du pion, liseré = liseré du pion', async ({ browser }) => {
+  const snap = snapshot([
+    pion('hero', 'pc', { a: 4, b: 4 }, 'Héros', { imageUrl: 'maps/tokens/essai/heros.png' }),
+    pion('gob', 'npc', { a: 3, b: 4 }, 'Gobelin'),
+  ]);
+  const { context, gm, player, erreurs } = await monterSession(browser, `frise-gabarit-${Date.now()}`, snap);
+  // Image servie par la route : le test juge le cartouche, pas la présence d'un fichier du dépôt.
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+    'base64'
+  );
+  await player.route('**/maps/tokens/essai/**', (r) => r.fulfill({ status: 200, contentType: 'image/png', body: png }));
+
+  await envoyerTour(gm, { ref: 'pj:hero', order: ['pj:hero', 'pnj:gob'] });
+  await expect.poll(() => cartouches(player), { timeout: 8000 }).toEqual(['hero', 'gob']);
+
+  // Centré : le milieu du bandeau est le milieu de la fenêtre.
+  const g = await player.evaluate(() => {
+    const strip = /** @type {HTMLElement} */ (document.getElementById('player-turn-strip'));
+    const r = strip.getBoundingClientRect();
+    const actif = /** @type {HTMLElement} */ (strip.querySelector('.player-turn-card-active')).getBoundingClientRect();
+    const autre = /** @type {HTMLElement} */ (strip.querySelector('.player-turn-card:not(.player-turn-card-active)')).getBoundingClientRect();
+    return { milieu: r.left + r.width / 2, fenetre: window.innerWidth / 2, actif: actif.height, autre: autre.height };
+  });
+  expect(Math.abs(g.milieu - g.fenetre)).toBeLessThanOrEqual(1);
+  expect(g.actif).toBeGreaterThanOrEqual(80);
+  expect(g.autre).toBeGreaterThanOrEqual(60);
+
+  // Portrait : l'image du pion, par le même chemin que la couche des pions, et chargée.
+  const img = player.locator('#player-turn-strip [data-token-id="hero"] img');
+  await expect(img).toHaveCount(1);
+  await expect.poll(() => img.evaluate((e) => /** @type {HTMLImageElement} */ (e).naturalWidth), { timeout: 8000 }).toBe(1);
+  expect(await img.getAttribute('src')).toContain('maps/tokens/essai/heros.png');
+
+  // Liseré du cartouche non actif = liseré que la couche des pions dessine pour ce pion (pion lié :
+  // teinte de son camp ; le blanc translucide par défaut serait rouge ici).
+  const lisere = await player
+    .locator('#player-turn-strip [data-token-id="gob"]')
+    .evaluate((e) => getComputedStyle(e).borderTopColor);
+  const attendu = await player.evaluate(async (s) => {
+    const { tokenRingColor } = await import('../js/render/layers/tokens.js');
+    const sonde = document.createElement('div');
+    sonde.style.color = tokenRingColor(s);
+    document.body.appendChild(sonde);
+    const c = getComputedStyle(sonde).color;
+    sonde.remove();
+    return c;
+  }, snap.campaign.tokens.find((/** @type {any} */ t) => t.id === 'gob'));
+  expect(lisere).toBe(attendu);
+  expect(lisere).not.toBe('rgba(255, 255, 255, 0.45)');
+
+  expect(erreurs).toEqual([]);
+  await context.close();
+});
