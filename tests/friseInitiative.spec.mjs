@@ -558,3 +558,115 @@ test('11 — id ↔ « ? » seul (vision) : le cartouche est mis à jour sans au
   expect(erreurs).toEqual([]);
   await context.close();
 });
+
+test('12 — un 2e `mj.turn` en plein glissement : l’animation périmée est menée à son terme avant la mesure (aucun cartouche ne continue de glisser)', async ({ browser }) => {
+  const { context, gm, player, erreurs } = await monterSession(browser, `frise-reprise-${Date.now()}`, snapshot(troisPions()));
+  const order = ['pj:hero', 'pnj:gob', 'pj:pjb'];
+  await envoyerTour(gm, { ref: 'pj:hero', order, round: 1 });
+  await expect.poll(() => cartouches(player), { timeout: 8000 }).toEqual(['hero', 'gob', 'pjb']);
+  await attendreRepos(player);
+
+  // 1er changement : tout glisse (230 ms). Dès qu'un glissement court, le 2e `mj.turn` part : même
+  // actif, seul le round change (« Round 2 » → « Round 3 », même largeur) — aucun cartouche ne
+  // change de place, donc aucune nouvelle animation ne recouvre le glissement en cours.
+  await envoyerTour(gm, { ref: 'pnj:gob', order, round: 1 });
+  await player.waitForFunction(() =>
+    document.getAnimations().some((a) => a.playState === 'running' && a.effect instanceof KeyframeEffect && a.effect.target instanceof Element && a.effect.target.classList.contains('player-turn-card'))
+  );
+  // Précondition : le glissement du 1er tour est bien en cours (sinon le test ne prouverait rien).
+  const enVol = await player.evaluate(() =>
+    Array.from(document.querySelectorAll('#player-turn-strip .player-turn-card')).some((c) => getComputedStyle(c).transform !== 'none')
+  );
+  expect(enVol).toBe(true);
+
+  await envoyerTour(gm, { ref: 'pnj:gob', order, round: 2 });
+  // Dès que le 2e rendu est là (séparateur « Round 3 »), le glissement périmé a été mené à son terme
+  // (la mesure part d'un layout vrai) : plus de transform, plus d'animation sur les cartouches.
+  // Lu dans la même tâche que le test du texte : rien ne peut finir entre les deux.
+  const etat = await player.waitForFunction(() => {
+    const sep = document.querySelector('#player-turn-strip .player-turn-round');
+    if (sep?.textContent !== 'Round 3') return false;
+    const cartes = Array.from(document.querySelectorAll('#player-turn-strip .player-turn-card'));
+    return {
+      transforms: cartes.map((c) => getComputedStyle(c).transform),
+      animations: cartes.reduce((n, c) => n + c.getAnimations().length, 0),
+    };
+  }, undefined, { polling: 'raf', timeout: 8000 });
+  expect(await etat.jsonValue()).toEqual({ transforms: ['none', 'none', 'none'], animations: 0 });
+  expect(await cartouches(player)).toEqual(['gob', 'pjb', 'hero']);
+  expect(erreurs).toEqual([]);
+  await context.close();
+});
+
+test('13 — un combattant ajouté à une frise déjà affichée : son NOUVEAU cartouche s’anime (fondu + échelle), les gardés non reconstruits', async ({ browser }) => {
+  const { context, gm, player, erreurs } = await monterSession(browser, `frise-entree-${Date.now()}`, snapshot(troisPions()));
+  await envoyerTour(gm, { ref: 'pj:hero', order: ['pj:hero', 'pnj:gob'] });
+  await expect.poll(() => cartouches(player), { timeout: 8000 }).toEqual(['hero', 'gob']);
+  await attendreRepos(player);
+  await marquerCartouches(player);
+  await player.evaluate(() => {
+    const w = /** @type {any} */ (window);
+    w.__entree = { anims: 0, echelle: false, opacite: false };
+    const tick = () => {
+      for (const c of document.querySelectorAll('#player-turn-strip .player-turn-card')) {
+        if (/** @type {any} */ (c).__marque) continue; // seulement le NOUVEAU cartouche
+        const anims = c.getAnimations();
+        w.__entree.anims = Math.max(w.__entree.anims, anims.length);
+        for (const a of anims) {
+          for (const k of /** @type {KeyframeEffect} */ (a.effect).getKeyframes()) {
+            if (String(k.transform).includes('scale')) w.__entree.echelle = true;
+            if (k.opacity !== undefined) w.__entree.opacite = true;
+          }
+        }
+      }
+      requestAnimationFrame(tick);
+    };
+    tick();
+  });
+
+  await envoyerTour(gm, { ref: 'pj:hero', order: ['pj:hero', 'pnj:gob', 'pj:pjb'] });
+  await expect.poll(() => cartouches(player), { timeout: 8000 }).toEqual(['hero', 'gob', 'pjb']);
+  await expect
+    .poll(() => player.evaluate(() => /** @type {any} */ (window).__entree.anims), { timeout: 3000 })
+    .toBeGreaterThan(0);
+  const entree = await player.evaluate(() => /** @type {any} */ (window).__entree);
+  expect(entree.echelle).toBe(true);
+  expect(entree.opacite).toBe(true);
+  // Les deux cartouches déjà là sont restés les mêmes nœuds ; le nouveau n'est pas marqué.
+  expect(await cartouchesMarques(player)).toEqual([true, true, false]);
+  await attendreRepos(player);
+  expect(erreurs).toEqual([]);
+  await context.close();
+});
+
+test('14 — fin de combat : le bandeau reste visible pendant le fondu (opacité intermédiaire vue), puis seulement masqué', async ({ browser }) => {
+  const { context, gm, player, erreurs } = await monterSession(browser, `frise-fondu-${Date.now()}`, snapshot(troisPions()));
+  await envoyerTour(gm, { ref: 'pj:hero', order: ['pj:hero', 'pnj:gob', 'pj:pjb'] });
+  await expect.poll(() => cartouches(player), { timeout: 8000 }).toEqual(['hero', 'gob', 'pjb']);
+  await attendreRepos(player);
+
+  // À chaque image : le bandeau est-il encore affiché, et avec quelle opacité calculée ?
+  await player.evaluate(() => {
+    const w = /** @type {any} */ (window);
+    w.__fondu = { visibleIntermediaire: false, animationOpacite: false };
+    const bandeau = /** @type {HTMLElement} */ (document.getElementById('player-turn-strip'));
+    const tick = () => {
+      const style = getComputedStyle(bandeau);
+      const o = Number(style.opacity);
+      if (style.display !== 'none' && o > 0.02 && o < 0.98) w.__fondu.visibleIntermediaire = true;
+      if (bandeau.getAnimations().some((a) => /** @type {KeyframeEffect} */ (a.effect).getKeyframes().some((k) => k.opacity !== undefined))) {
+        w.__fondu.animationOpacite = true;
+      }
+      requestAnimationFrame(tick);
+    };
+    tick();
+  });
+
+  await envoyerTour(gm, { ref: 'pj:hero' });
+  await expect(player.locator('#player-turn-strip')).toBeHidden();
+  const fondu = await player.evaluate(() => /** @type {any} */ (window).__fondu);
+  expect(fondu).toEqual({ visibleIntermediaire: true, animationOpacite: true });
+  expect(await cartouches(player)).toEqual([]);
+  expect(erreurs).toEqual([]);
+  await context.close();
+});
