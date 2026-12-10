@@ -114,51 +114,64 @@ canvas {
    dessus reste un pan). Sous la barre d'étages quand elle est visible (décalage posé en JS),
    et à gauche du bouton plein écran. */
 #player-turn-strip {
+  /* Centré en haut (demande du MJ, 09/12/2026) : la largeur suit le contenu, bornée pour laisser
+     libres les boutons d'aide et de plein écran à droite (112 px), et autant à gauche pour que le
+     centre reste le centre. Au-delà, les cartouches restent alignés à gauche dans le bandeau
+     (l'actif, en tête, ne sort jamais) et ceux qui dépassent sont coupés. */
   position: absolute;
   top: 0;
-  left: 0;
-  right: 112px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100% - 224px);
+  box-sizing: border-box;
   z-index: 4;
   display: none;
   flex-direction: column;
-  gap: 4px;
-  padding: 4px 8px;
+  align-items: stretch;
+  gap: 6px;
+  padding: 6px 12px 8px;
   overflow: hidden;
   pointer-events: none;
   user-select: none;
-  background: rgba(0, 0, 0, 0.35);
+  background: rgba(0, 0, 0, 0.45);
+  border-radius: 0 0 10px 10px;
 }
 
 .player-turn-caption {
-  font-size: 0.9rem;
+  font-size: 1.25rem;
   font-weight: bold;
   color: #eee;
+  text-align: center;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .player-turn-cards {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   white-space: nowrap;
 }
 
+/* Hauteur (demande du MJ, 09/12/2026) : 64 px, l'actif 84 px — lisible sur la tablette castée.
+   Le liseré reprend celui du pion (`tokenRingColor`, posé en JS) ; l'actif garde l'or. */
 .player-turn-card {
   flex: 0 0 auto;
-  width: 40px;
-  height: 40px;
+  width: 64px;
+  height: 64px;
   box-sizing: border-box;
-  border: 2px solid rgba(255, 255, 255, 0.45);
-  border-radius: 6px;
+  border: 3px solid rgba(255, 255, 255, 0.45);
+  border-radius: 8px;
   overflow: hidden;
-  opacity: 0.8;
+  opacity: 0.85;
 }
 
 .player-turn-card-active {
-  width: 52px;
-  height: 52px;
-  border-color: #d9a84e;
-  box-shadow: 0 0 0 2px rgba(217, 168, 78, 0.55);
+  width: 84px;
+  height: 84px;
+  border-color: #d9a84e !important;
+  box-shadow: 0 0 0 3px rgba(217, 168, 78, 0.55);
   opacity: 1;
 }
 
@@ -168,9 +181,13 @@ canvas {
   justify-content: center;
   width: 100%;
   height: 100%;
-  font-size: 0.85rem;
+  font-size: 1.3rem;
   font-weight: bold;
   color: #fff;
+}
+
+.player-turn-card-active .player-turn-portrait {
+  font-size: 1.6rem;
 }
 
 .player-turn-portrait img {
@@ -181,13 +198,13 @@ canvas {
 
 .player-turn-card-unknown .player-turn-portrait {
   background: #3a3f47;
-  font-size: 1.3rem;
+  font-size: 1.8rem;
 }
 
 .player-turn-round {
   flex: 0 0 auto;
-  padding: 0 6px;
-  font-size: 0.75rem;
+  padding: 0 8px;
+  font-size: 1rem;
   color: #cfc7b8;
   border-left: 1px solid rgba(255, 255, 255, 0.45);
 }

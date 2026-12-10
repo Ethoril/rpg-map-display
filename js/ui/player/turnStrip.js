@@ -1,7 +1,7 @@
 // @ts-check
 import { poserImageAvecJeton, RESOLVEUR_NEUTRE } from '../../core/accesPacks.js';
 import { displayImageUrl } from '../../core/schema.js';
-import { CAMP_FILL, campInitials } from '../../render/layers/tokens.js';
+import { CAMP_FILL, campInitials, tokenRingColor } from '../../render/layers/tokens.js';
 
 /** @typedef {import('../../core/types.js').Token} Token */
 /** @typedef {import('../../state/store.js').TurnOrder} TurnFrise */
@@ -29,8 +29,10 @@ import { CAMP_FILL, campInitials } from '../../render/layers/tokens.js';
  *
  * ## Portrait (D6a) — le code de rendu des pions est réutilisé, pas dupliqué
  *
- * `displayImageUrl` (`formImageUrl` si posée, sinon `imageUrl`), `CAMP_FILL` et `campInitials`
- * viennent de la couche des pions. Un cartouche `null` est un « ? » sur fond neutre : il ne
+ * `displayImageUrl` (`formImageUrl` si posée, sinon `imageUrl`), `CAMP_FILL`, `campInitials` et
+ * `tokenRingColor` (liseré du cartouche = liseré du pion, couleur propre d'un PJ lié comprise ;
+ * l'actif garde l'or, css/player.css) viennent de la couche des pions. Les images passent par le
+ * même résolveur que la couche des pions (`resolveUrl`) : la frise montre ce que la carte montre. Un cartouche `null` est un « ? » sur fond neutre : il ne
  * porte ni nom, ni image, ni camp (rien à fuir).
  *
  * ## Ne reconstruit que sur changement
@@ -67,6 +69,7 @@ export function createTurnStrip(container, options) {
       return carte;
     }
     carte.dataset.tokenId = token.id;
+    carte.style.borderColor = tokenRingColor(token);
     const image = displayImageUrl(token).trim();
     const initiales = () => {
       portrait.replaceChildren();
@@ -102,7 +105,7 @@ export function createTurnStrip(container, options) {
     const fiche = (/** @type {string|null} */ id) => {
       const t = id === null ? null : parId.get(id) ?? null;
       return t
-        ? { id: t.id, label: t.label, image: displayImageUrl(t).trim(), camp: t.camp ?? null }
+        ? { id: t.id, label: t.label, image: displayImageUrl(t).trim(), camp: t.camp ?? null, liseré: tokenRingColor(t) }
         : null;
     };
     const legende = activeIndex === null ? null : (fiche(order[activeIndex])?.label || '?');
