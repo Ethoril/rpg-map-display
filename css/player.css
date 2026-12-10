@@ -1687,6 +1687,17 @@ canvas {
   .player-help-fs-viewport { transition: none; }
 }
 
+/* Frise d'initiative : les animations (fondu du bandeau, glissement, entrée) sont posées en JS
+   par WAAPI, qui lit aussi `matchMedia` pour ne pas les lancer. Ce bloc est la ceinture : si
+   une animation ou une transition CSS venait à s'y ajouter, elle serait coupée. */
+@media (prefers-reduced-motion: reduce) {
+  #player-turn-strip,
+  #player-turn-strip * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
 .image-share-close:focus-visible {
   outline: 3px solid #4a90e2;
   outline-offset: 2px;

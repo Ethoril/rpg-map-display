@@ -17,6 +17,15 @@ import { CAMP_FILL, campInitials, tokenRingColor } from '../../render/layers/tok
  * @property {() => number} [getTopInset] Hauteur à laisser libre en haut (barre d'étages visible)
  */
 
+/** Fondu d'apparition et de disparition du bandeau (ms). */
+const DUREE_FONDU_BANDEAU = 250;
+/** Glissement FLIP d'un cartouche gardé (passage de tour, réordonnancement) (ms). */
+const DUREE_GLISSEMENT = 230;
+/** Entrée d'un combattant : fondu + grossissement (ms). */
+const DUREE_ENTREE = 250;
+/** Fondu de la légende « Tour de X » (ms). */
+const DUREE_LEGENDE = 150;
+
 /**
  * Bandeau fin en haut de la tablette : légende « Tour de X », puis les cartouches dans l'ordre,
  * l'actif en tête à gauche, puis les rangs qui le précèdent (début du round suivant).
@@ -35,10 +44,25 @@ import { CAMP_FILL, campInitials, tokenRingColor } from '../../render/layers/tok
  * même résolveur que la couche des pions (`resolveUrl`) : la frise montre ce que la carte montre. Un cartouche `null` est un « ? » sur fond neutre : il ne
  * porte ni nom, ni image, ni camp (rien à fuir).
  *
- * ## Ne reconstruit que sur changement
+ * ## Ne reconstruit que sur changement, et garde ses nœuds
  *
  * Appelé à chaque notification du store, y compris pendant l'animation d'un déplacement : une
- * signature évite de reconstruire (et de recharger les images) à chaque appel.
+ * signature évite tout travail à l'identique. Les cartouches sont gardés **par clé** (`tokenId` ;
+ * les « ? » appariés par rang dans `order`, jamais animés entre eux). Un changement cosmétique
+ * (nom, image, liseré) met le nœud à jour en place, sans animation.
+ *
+ * ## Animations (décision du MJ, 10/12/2026) — transform et opacity seulement
+ *
+ * - bandeau : fondu d'apparition et de disparition (250 ms, puis `display: none`) sur l'opacité
+ *   du conteneur — jamais son `transform`, qui porte le centrage ;
+ * - passage de tour et réordonnancement : glissement FLIP (WAAPI) des cartouches gardés ; la
+ *   taille 64 → 84 px de l'actif saute net ;
+ * - légende : fondu 150 ms ; entrée d'un combattant : fondu + échelle .8 → 1 ; sortie : aucune
+ *   animation propre, le nœud est retiré aussitôt et le trou se referme par FLIP ;
+ * - nouveau round : rien de spécial. Aucun appel à `requestRender` : c'est du DOM.
+ *
+ * Garde « pas d'animation » : premier rendu, rendu après masquage, `document.hidden`,
+ * `prefers-reduced-motion`, et changement id ↔ `null` seul (étage local, vision).
  *
  * @param {HTMLElement} container
  * @param {TurnStripOptions} options
@@ -51,22 +75,121 @@ export function createTurnStrip(container, options) {
   container.setAttribute('aria-label', 'Ordre du tour');
   container.setAttribute('aria-live', 'polite');
 
+  /** Clé du séparateur de round dans les mesures FLIP. */
+  const CLE_SEPARATEUR = '\u0000round';
+
+  /** Cartouches gardés, par clé (`tokenId`, ou `?#rang`). */
+  const noeuds = /** @type {Map<string, HTMLElement>} */ (new Map());
+  /** Dernière fiche (JSON) posée sur chaque cartouche : le cosmétique se compare ici. */
+  const fiches = /** @type {Map<string, string>} */ (new Map());
+  /** Animations lancées par ce module et encore en cours (finies avant toute nouvelle mesure). */
+  const enCours = /** @type {Set<Animation>} */ (new Set());
+  /** @type {HTMLElement|null} */
+  let legendeEl = null;
+  /** @type {HTMLElement|null} */
+  let separateurEl = null;
+  const ligneEl = document.createElement('div');
+  ligneEl.className = 'player-turn-cards';
+
+  /** Une frise est actuellement peinte (hors fondu de sortie terminé). */
+  let affiche = false;
+  /** Fondu de sortie en cours. */
+  /** @type {Animation|null} */
+  let fonduSortie = null;
+  /** Premier appel d'`update` (création) : un bandeau déjà là à l'arrivée ne s'anime pas. */
+  let premierAppel = true;
+  /** Structure du dernier rendu. */
+  let clesPrecedentes = /** @type {string[]} */ ([]);
+  /** @type {number|null} */
+  let actifPrecedent = null;
+  /** @type {number|null} */
+  let roundPrecedent = null;
+
+  const mouvementReduit = () =>
+    typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const peutAnimer = () => !document.hidden && !mouvementReduit() && typeof container.animate === 'function';
+
   /**
-   * @param {Token|null} token
-   * @param {boolean} actif
-   * @returns {HTMLElement}
+   * @param {HTMLElement} el
+   * @param {Keyframe[]} images
+   * @param {KeyframeAnimationOptions} reglages
    */
-  function creerCartouche(token, actif) {
-    const carte = document.createElement('div');
-    carte.className = 'player-turn-card';
-    if (actif) carte.classList.add('player-turn-card-active');
+  function jouer(el, images, reglages) {
+    const a = el.animate(images, reglages);
+    enCours.add(a);
+    const fin = () => enCours.delete(a);
+    a.addEventListener('finish', fin);
+    a.addEventListener('cancel', fin);
+    return a;
+  }
+
+  /** Mène à leur état final les animations en cours : la prochaine mesure part d'un layout vrai. */
+  function terminerEnCours() {
+    for (const a of Array.from(enCours)) a.finish();
+    enCours.clear();
+  }
+
+  function annulerEnCours() {
+    for (const a of Array.from(enCours)) a.cancel();
+    enCours.clear();
+  }
+
+  /** Retire tout, sans animation : l'état « pas de frise ». */
+  function effacer() {
+    annulerEnCours();
+    container.style.display = 'none';
+    delete container.dataset.signature;
+    container.replaceChildren();
+    ligneEl.replaceChildren();
+    noeuds.clear();
+    fiches.clear();
+    legendeEl = null;
+    separateurEl = null;
+    clesPrecedentes = [];
+    actifPrecedent = null;
+    roundPrecedent = null;
+    affiche = false;
+  }
+
+  function retirerFrise() {
+    if (fonduSortie || !affiche) return;
+    if (!peutAnimer()) {
+      effacer();
+      return;
+    }
+    terminerEnCours();
+    const a = container.animate([{ opacity: 1 }, { opacity: 0 }], {
+      duration: DUREE_FONDU_BANDEAU,
+      easing: 'linear',
+      fill: 'forwards',
+    });
+    fonduSortie = a;
+    const fin = () => {
+      if (fonduSortie !== a) return;
+      fonduSortie = null;
+      a.cancel();
+      effacer();
+    };
+    a.addEventListener('finish', fin);
+    // Filet : un onglet masqué ne fait pas avancer la ligne de temps.
+    setTimeout(fin, DUREE_FONDU_BANDEAU + 100);
+  }
+
+  /**
+   * Pose (ou remet) le contenu d'un cartouche : classes, liseré, portrait. En place : le nœud reste.
+   * @param {HTMLElement} carte
+   * @param {Token|null} token
+   */
+  function remplirCartouche(carte, token) {
     const portrait = document.createElement('div');
     portrait.className = 'player-turn-portrait';
+    carte.classList.toggle('player-turn-card-unknown', !token);
     if (!token) {
-      carte.classList.add('player-turn-card-unknown');
+      delete carte.dataset.tokenId;
+      carte.style.borderColor = '';
       portrait.textContent = '?';
-      carte.appendChild(portrait);
-      return carte;
+      carte.replaceChildren(portrait);
+      return;
     }
     carte.dataset.tokenId = token.id;
     carte.style.borderColor = tokenRingColor(token);
@@ -86,60 +209,185 @@ export function createTurnStrip(container, options) {
     } else {
       initiales();
     }
-    carte.appendChild(portrait);
-    return carte;
+    carte.replaceChildren(portrait);
   }
+
+  /**
+   * Met les enfants de `parent` dans l'ordre voulu en ne déplaçant que le nécessaire.
+   * @param {HTMLElement} parent
+   * @param {HTMLElement[]} voulus
+   */
+  function ranger(parent, voulus) {
+    voulus.forEach((el, i) => {
+      if (parent.children[i] !== el) parent.insertBefore(el, parent.children[i] ?? null);
+    });
+    while (parent.children.length > voulus.length) parent.lastElementChild?.remove();
+  }
+
+  /** @param {string} cle */
+  const estInconnu = (cle) => cle.startsWith('?#');
 
   function update() {
     const frise = options.getFrise();
     if (!frise || frise.order.length === 0) {
-      container.style.display = 'none';
-      delete container.dataset.signature;
-      container.replaceChildren();
+      retirerFrise();
+      premierAppel = false;
       return;
+    }
+    // Une frise qui revient pendant le fondu de sortie : on annule et on rebâtit.
+    if (fonduSortie) {
+      const a = fonduSortie;
+      fonduSortie = null;
+      a.cancel();
+      effacer();
     }
     const tokens = options.getTokens();
     const parId = new Map(tokens.map((t) => [t.id, t]));
     const { order, activeIndex } = frise;
     const rang = activeIndex === null ? 0 : activeIndex;
-    const fiche = (/** @type {string|null} */ id) => {
-      const t = id === null ? null : parId.get(id) ?? null;
-      return t
+    const round = frise.round ?? null;
+    const tokenDe = (/** @type {string|null} */ id) => (id === null ? null : parId.get(id) ?? null);
+    const ficheDe = (/** @type {Token|null} */ t) =>
+      t
         ? { id: t.id, label: t.label, image: displayImageUrl(t).trim(), camp: t.camp ?? null, liseré: tokenRingColor(t) }
         : null;
-    };
-    const legende = activeIndex === null ? null : (fiche(order[activeIndex])?.label || '?');
+    const legende = activeIndex === null ? null : (ficheDe(tokenDe(order[activeIndex]))?.label || '?');
     const haut = options.getTopInset?.() ?? 0;
-    const signature = JSON.stringify([order.map(fiche), activeIndex, frise.round ?? null, haut]);
     container.style.display = 'flex';
     container.style.top = `${haut}px`;
-    if (container.dataset.signature === signature) return;
-    container.dataset.signature = signature;
+    const signature = JSON.stringify([order.map((id) => ficheDe(tokenDe(id))), activeIndex, round]);
+    if (affiche && container.dataset.signature === signature) return;
+
+    // Clés : `tokenId`, ou `?#rang` pour les inconnus (appariés par rang, jamais entre eux).
+    let rangInconnu = 0;
+    const vues = new Set();
+    const cles = order.map((id) => {
+      const t = tokenDe(id);
+      let cle = t ? t.id : `?#${rangInconnu++}`;
+      while (vues.has(cle)) cle += '~';
+      vues.add(cle);
+      return cle;
+    });
+    const jetons = order.map(tokenDe);
+
+    // Garde « pas d'animation ».
+    const premierAffichage = !affiche;
+    const idNullSeul =
+      !premierAffichage &&
+      cles.length === clesPrecedentes.length &&
+      activeIndex === actifPrecedent &&
+      round === roundPrecedent &&
+      cles.some((c, i) => c !== clesPrecedentes[i]) &&
+      cles.every((c, i) => c === clesPrecedentes[i] || estInconnu(c) || estInconnu(clesPrecedentes[i]));
+    const animer = peutAnimer() && !premierAffichage && noeuds.size > 0 && !idNullSeul;
+
+    // Annulation : les animations en cours finissent avant toute mesure.
+    terminerEnCours();
+
+    /** @type {Map<string, number>} */
+    const avant = new Map();
+    if (animer) {
+      for (const [cle, el] of noeuds) avant.set(cle, el.getBoundingClientRect().left);
+      if (separateurEl) avant.set(CLE_SEPARATEUR, separateurEl.getBoundingClientRect().left);
+    }
+
+    // Sortants : retirés aussitôt (jamais comptés par un sélecteur), le trou se referme par FLIP.
+    const voulues = new Set(cles);
+    for (const [cle, el] of Array.from(noeuds)) {
+      if (voulues.has(cle)) continue;
+      el.remove();
+      noeuds.delete(cle);
+      fiches.delete(cle);
+    }
 
     // L'actif en tête, puis les suivants, puis (après un séparateur) les rangs déjà passés.
-    const suite = order.slice(rang).map((id, i) => ({ id, actif: activeIndex !== null && i === 0 }));
-    const passes = order.slice(0, rang).map((id) => ({ id, actif: false }));
-
+    const indices = [...order.keys()];
+    const affichage = [...indices.slice(rang), ...indices.slice(0, rang)];
     /** @type {HTMLElement[]} */
-    const enfants = [];
+    const entrants = [];
+    /** @type {HTMLElement[]} */
+    const liste = [];
+    for (const [pos, i] of affichage.entries()) {
+      if (pos === order.length - rang && rang > 0) {
+        separateurEl ??= Object.assign(document.createElement('div'), { className: 'player-turn-round' });
+        separateurEl.textContent = frise.round !== undefined ? `Round ${frise.round + 1}` : '↻';
+        liste.push(separateurEl);
+      }
+      const cle = cles[i];
+      const ficheJson = JSON.stringify(ficheDe(jetons[i]));
+      let el = noeuds.get(cle);
+      if (!el) {
+        el = document.createElement('div');
+        el.className = 'player-turn-card';
+        noeuds.set(cle, el);
+        entrants.push(el);
+        remplirCartouche(el, jetons[i]);
+        fiches.set(cle, ficheJson);
+      } else if (fiches.get(cle) !== ficheJson) {
+        remplirCartouche(el, jetons[i]);
+        fiches.set(cle, ficheJson);
+      }
+      el.classList.toggle('player-turn-card-active', activeIndex !== null && pos === 0);
+      liste.push(el);
+    }
+    if (rang === 0) {
+      separateurEl?.remove();
+      separateurEl = null;
+    }
+
+    // Légende : nœud gardé, texte mis à jour, fondu 150 ms quand elle change.
     if (legende !== null) {
-      const l = document.createElement('div');
-      l.className = 'player-turn-caption';
-      l.textContent = `Tour de ${legende}`;
-      enfants.push(l);
+      const texte = `Tour de ${legende}`;
+      if (!legendeEl) {
+        legendeEl = Object.assign(document.createElement('div'), { className: 'player-turn-caption', textContent: texte });
+      } else if (legendeEl.textContent !== texte) {
+        legendeEl.textContent = texte;
+        if (animer) jouer(legendeEl, [{ opacity: 0 }, { opacity: 1 }], { duration: DUREE_LEGENDE, easing: 'ease-out' });
+      }
+    } else {
+      legendeEl?.remove();
+      legendeEl = null;
     }
-    const ligne = document.createElement('div');
-    ligne.className = 'player-turn-cards';
-    for (const { id, actif } of suite) ligne.appendChild(creerCartouche(id === null ? null : parId.get(id) ?? null, actif));
-    if (passes.length > 0) {
-      const sep = document.createElement('div');
-      sep.className = 'player-turn-round';
-      sep.textContent = frise.round !== undefined ? `Round ${frise.round + 1}` : '↻';
-      ligne.appendChild(sep);
-      for (const { id } of passes) ligne.appendChild(creerCartouche(id === null ? null : parId.get(id) ?? null, false));
+
+    ranger(ligneEl, liste);
+    ranger(container, legendeEl ? [legendeEl, ligneEl] : [ligneEl]);
+
+    if (animer) {
+      // FLIP : translation horizontale seule ; la taille de l'actif saute net.
+      /** @type {Array<[string, HTMLElement]>} */
+      const gardes = [...noeuds.entries()];
+      if (separateurEl) gardes.push([CLE_SEPARATEUR, separateurEl]);
+      for (const [cle, el] of gardes) {
+        const x0 = avant.get(cle);
+        if (x0 === undefined) continue;
+        const dx = x0 - el.getBoundingClientRect().left;
+        if (Math.abs(dx) < 0.5) continue;
+        jouer(el, [{ transform: `translate(${dx}px, 0)` }, { transform: 'none' }], {
+          duration: DUREE_GLISSEMENT,
+          easing: 'ease-out',
+        });
+      }
+      for (const el of entrants) {
+        jouer(
+          el,
+          [
+            { opacity: 0, transform: 'scale(0.8)' },
+            { opacity: getComputedStyle(el).opacity, transform: 'scale(1)' },
+          ],
+          { duration: DUREE_ENTREE, easing: 'ease-out' }
+        );
+      }
     }
-    enfants.push(ligne);
-    container.replaceChildren(...enfants);
+    if (premierAffichage && !premierAppel && peutAnimer()) {
+      jouer(container, [{ opacity: 0 }, { opacity: 1 }], { duration: DUREE_FONDU_BANDEAU, easing: 'linear' });
+    }
+
+    container.dataset.signature = signature;
+    clesPrecedentes = cles;
+    actifPrecedent = activeIndex;
+    roundPrecedent = round;
+    affiche = true;
+    premierAppel = false;
   }
 
   update();
@@ -147,8 +395,8 @@ export function createTurnStrip(container, options) {
   return {
     update,
     destroy: () => {
-      container.style.display = 'none';
-      container.replaceChildren();
+      fonduSortie = null;
+      effacer();
     },
   };
 }

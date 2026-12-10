@@ -132,9 +132,10 @@ const indexActif = (page) =>
  * @param {import('@playwright/test').Browser} browser
  * @param {string} sessionId
  * @param {any} snap
+ * @param {import('@playwright/test').BrowserContextOptions} [contextOptions]
  */
-async function monterSession(browser, sessionId, snap) {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+async function monterSession(browser, sessionId, snap, contextOptions = {}) {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, ...contextOptions });
   /** @type {string[]} */
   const erreurs = [];
   const gm = await context.newPage();
@@ -357,6 +358,203 @@ test('6 — bandeau centré et haut (09/12/2026) ; portrait = image du pion, lis
   expect(lisere).toBe(attendu);
   expect(lisere).not.toBe('rgba(255, 255, 255, 0.45)');
 
+  expect(erreurs).toEqual([]);
+  await context.close();
+});
+
+/**
+ * Sonde posée dans la tablette : à chaque image, elle retient le plus grand nombre d'animations
+ * vues sur les cartouches / la légende / le séparateur (`cartes`), sur le conteneur lui-même
+ * (`bandeau`) et sur les nœuds marqués par le test (`marques`). Elle observe l'EFFET (ce que le
+ * navigateur anime vraiment), pas un drapeau posé par le code.
+ * @param {import('@playwright/test').Page} page
+ */
+const surveiller = (page) =>
+  page.evaluate(() => {
+    const w = /** @type {any} */ (window);
+    w.__frise = { cartes: 0, bandeau: 0, marques: 0 };
+    const tick = () => {
+      const bandeau = document.getElementById('player-turn-strip');
+      if (bandeau) {
+        let cartes = 0;
+        let marques = 0;
+        for (const e of bandeau.querySelectorAll('.player-turn-card, .player-turn-caption, .player-turn-round')) {
+          const n = e.getAnimations().length;
+          cartes += n;
+          if (/** @type {any} */ (e).__marque) marques += n;
+        }
+        w.__frise.cartes = Math.max(w.__frise.cartes, cartes);
+        w.__frise.marques = Math.max(w.__frise.marques, marques);
+        w.__frise.bandeau = Math.max(w.__frise.bandeau, bandeau.getAnimations().length);
+      }
+      requestAnimationFrame(tick);
+    };
+    tick();
+  });
+
+/** @param {import('@playwright/test').Page} page */
+const lireSonde = (page) =>
+  page.evaluate(() => /** @type {{ cartes: number, bandeau: number, marques: number }} */ (/** @type {any} */ (window).__frise));
+
+/**
+ * Marque chaque cartouche affiché par une propriété JS : un nœud gardé la conserve.
+ * @param {import('@playwright/test').Page} page
+ */
+const marquerCartouches = (page) =>
+  page.evaluate(() => {
+    for (const c of document.querySelectorAll('#player-turn-strip .player-turn-card')) /** @type {any} */ (c).__marque = true;
+  });
+
+/** @param {import('@playwright/test').Page} page */
+const cartouchesMarques = (page) =>
+  page.evaluate(() =>
+    Array.from(document.querySelectorAll('#player-turn-strip .player-turn-card')).map((c) => /** @type {any} */ (c).__marque === true)
+  );
+
+/**
+ * Attend que plus aucune animation ne tourne sous le bandeau.
+ * @param {import('@playwright/test').Page} page
+ */
+const attendreRepos = (page) =>
+  expect
+    .poll(() => page.evaluate(() => document.getElementById('player-turn-strip')?.getAnimations({ subtree: true }).length ?? 0), {
+      timeout: 5000,
+    })
+    .toBe(0);
+
+const troisPions = () => [
+  pion('hero', 'pc', { a: 4, b: 4 }, 'Héros'),
+  pion('gob', 'npc', { a: 3, b: 4 }, 'Gobelin'),
+  pion('pjb', 'pc', { a: 2, b: 4 }, 'Boris'),
+];
+
+test('7 — passage de tour : les cartouches gardés sont les MÊMES nœuds DOM et glissent (animation réelle)', async ({ browser }) => {
+  const { context, gm, player, erreurs } = await monterSession(browser, `frise-glisse-${Date.now()}`, snapshot(troisPions()));
+  const order = ['pj:hero', 'pnj:gob', 'pj:pjb'];
+  await envoyerTour(gm, { ref: 'pj:hero', order, round: 1 });
+  await expect.poll(() => cartouches(player), { timeout: 8000 }).toEqual(['hero', 'gob', 'pjb']);
+  await attendreRepos(player);
+
+  await marquerCartouches(player);
+  await surveiller(player);
+  await envoyerTour(gm, { ref: 'pnj:gob', order, round: 1 });
+  await expect.poll(() => legende(player), { timeout: 8000 }).toBe('Tour de Gobelin');
+
+  expect(await cartouches(player)).toEqual(['gob', 'pjb', 'hero']);
+  // Aucun cartouche reconstruit : les trois portent encore la marque.
+  expect(await cartouchesMarques(player)).toEqual([true, true, true]);
+  await expect.poll(async () => (await lireSonde(player)).marques, { timeout: 3000 }).toBeGreaterThan(0);
+  // Pas de transform résiduel une fois fini.
+  await attendreRepos(player);
+  const residuel = await player.evaluate(() =>
+    Array.from(document.querySelectorAll('#player-turn-strip .player-turn-card')).map((c) => getComputedStyle(c).transform)
+  );
+  expect(residuel).toEqual(['none', 'none', 'none']);
+  expect(erreurs).toEqual([]);
+  await context.close();
+});
+
+test('8 — premier affichage : aucune animation sur les cartouches ; avec prefers-reduced-motion : aucune animation du tout', async ({ browser }) => {
+  const order = ['pj:hero', 'pnj:gob', 'pj:pjb'];
+  const normal = await monterSession(browser, `frise-premier-${Date.now()}`, snapshot(troisPions()));
+  await surveiller(normal.player);
+  await envoyerTour(normal.gm, { ref: 'pj:hero', order });
+  await expect.poll(() => cartouches(normal.player), { timeout: 8000 }).toEqual(['hero', 'gob', 'pjb']);
+  await normal.player.waitForTimeout(500);
+  expect((await lireSonde(normal.player)).cartes).toBe(0);
+  expect(normal.erreurs).toEqual([]);
+  await normal.context.close();
+
+  const reduit = await monterSession(browser, `frise-reduit-${Date.now()}`, snapshot(troisPions()), { reducedMotion: 'reduce' });
+  expect(await reduit.player.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches)).toBe(true);
+  await surveiller(reduit.player);
+  await envoyerTour(reduit.gm, { ref: 'pj:hero', order });
+  await expect.poll(() => cartouches(reduit.player), { timeout: 8000 }).toEqual(['hero', 'gob', 'pjb']);
+  await envoyerTour(reduit.gm, { ref: 'pnj:gob', order });
+  await expect.poll(() => cartouches(reduit.player), { timeout: 8000 }).toEqual(['gob', 'pjb', 'hero']);
+  await envoyerTour(reduit.gm, { ref: 'pnj:gob', order: ['pnj:gob', 'pj:hero'] });
+  await expect.poll(() => cartouches(reduit.player), { timeout: 8000 }).toEqual(['gob', 'hero']);
+  await envoyerTour(reduit.gm, { ref: 'pj:hero' });
+  await expect(reduit.player.locator('#player-turn-strip')).toBeHidden();
+  expect(await lireSonde(reduit.player)).toEqual({ cartes: 0, bandeau: 0, marques: 0 });
+  expect(reduit.erreurs).toEqual([]);
+  await reduit.context.close();
+});
+
+test('9 — fin de combat : le bandeau s’efface par un fondu et finit masqué et vide ; il revient intact', async ({ browser }) => {
+  const { context, gm, player, erreurs } = await monterSession(browser, `frise-fin-${Date.now()}`, snapshot(troisPions()));
+  const order = ['pj:hero', 'pnj:gob', 'pj:pjb'];
+  await surveiller(player);
+  await envoyerTour(gm, { ref: 'pj:hero', order });
+  await expect(player.locator('#player-turn-strip')).toBeVisible();
+  await expect.poll(async () => (await lireSonde(player)).bandeau, { timeout: 3000 }).toBeGreaterThan(0);
+  await attendreRepos(player);
+
+  await envoyerTour(gm, { ref: 'pj:hero' });
+  await expect(player.locator('#player-turn-strip')).toBeHidden();
+  expect(await cartouches(player)).toEqual([]);
+  expect(await player.evaluate(() => getComputedStyle(/** @type {Element} */ (document.getElementById('player-turn-strip'))).display)).toBe('none');
+  await attendreRepos(player);
+
+  // Le combat reprend : bandeau complet, opaque, sans résidu du fondu précédent.
+  await envoyerTour(gm, { ref: 'pnj:gob', order });
+  await expect(player.locator('#player-turn-strip')).toBeVisible();
+  await expect.poll(() => cartouches(player), { timeout: 8000 }).toEqual(['gob', 'pjb', 'hero']);
+  await attendreRepos(player);
+  expect(await player.evaluate(() => getComputedStyle(/** @type {Element} */ (document.getElementById('player-turn-strip'))).opacity)).toBe('1');
+  expect(erreurs).toEqual([]);
+  await context.close();
+});
+
+test('10 — deux `mj.turn` enchaînés sans pause : état final exact (actif, ordre, aucun transform résiduel)', async ({ browser }) => {
+  const { context, gm, player, erreurs } = await monterSession(browser, `frise-rapide-${Date.now()}`, snapshot(troisPions()));
+  const order = ['pj:hero', 'pnj:gob', 'pj:pjb'];
+  await envoyerTour(gm, { ref: 'pj:hero', order });
+  await expect.poll(() => cartouches(player), { timeout: 8000 }).toEqual(['hero', 'gob', 'pjb']);
+  await attendreRepos(player);
+
+  await envoyerTour(gm, { ref: 'pnj:gob', order });
+  await envoyerTour(gm, { ref: 'pj:pjb', order });
+  await expect.poll(() => legende(player), { timeout: 8000 }).toBe('Tour de Boris');
+  expect(await cartouches(player)).toEqual(['pjb', 'hero', 'gob']);
+  expect(await indexActif(player)).toBe(0);
+  await attendreRepos(player);
+  const g = await player.evaluate(() =>
+    Array.from(document.querySelectorAll('#player-turn-strip .player-turn-card')).map((c) => ({
+      transform: getComputedStyle(c).transform,
+      gauche: c.getBoundingClientRect().left,
+    }))
+  );
+  expect(g.map((c) => c.transform)).toEqual(['none', 'none', 'none']);
+  expect(g[0].gauche).toBeLessThan(g[1].gauche);
+  expect(g[1].gauche).toBeLessThan(g[2].gauche);
+  expect(erreurs).toEqual([]);
+  await context.close();
+});
+
+test('11 — id ↔ « ? » seul (vision) : le cartouche est mis à jour sans aucune animation d’entrée ni de sortie', async ({ browser }) => {
+  const snap = snapshot([
+    pion('hero', 'pc', { a: 4, b: 4 }, 'Héros'),
+    pion('orc', 'npc', { a: 6, b: 4 }, 'Orc'),
+  ]);
+  const { context, gm, player, erreurs } = await monterSession(browser, `frise-idnull-${Date.now()}`, snap);
+  await envoyerTour(gm, { ref: 'pj:hero', order: ['pj:hero', 'pnj:orc'] });
+  await expect.poll(() => cartouches(player), { timeout: 8000 }).toEqual(['hero', '?']);
+  await attendreRepos(player);
+  await surveiller(player);
+
+  await gm.evaluate(async () => {
+    const store = await import('../js/state/store.js');
+    store.setPortalState('rdc', 'porte-1', 'open');
+  });
+  await expect.poll(() => cartouches(player), { timeout: 10000 }).toEqual(['hero', 'orc']);
+  await gm.evaluate(async () => {
+    const store = await import('../js/state/store.js');
+    store.setPortalState('rdc', 'porte-1', 'closed');
+  });
+  await expect.poll(() => cartouches(player), { timeout: 10000 }).toEqual(['hero', '?']);
+  await player.waitForTimeout(500);
+  expect(await lireSonde(player)).toEqual({ cartes: 0, bandeau: 0, marques: 0 });
   expect(erreurs).toEqual([]);
   await context.close();
 });
