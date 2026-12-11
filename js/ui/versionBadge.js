@@ -26,6 +26,68 @@ function nommerClient(role) {
  */
 
 /**
+ * Résultat d'une recherche de mise à jour.
+ * @typedef {Object} ResultatMiseAJour
+ * @property {'hors-ligne'|'illisible'|'disponible'|'aucune'} etat État de la recherche
+ * @property {number|null} build Build publié lu (null si hors connexion ou illisible)
+ * @property {string} message Phrase à afficher dans le pied du panneau MJ
+ */
+
+/**
+ * Lit le numéro de build publié dans `js/core/version.js`.
+ *
+ * La carte n'a pas de service worker : la version publiée se lit dans ce fichier estampillé
+ * au déploiement. Le cache HTTP est contourné deux fois — `cache: 'no-store'` ET un
+ * paramètre d'URL unique (`?t=…`) — GitHub Pages servant les fichiers avec un
+ * `Cache-Control: max-age` que Safari iOS ressert sans revalider.
+ *
+ * @param {{ fetchRef?: typeof fetch, url?: string }} [options]
+ * @returns {Promise<number|null>} Le build publié, ou null si la réponse est en erreur ou illisible
+ */
+export async function lireBuildPublie({
+  fetchRef = globalThis.fetch,
+  url = new URL('../core/version.js', import.meta.url).href,
+} = {}) {
+  const separateur = url.includes('?') ? '&' : '?';
+  const reponse = await fetchRef(`${url}${separateur}t=${Date.now()}`, { cache: 'no-store' });
+  if (!reponse.ok) return null;
+  const source = await reponse.text();
+  const trouve = /build:\s*(\d+)/.exec(source);
+  return trouve ? Number(trouve[1]) : null;
+}
+
+/**
+ * Compare le build local au build publié et produit le message du pied du panneau MJ.
+ *
+ * @param {{ localBuild?: number, lire?: () => Promise<number|null> }} [options]
+ * @returns {Promise<ResultatMiseAJour>}
+ */
+export async function rechercherMiseAJourCarte({
+  localBuild = VERSION.build,
+  lire = () => lireBuildPublie(),
+} = {}) {
+  /** @type {number|null} */
+  let build;
+  try {
+    build = await lire();
+  } catch {
+    // Une erreur réseau ne dit rien sur la version : on ne prétend pas qu'il n'y a rien à jour.
+    return {
+      etat: 'hors-ligne',
+      build: null,
+      message: 'Recherche de mise à jour impossible hors connexion.',
+    };
+  }
+  if (build === null) {
+    return { etat: 'illisible', build: null, message: 'Version publiée illisible. Réessayez.' };
+  }
+  if (build > localBuild) {
+    return { etat: 'disponible', build, message: `Mise à jour disponible (build ${build}).` };
+  }
+  return { etat: 'aucune', build, message: 'Aucune mise à jour disponible.' };
+}
+
+/**
  * Monte le badge et la bannière de version pour la vue MJ.
  *
  * @param {HTMLElement} container Élément conteneur du pied de panneau (footer)
@@ -53,6 +115,70 @@ export function mountGMVersionBadge(container, options = {}) {
   const transport = /** @type {any} */ (options.transport);
   /** @type {string|null} */
   let transportError = null;
+
+  // Bouton « Rechercher une mise à jour », sous le libellé de version : petit et discret,
+  // centré comme le reste de ce pied. Construit en DOM pur, stylé en ligne.
+  const checkButton = document.createElement('button');
+  checkButton.id = 'gm-version-check';
+  checkButton.type = 'button';
+  checkButton.textContent = 'Rechercher une mise à jour';
+  checkButton.style.cssText =
+    'display: block; margin: 4px auto 0; padding: 2px 10px; font: inherit; color: inherit; ' +
+    'background: transparent; border: 1px solid currentColor; border-radius: 4px; cursor: pointer; opacity: 0.85;';
+
+  const statusEl = document.createElement('p');
+  statusEl.id = 'gm-version-status';
+  statusEl.setAttribute('role', 'status');
+  statusEl.setAttribute('aria-live', 'polite');
+  statusEl.textContent = '';
+  statusEl.style.cssText = 'display: none; margin: 4px 0 0; font: inherit; color: inherit;';
+
+  // N'existe dans le DOM que tant qu'une mise à jour est disponible (cf. spec e2e).
+  const updateButton = document.createElement('button');
+  updateButton.id = 'gm-version-update';
+  updateButton.type = 'button';
+  updateButton.textContent = 'Mettre à jour';
+  updateButton.style.cssText =
+    'display: block; margin: 4px auto 0; padding: 2px 10px; font: inherit; font-weight: bold; ' +
+    'color: #d32f2f; background: transparent; border: 1px solid currentColor; border-radius: 4px; cursor: pointer;';
+
+  container.appendChild(checkButton);
+  container.appendChild(statusEl);
+
+  let rechercheEnCours = false;
+  const handleCheckClick = async () => {
+    if (rechercheEnCours) return;
+    rechercheEnCours = true;
+    checkButton.disabled = true;
+    checkButton.setAttribute('aria-busy', 'true');
+    checkButton.textContent = 'Recherche en cours…';
+    // Le verdict d'une recherche précédente ne doit pas survivre à la nouvelle.
+    container.querySelector('#gm-version-update')?.remove();
+    try {
+      const resultat = await rechercherMiseAJourCarte({ localBuild });
+      statusEl.textContent = resultat.message;
+      statusEl.style.display = '';
+      if (resultat.etat === 'disponible') {
+        container.appendChild(updateButton);
+      }
+    } finally {
+      checkButton.disabled = false;
+      checkButton.setAttribute('aria-busy', 'false');
+      checkButton.textContent = 'Rechercher une mise à jour';
+    }
+  };
+
+  let majEnCours = false;
+  const handleUpdateClick = () => {
+    if (majEnCours) return;
+    majEnCours = true;
+    updateButton.disabled = true;
+    updateButton.textContent = 'Mise à jour…';
+    void forceReloadToLatest();
+  };
+
+  checkButton.addEventListener('click', handleCheckClick);
+  updateButton.addEventListener('click', handleUpdateClick);
 
   function update() {
     const selfClientId =
@@ -129,6 +255,8 @@ export function mountGMVersionBadge(container, options = {}) {
 
   return {
     detach: () => {
+      checkButton.removeEventListener('click', handleCheckClick);
+      updateButton.removeEventListener('click', handleUpdateClick);
       unsubPresence();
       clearInterval(stalePresenceTimer);
       if (unsubTransportPresence) unsubTransportPresence();

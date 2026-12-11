@@ -214,7 +214,7 @@ rpg-map-display/                  racine du dépôt — les deux postes de déve
 │   │
 │   ├─ ui/
 │   │   ├─ networkDiagnostics.js [Tablette] incidents de session et transmission différée au MJ
-│   │   ├─ versionBadge.js        [1a] affichage MJ (permanent) / joueurs (transitoire) + mise à jour forcée
+│   │   ├─ versionBadge.js        [1a] affichage MJ (permanent) / joueurs (transitoire) + mise à jour forcée + recherche de mise à jour (vue MJ)
 │   │   ├─ gm/
 │   │   │   ├─ panel.js           [1a] panneau latéral (conteneur)
 │   │   │   ├─ importPanel.js     [1a] import UVTT + image, calibration
@@ -353,6 +353,8 @@ rpg-map-display/                  racine du dépôt — les deux postes de déve
 │   ├─ drawings.test.mjs         [G-8] dessin du MJ : simplification, schéma, store, drawing.*, aller-retour Firestore, gomme
 │   ├─ drawings.spec.mjs         [G-8] e2e MJ + tablette : publié au relâcher, caché par le fog, gomme, Tout effacer, F5
 │   ├─ marqueursOmbre.test.mjs    [O0] sept marqueurs de L'Ombre du Seigneur Démon (afflictions du livre de base p. 41-42) : ids, libellés, catégories, icônes et exemples du contrat §5
+│   ├─ versionBadge.test.mjs      [Mise à jour] lecture du build publié sans cache et comparaison au build local
+│   ├─ versionBadge.spec.mjs      [Mise à jour] bouton du pied du panneau MJ : aucune, disponible puis rechargement réel, hors connexion
 │                                      *.test.mjs → node:test (logique pure)
 │                                      *.spec.mjs → Playwright (navigateur, vrai Canvas)
 │                                      mountStage.mjs, mountTransport.mjs → sondes chargées
