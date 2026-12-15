@@ -18,12 +18,19 @@
  *   appelé APRÈS confirmation. Sans transport dedans, comme `onShowLevel` : le câblage se fait chez l'appelant.
  * @property {(levelId: string) => { tokens: number, links: number, templates: number, hasFog: boolean }} [getDeleteImpact]
  *   Ce que le retrait de cet étage emporterait, pour que la confirmation le dise en nombre.
- * @property {() => { id: string, label: string, videoUrl?: string | null }[]} [getVariants]
+ * @property {() => { id: string, label: string, videoUrl?: string | null, moment?: 'day'|'night' }[]} [getVariants]
  *   Variantes visuelles disponibles sur l'étage actif (amendement J-1). Absent = aucune variante.
  * @property {() => string | null} [getActiveVariantId]
  *   Identifiant de la variante visuelle active sur l'étage actif.
  * @property {(levelId: string, variantId: string) => Promise<ShowLevelResult|null>|ShowLevelResult|null|void} [onSelectVariant]
  *   Rappel lorsque le MJ change de variante visuelle ; rend le résultat de la publication si un transport est branché.
+ * @property {() => { key: string, label: string }[]} [getAmbiances]
+ *   Ambiances communes disponibles sur la campagne (J-9 : jour / nuit, animées ou non). Moins de 2 =
+ *   pas de sélecteur d'ambiance, et le sélecteur de variante garde toutes les variantes.
+ * @property {() => string | null} [getActiveAmbiance]
+ *   Ambiance de la variante active de l'étage affiché, ou `null` s'il porte un habillage.
+ * @property {(key: string) => Promise<ShowLevelResult|null>|ShowLevelResult|null|void} [onSelectAmbiance]
+ *   Rappel lorsque le MJ choisit une ambiance, appliquée à tous les étages qui l'ont.
  */
 
 /**
@@ -58,6 +65,10 @@ export function createLevelSelector(container, options) {
       <button id="gm-level-show" type="button" class="gm-btn--sm" title="Publie cet étage sur la tablette des joueurs">Emmener la table</button>
       <button id="gm-level-delete" type="button" class="gm-btn--ghost gm-btn--sm" title="Retire cet étage de la campagne, avec ses pions et ses liaisons">Supprimer l'étage</button>
     </div>
+    <div id="gm-ambiance-group" class="gm-level-group" hidden>
+      <span class="gm-h gm-h--inline">Ambiance</span>
+      <select id="gm-ambiance-select" aria-label="Ambiance de tous les étages" title="Jour ou nuit sur tous les étages qui l'ont (sans effet sur la vision ni le brouillard)"></select>
+    </div>
     <div id="gm-variant-group" class="gm-level-group" hidden>
       <span class="gm-h gm-h--inline">Variante</span>
       <select id="gm-variant-select" aria-label="Variante visuelle" title="Changer la variante visuelle de l'étage (sans effet sur la vision ni le brouillard)"></select>
@@ -71,6 +82,8 @@ export function createLevelSelector(container, options) {
   const deleteLevelBtn = /** @type {HTMLButtonElement} */ (container.querySelector('#gm-level-delete'));
   const variantGroup = /** @type {HTMLElement} */ (container.querySelector('#gm-variant-group'));
   const variantSelect = /** @type {HTMLSelectElement} */ (container.querySelector('#gm-variant-select'));
+  const ambianceGroup = /** @type {HTMLElement} */ (container.querySelector('#gm-ambiance-group'));
+  const ambianceSelect = /** @type {HTMLSelectElement} */ (container.querySelector('#gm-ambiance-select'));
   const levelStatus = /** @type {HTMLElement} */ (container.querySelector('#gm-level-status'));
 
   // ⛔ **Le cadenas 🔒 a été retiré par UX-10 (18/08/2026).**
@@ -123,6 +136,34 @@ export function createLevelSelector(container, options) {
         if (resultat && resultat.ok === false) {
           levelStatus.className = 'gm-err';
           levelStatus.textContent = resultat.error?.message || 'Publication de variante refusée.';
+        }
+      } catch (err) {
+        if (listeners.signal.aborted || maGeneration !== generationEnvoi) return;
+        levelStatus.className = 'gm-err';
+        levelStatus.textContent = err instanceof Error ? err.message : String(err);
+        update();
+      }
+    },
+    { signal: listeners.signal }
+  );
+
+  // ── J-9 : ambiance commune (jour / nuit), appliquée à tous les étages qui l'ont ─────────────
+  ambianceSelect.addEventListener(
+    'change',
+    async () => {
+      const cible = ambianceSelect.value;
+      if (!cible || !options.onSelectAmbiance) return;
+      const maGeneration = ++generationEnvoi;
+      try {
+        const enCours = options.onSelectAmbiance(cible);
+        levelStatus.className = 'gm-muted';
+        levelStatus.textContent = '';
+        if (!enCours) return;
+        const resultat = await enCours;
+        if (listeners.signal.aborted || maGeneration !== generationEnvoi) return;
+        if (resultat && resultat.ok === false) {
+          levelStatus.className = 'gm-err';
+          levelStatus.textContent = resultat.error?.message || "Publication de l'ambiance refusée.";
         }
       } catch (err) {
         if (listeners.signal.aborted || maGeneration !== generationEnvoi) return;
@@ -251,11 +292,20 @@ export function createLevelSelector(container, options) {
     // Un seul étage ET moins de 2 variantes : la barre n'apporte rien, elle disparaît.
     // Dès qu'un étage unique porte >= 2 variantes, seul le sélecteur de variante apparaît.
     const aPlusieursEtages = etages.length > 1;
-    const variantes = options.getVariants?.() ?? [];
-    const aVariantes = variantes.length >= 2;
+    const toutesVariantes = options.getVariants?.() ?? [];
+    // J-9 : dès que la campagne offre au moins deux ambiances, jour / nuit passent dans leur propre
+    // sélecteur (tous les étages) et celui de variante ne garde que les habillages de l'étage.
+    const ambiances = options.getAmbiances?.() ?? [];
+    const aAmbiances = ambiances.length >= 2;
+    const habillages = aAmbiances ? toutesVariantes.filter((v) => !v.moment) : toutesVariantes;
+    const variantes = aAmbiances
+      ? [{ id: '', label: '— (selon l’ambiance)' }, ...habillages]
+      : habillages;
+    const aVariantes = aAmbiances ? habillages.length >= 1 : variantes.length >= 2;
     levelGroup.hidden = !aPlusieursEtages;
+    ambianceGroup.hidden = !aAmbiances;
     variantGroup.hidden = !aVariantes;
-    container.hidden = !aPlusieursEtages && !aVariantes;
+    container.hidden = !aPlusieursEtages && !aVariantes && !aAmbiances;
     deleteLevelBtn.disabled = etages.length <= 1;
     deleteLevelBtn.title =
       etages.length <= 1
@@ -278,6 +328,28 @@ export function createLevelSelector(container, options) {
     }
     if (actif && levelSelect.value !== actif) levelSelect.value = actif;
 
+    if (aAmbiances) {
+      const signatureAmbiances = JSON.stringify(ambiances.map((a) => [a.key, a.label]));
+      if (ambianceSelect.dataset.signature !== signatureAmbiances) {
+        ambianceSelect.dataset.signature = signatureAmbiances;
+        const vide = document.createElement('option');
+        vide.value = '';
+        vide.textContent = '—';
+        vide.disabled = true;
+        ambianceSelect.replaceChildren(
+          vide,
+          ...ambiances.map((a) => {
+            const opt = document.createElement('option');
+            opt.value = a.key;
+            opt.textContent = a.label;
+            return opt;
+          })
+        );
+      }
+      const ambianceActive = options.getActiveAmbiance?.() ?? '';
+      if (ambianceSelect.value !== ambianceActive) ambianceSelect.value = ambianceActive;
+    }
+
     if (aVariantes) {
       const signatureVariantes = JSON.stringify(variantes.map((v) => [v.id, v.label]));
       if (variantSelect.dataset.signature !== signatureVariantes) {
@@ -287,13 +359,16 @@ export function createLevelSelector(container, options) {
             const opt = document.createElement('option');
             opt.value = v.id;
             opt.textContent = v.label || v.id;
+            // L'entrée « selon l'ambiance » se quitte par un habillage, s'y revient par l'ambiance.
+            if (v.id === '') opt.disabled = true;
             return opt;
           })
         );
       }
       const varianteActive = options.getActiveVariantId?.() ?? null;
-      if (varianteActive && variantSelect.value !== varianteActive) {
-        variantSelect.value = varianteActive;
+      const valeur = aAmbiances && !habillages.some((v) => v.id === varianteActive) ? '' : varianteActive;
+      if (valeur !== null && variantSelect.value !== valeur) {
+        variantSelect.value = valeur;
       }
     }
   }

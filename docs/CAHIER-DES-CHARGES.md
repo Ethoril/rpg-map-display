@@ -1271,6 +1271,23 @@ réécrit par `saveSnapshot` à chaque mutation.
 > `activeVariantId?: string | null`. Leur absence dans une campagne existante reste valide et
 > rétrocompatible : rien n'est réécrit si un étage ne déclare pas de variantes.
 
+> **Amendement J-9 (15/12/2026) — ambiance commune, décor par étage.** Arbitré par le mainteneur
+> (section J de `docs/QUESTIONS-EN-ATTENTE.md`). Le jour et la nuit ne sont plus des variantes
+> d'un seul étage mais une **ambiance commune** :
+>
+> - **champ facultatif `LevelVariant.moment`** : `'day'` ou `'night'`, lu dans le nom du fichier
+>   source (`-day`, `-night`), jamais deviné ; absent = **habillage** propre à l'étage (hiver,
+>   inondation, vue toits…). Une variante avec `moment` et `videoUrl` forme l'ambiance animée
+>   correspondante. Absent d'une campagne existante, il se lit comme vide, sans réécriture ;
+> - **côté MJ**, un sélecteur « Ambiance » applique le moment choisi à **tous les étages** qui en
+>   ont une variante ; un étage qui ne l'a pas garde la sienne. Le sélecteur « Variante » ne montre
+>   plus que les habillages de l'étage affiché. Aucune UI côté joueurs ;
+> - **réseau inchangé** : un `level.variant` par étage concerné, aucun nouvel événement, contrat
+>   de liaison inchangé ;
+> - ⚠ **règle provisoire** (combinaison habillage + ambiance non encore tranchée) : choisir une
+>   ambiance remplace l'habillage par la variante de ce moment ; choisir un habillage ne touche que
+>   l'étage affiché. Règle isolée dans `variantForAmbiance` (`js/core/schema.js`).
+
 ### Règles
 
 **Concurrence : dernière écriture gagne.** Le modèle discret (§5.3bis) supprime la prise

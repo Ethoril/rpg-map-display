@@ -9,6 +9,8 @@ import {
   createToken,
   validateCampaign,
   normalizeLevel,
+  ambianceKeyOf,
+  planAmbiance,
 } from '../js/core/schema.js';
 import * as store from '../js/state/store.js';
 import { applyNetworkEvent } from '../js/app/networkEvents.js';
@@ -142,6 +144,48 @@ test('J-1 schéma : variants valides (fixe, WebM, cutoutImageUrl) et refus des f
       `cutoutImageUrl ${mauvaise} doit être refusée`
     );
   }
+});
+
+test('J-9 ambiance commune : moment validé, clé d’ambiance, plan appliqué à tous les étages qui l’ont', () => {
+  /** @param {string} id @param {string} prefix @param {boolean} [avecNuit] */
+  const etage = (id, prefix, avecNuit = true) =>
+    makeVariantLevel({
+      id,
+      imageUrl: `${prefix}-day.webp`,
+      variants: [
+        { id: `${prefix}-day`, label: 'Jour', imageUrl: `${prefix}-day.webp`, videoUrl: null, moment: 'day' },
+        ...(avecNuit ? [{ id: 'night', label: 'Nuit', imageUrl: `${prefix}-night.webp`, videoUrl: null, moment: /** @type {const} */ ('night') }] : []),
+        { id: 'day-webm', label: 'Jour (animé)', imageUrl: `${prefix}-day.webp`, videoUrl: `${prefix}-day.webm`, moment: 'day' },
+        { id: 'winter', label: 'Hiver', imageUrl: `${prefix}-winter.webp`, videoUrl: null },
+      ],
+      activeVariantId: `${prefix}-day`,
+    });
+  const rdc = etage('rdc', 'r');
+  const e2 = etage('e2', 'a');
+  const e3 = etage('e3', 'b', false);
+  const c = createCampaign({ levels: [rdc, e2, e3] });
+  assert.deepEqual(validateCampaign(c), []);
+
+  // Champ facultatif : absent = habillage ; une valeur hors jour/nuit est refusée.
+  const mauvais = makeVariantLevel({
+    variants: [{ id: 'x', label: 'X', imageUrl: 'maps/generated/ext-day.webp', videoUrl: null, moment: /** @type {any} */ ('midi') }],
+    activeVariantId: 'x',
+  });
+  assert.ok(validateCampaign(createCampaign({ levels: [mauvais] })).some((e) => e.includes('moment')));
+
+  assert.equal(ambianceKeyOf(rdc.variants?.[0]), 'day');
+  assert.equal(ambianceKeyOf(rdc.variants?.[2]), 'day-anim', 'une variante animée a sa propre ambiance');
+  assert.equal(ambianceKeyOf(rdc.variants?.[3]), null, 'un habillage n’a pas d’ambiance');
+
+  // Nuit : RDC et étage 2 basculent ; l'étage 3 qui n'a pas de nuit garde la sienne.
+  assert.deepEqual(planAmbiance(c, 'night'), [
+    { levelId: 'rdc', variantId: 'night' },
+    { levelId: 'e2', variantId: 'night' },
+  ]);
+  // Jour : rien à faire là où le jour est déjà actif ; un habillage est remplacé (règle provisoire).
+  c.levels[1].activeVariantId = 'winter';
+  assert.deepEqual(planAmbiance(c, 'day'), [{ levelId: 'e2', variantId: 'a-day' }]);
+  assert.deepEqual(planAmbiance(c, 'night-anim'), [], 'ambiance absente partout : aucun changement');
 });
 
 test('J-1 normalizeLevel : déduit activeVariantId si absent, sans masquer une valeur explicite invalide', () => {

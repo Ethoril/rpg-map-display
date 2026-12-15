@@ -398,4 +398,75 @@ test.describe('J-1 — Variantes visuelles à la volée (MJ + Tablette)', () => 
     await expect(pageSingle.locator('#gm-variant-select')).toBeVisible();
     await ctxSingle.close();
   });
+
+  test('J-9 ambiance commune : « Nuit » bascule tous les étages qui l’ont, l’habillage reste propre à l’étage', async ({
+    browser,
+  }) => {
+    const snap = makeSnapshot({ multiLevel: true });
+    const [ext, etage] = /** @type {any[]} */ (snap.campaign.levels);
+    ext.variants = [
+      { id: 'original-day', label: 'Original (Jour)', imageUrl: 'maps/generated/var-day.webp', videoUrl: null, moment: 'day' },
+      { id: 'night', label: 'Nuit', imageUrl: 'maps/generated/var-night.webp', videoUrl: null, moment: 'night' },
+      { id: 'day-webm', label: 'Jour (animé)', imageUrl: 'maps/generated/var-day.webp', videoUrl: 'maps/generated/var-day.webm', moment: 'day' },
+      { id: 'winter', label: 'Hiver', imageUrl: 'maps/generated/var-night.webp', videoUrl: null },
+    ];
+    etage.variants = [
+      { id: 'etage-day', label: 'Original (Jour)', imageUrl: 'maps/generated/var-day.webp', videoUrl: null, moment: 'day' },
+      { id: 'night', label: 'Nuit', imageUrl: 'maps/generated/var-night.webp', videoUrl: null, moment: 'night' },
+    ];
+    etage.activeVariantId = 'etage-day';
+
+    const context = await browser.newContext({ viewport: { width: 1024, height: 900 } });
+    await installerRoutesMedias(context);
+    const sessionId = `amb-${Date.now()}`;
+    const gm = await context.newPage();
+    const player = await context.newPage();
+    /** @type {string[]} */
+    const erreurs = [];
+    gm.on('pageerror', (e) => erreurs.push(`gm: ${e.message}`));
+    player.on('pageerror', (e) => erreurs.push(`player: ${e.message}`));
+    await installBrowserTransport(gm, sessionId, snap);
+    await installBrowserTransport(player, sessionId, snap);
+    await Promise.all([gm.goto(`/gm.html?session=${sessionId}`), player.goto(`/player.html?session=${sessionId}`)]);
+    await Promise.all([waitForApp(gm), waitForApp(player)]);
+
+    await expect(gm.locator('#gm-ambiance-select')).toBeVisible();
+    const optionsAmbiance = await gm.locator('#gm-ambiance-select option:not([disabled])').evaluateAll((os) =>
+      os.map((o) => /** @type {HTMLOptionElement} */ (o).value)
+    );
+    expect(optionsAmbiance).toEqual(['day', 'night', 'day-anim']);
+    const optionsVariante = await gm.locator('#gm-variant-select option').evaluateAll((os) =>
+      os.map((o) => /** @type {HTMLOptionElement} */ (o).value)
+    );
+    expect(optionsVariante, 'jour / nuit quittent le sélecteur de variante').toEqual(['', 'winter']);
+
+    const variantesActives = (/** @type {import('@playwright/test').Page} */ page) =>
+      page.evaluate(async () => {
+        const store = await import('../js/state/store.js');
+        return store.getCampaign()?.levels.map((l) => l.activeVariantId ?? null);
+      });
+
+    await gm.selectOption('#gm-ambiance-select', 'night');
+    await expect.poll(() => variantesActives(gm)).toEqual(['night', 'night']);
+    await expect.poll(() => variantesActives(player), { timeout: 8000 }).toEqual(['night', 'night']);
+    await expect(gm.locator('#gm-variant-select')).toHaveValue('');
+
+    // Un habillage ne touche que l'étage affiché ; l'ambiance n'en a plus.
+    await gm.selectOption('#gm-variant-select', 'winter');
+    await expect.poll(() => variantesActives(player), { timeout: 8000 }).toEqual(['winter', 'night']);
+    await expect(gm.locator('#gm-ambiance-select')).toHaveValue('');
+
+    // Retour au jour : l'habillage est remplacé (règle provisoire J-9), sur tous les étages.
+    await gm.selectOption('#gm-ambiance-select', 'day');
+    await expect.poll(() => variantesActives(player), { timeout: 8000 }).toEqual(['original-day', 'etage-day']);
+
+    const mesure = await gm.evaluate(() => {
+      const topbar = /** @type {HTMLElement} */ (document.getElementById('gm-topbar'));
+      return { scroll: topbar.scrollWidth, client: topbar.clientWidth };
+    });
+    expect(mesure.scroll, 'topbar 1024 px déborde avec le sélecteur d’ambiance').toBeLessThanOrEqual(mesure.client);
+    await expect(player.locator('#gm-ambiance-select')).toHaveCount(0);
+    expect(erreurs).toEqual([]);
+    await context.close();
+  });
 });

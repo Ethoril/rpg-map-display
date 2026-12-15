@@ -19,7 +19,13 @@ import {
   TOKEN_TORCH_DEFAULT,
   VISION_MAX_RANGE_CELLS,
 } from '../../core/constants.js';
-import { isStatusMarker, isLinkedToken, displayImageUrl } from '../../core/schema.js';
+import {
+  isStatusMarker,
+  isLinkedToken,
+  displayImageUrl,
+  ambianceKeyOf,
+  planAmbiance,
+} from '../../core/schema.js';
 import { cellDimensionsForGridType, hexShiftXForGridType, footprintsAdjacent, gridFor } from '../../grid/index.js';
 import { tokenRingColor } from '../../render/layers/tokens.js';
 import { attachedTemplateOrigin } from '../../render/layers/templates.js';
@@ -2811,6 +2817,47 @@ export function createGMPanel(container, options = {}) {
                 by: 'gm',
               })
             : null;
+        },
+        // J-9 : ambiance commune (jour / nuit, animée ou non) sur tous les étages qui l'ont.
+        getAmbiances: () => {
+          /** @type {Set<string>} */
+          const cles = new Set();
+          for (const level of store.getCampaign()?.levels ?? []) {
+            for (const v of level.variants ?? []) {
+              const cle = ambianceKeyOf(v);
+              if (cle) cles.add(cle);
+            }
+          }
+          /** @type {Record<string, string>} */
+          const libelles = { day: 'Jour', night: 'Nuit', 'day-anim': 'Jour (animé)', 'night-anim': 'Nuit (animé)' };
+          return ['day', 'night', 'day-anim', 'night-anim']
+            .filter((cle) => cles.has(cle))
+            .map((key) => ({ key, label: libelles[key] }));
+        },
+        getActiveAmbiance: () => {
+          const actif = store.getRenderSnapshot().activeLevel;
+          const variante = actif?.variants?.find((v) => v.id === actif.activeVariantId);
+          return ambianceKeyOf(variante);
+        },
+        onSelectAmbiance: (key) => {
+          options.onVariantChanged?.();
+          // Un `level.variant` par étage concerné : aucun nouvel événement (contrat inchangé).
+          const publications = [];
+          for (const { levelId, variantId } of planAmbiance(store.getCampaign(), key)) {
+            if (!store.setLevelVariant(levelId, variantId) || !transport) continue;
+            publications.push(
+              transport.publish({
+                type: 'level.variant',
+                payload: { levelId, variantId },
+                at: Date.now(),
+                by: 'gm',
+              })
+            );
+          }
+          if (publications.length === 0) return null;
+          return Promise.all(publications).then(
+            (resultats) => resultats.find((r) => r && r.ok === false) ?? resultats[0]
+          );
         },
       })
     : null;

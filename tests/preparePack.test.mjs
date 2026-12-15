@@ -258,6 +258,10 @@ test('J-3 mode uvtt-packs : multi-étages, variantes ZIP, découpes hors variant
     path.join(racine, 'fixtures', 'videos', 'diag-court.webm'),
     path.join(packDir, 'original-day-HD.webm')
   );
+  fs.copyFileSync(
+    path.join(racine, 'fixtures', 'videos', 'diag-court.webm'),
+    path.join(packDir, 'interior-floor-01-day-HD.webm')
+  );
   fs.writeFileSync(
     path.join(packDir, 'Demo_Village_10x8_Gridless.zip'),
     buildMinimalZip([
@@ -332,10 +336,15 @@ test('J-3 mode uvtt-packs : multi-étages, variantes ZIP, découpes hors variant
   assert.equal(rdc.activeVariantId, 'interior-floor-01-day', 'la base s’ouvre sur sa propre image, toits retirés');
   assert.deepEqual(
     rdc.variants.map((/** @type {any} */ v) => v.id),
-    ['interior-floor-01-day', 'night', 'toits-original-day', 'toits-night', 'toits-rain', 'toits-day-webm'],
+    ['interior-floor-01-day', 'night', 'day-webm', 'toits-original-day', 'toits-night', 'toits-rain', 'toits-day-webm'],
     'variantes propres de la base, puis la vue toits et ses habillages, sans collision d’identifiant'
   );
   assert.equal(rdc.walls.length, 1, 'les murs restent ceux du rez-de-chaussée (variante purement visuelle)');
+  // J-9 : moment lu dans le nom (-day, -night), jamais deviné ; la vue toits reste un habillage.
+  assert.deepEqual(
+    rdc.variants.map((/** @type {any} */ v) => v.moment ?? null),
+    ['day', 'night', 'day', null, null, null, null]
+  );
   const toitsWebm = rdc.variants.find((/** @type {any} */ v) => v.id === 'toits-day-webm');
   const toitsJour = rdc.variants.find((/** @type {any} */ v) => v.id === 'toits-original-day');
   assert.equal(toitsWebm.imageUrl, toitsJour.imageUrl, 'le WebM des toits réutilise l’image fixe des toits en poster');
@@ -347,6 +356,8 @@ test('J-3 mode uvtt-packs : multi-étages, variantes ZIP, découpes hors variant
   const floor3 = scene.levels.find((/** @type {any} */ l) => l.id === 'interior-floor-03-day');
   assert.equal(floor2.stackOverLevelId, 'interior-floor-01-day', 'l’étage 2 s’empile sur le rez-de-chaussée');
   assert.equal(floor3.stackOverLevelId, 'interior-floor-02-day', 'l’étage 3 s’empile sur l’étage 2');
+  const basementVar = scene.levels.find((/** @type {any} */ l) => l.id === 'basement-day');
+  assert.equal(basementVar.variants, undefined, 'un étage à variante unique n’a pas de liste de variantes');
   assert.equal(floor2.cutoutImageUrl, floor2.variants?.[0]?.cutoutImageUrl ?? floor2.cutoutImageUrl);
   assert.match(floor2.cutoutImageUrl, /^[0-9a-f]{24}\.webp$/);
 

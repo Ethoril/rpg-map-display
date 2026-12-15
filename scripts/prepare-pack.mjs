@@ -491,6 +491,17 @@ export function classifyPackUvtts(uvttFileNames) {
 }
 
 /**
+ * Moment de la journée (J-9) lu dans une clé de variante Czepeku : `day` ou `night` exactement,
+ * rien d'autre n'est deviné (`dawn`, `rain`… restent des habillages).
+ *
+ * @param {string} key
+ * @returns {{ moment?: 'day'|'night' }}
+ */
+export function momentFromVariantKey(key) {
+  return key === 'day' || key === 'night' ? { moment: key } : {};
+}
+
+/**
  * Géométrie déclarée d'un `.uvtt` (taille, origine, résolution), pour comparer deux étages.
  *
  * @param {string} rawJson contenu du `.uvtt`
@@ -564,6 +575,7 @@ export function mergeRoofVariantsIntoBase(base, roof) {
     let id = `toits-${v.id}`;
     for (let i = 2; ids.has(id); i++) id = `toits-${v.id}-${i}`;
     ids.add(id);
+    // Sans `moment` : la vue toits est un habillage du RDC, jamais choisie par l'ambiance (J-9).
     return { id, label: `Toits — ${v.label}`, imageUrl: v.imageUrl, videoUrl: v.videoUrl ?? null };
   });
   base.variants = [...own, ...roofVariants];
@@ -1023,6 +1035,7 @@ async function prepareUvttPacks(manifest) {
           label: `Original (${humanizeLabel(originTimeSuffix)})`,
           imageUrl: baseWebpName,
           videoUrl: null,
+          ...momentFromVariantKey(originTimeSuffix),
         },
       ];
       /** @type {Map<string, import('../js/core/types.js').LevelVariant>} */
@@ -1107,6 +1120,7 @@ async function prepareUvttPacks(manifest) {
           label: humanizeLabel(varKey),
           imageUrl: varWebpName,
           videoUrl: null,
+          ...momentFromVariantKey(varKey),
           ...(cutoutsByKey.has(varKey) ? { cutoutImageUrl: cutoutsByKey.get(varKey) } : {}),
         };
         variants.push(variant);
@@ -1153,6 +1167,7 @@ async function prepareUvttPacks(manifest) {
           label: `${humanizeLabel(webm.variantKey)} (animé)`,
           imageUrl: posterName,
           videoUrl: webmName,
+          ...momentFromVariantKey(webm.variantKey),
           ...(fixedMatch?.cutoutImageUrl ? { cutoutImageUrl: fixedMatch.cutoutImageUrl } : {}),
         });
       }

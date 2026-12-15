@@ -123,6 +123,9 @@
  * @property {string} imageUrl Image fixe ou poster du fond animé (URL persistable)
  * @property {string|null} [videoUrl] Fond animé WebM optionnel ; `null` ou absent = variante fixe
  * @property {string|null} [cutoutImageUrl] Optionnel (Chantier C) : découpe WebP alpha pour l'empilement
+ * @property {'day'|'night'} [moment] Optionnel (J-9) : moment de la journée que montre la variante.
+ *   Une variante qui en porte un relève de l'ambiance commune (jour / nuit, animée si `videoUrl`) ;
+ *   absent = habillage propre à l'étage (hiver, inondation…). Jamais deviné.
  */
 
 /**

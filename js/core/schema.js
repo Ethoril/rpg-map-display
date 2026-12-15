@@ -37,6 +37,7 @@ export function identifiantAleatoire() {
 /**
  * @typedef {import('./types.js').Campaign} Campaign
  * @typedef {import('./types.js').Level} Level
+ * @typedef {import('./types.js').LevelVariant} LevelVariant
  * @typedef {import('./types.js').Token} Token
  */
 
@@ -1084,6 +1085,9 @@ export function validateCampaign(campaign) {
                 `${vPrefix} : cutoutImageUrl non persistable (URL relative, HTTPS ou null attendue)`
               );
             }
+            if (variant.moment !== undefined && variant.moment !== 'day' && variant.moment !== 'night') {
+              errors.push(`${vPrefix} : moment doit valoir "day" ou "night" (ou être absent)`);
+            }
           });
         }
       }
@@ -1765,4 +1769,52 @@ export function resolveLevelStack(campaign, activeLevelId) {
   }
 
   return reversed.reverse();
+}
+
+// ── J-9 (15/12/2026) : ambiance commune, décor par étage ─────────────────────────────────────
+
+/**
+ * Clé d'ambiance d'une variante (`day`, `night`, `day-anim`, `night-anim`), ou `null` pour
+ * un habillage propre à l'étage (variante sans `moment`).
+ *
+ * @param {LevelVariant|null|undefined} variant
+ * @returns {string|null}
+ */
+export function ambianceKeyOf(variant) {
+  if (!variant || (variant.moment !== 'day' && variant.moment !== 'night')) return null;
+  return variant.videoUrl ? `${variant.moment}-anim` : variant.moment;
+}
+
+/**
+ * ⭐ **Règle de combinaison habillage + ambiance — provisoire, isolée ici exprès.** Le mainteneur
+ * n'a pas encore tranché ce que devient un habillage (pluie, hiver…) quand on change d'ambiance.
+ * En attendant, le comportement le plus simple et réversible : l'étage prend sa propre variante de
+ * cette ambiance, qui remplace l'habillage ; un étage qui n'a pas cette ambiance garde la sienne.
+ *
+ * @param {Level} level
+ * @param {string} ambianceKey
+ * @returns {string|null} variante à activer, ou `null` si l'étage n'a pas cette ambiance
+ */
+export function variantForAmbiance(level, ambianceKey) {
+  const found = (level.variants ?? []).find((v) => ambianceKeyOf(v) === ambianceKey);
+  return found ? found.id : null;
+}
+
+/**
+ * Variantes à activer, étage par étage, pour appliquer une ambiance à **tous les étages** de la
+ * campagne (J-9). Aucun nouvel événement réseau : l'appelant publie un `level.variant` par entrée.
+ *
+ * @param {Campaign|null|undefined} campaign
+ * @param {string} ambianceKey
+ * @returns {{ levelId: string, variantId: string }[]}
+ */
+export function planAmbiance(campaign, ambianceKey) {
+  if (!campaign || !Array.isArray(campaign.levels)) return [];
+  /** @type {{ levelId: string, variantId: string }[]} */
+  const plan = [];
+  for (const level of campaign.levels) {
+    const variantId = variantForAmbiance(level, ambianceKey);
+    if (variantId && variantId !== level.activeVariantId) plan.push({ levelId: level.id, variantId });
+  }
+  return plan;
 }
