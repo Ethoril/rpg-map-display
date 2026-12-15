@@ -2173,3 +2173,18 @@ amendement doit passer par le mainteneur, pas de dépôt à dépôt.
 > - **J-7 / D7 — Différenciation visuelle des étages inférieurs (Chantier C / Lot 2)** :
 >   **option A** — léger voile / désaturation sur les étages inférieurs (`< actif`) pour lire
 >   l'altitude d'un coup d'œil sur TV et tablette.
+>
+> ## ✅ TRANCHÉ le 15/12/2026 au soir — après le test en réseau local (tablette + TV)
+>
+> - **J-2 / D2 — Qualité WebP** : **q80**. Petits ralentissements sur la tablette, aucun défaut de
+>   qualité visible ; q90 ralentit davantage pour un écart à peine perceptible.
+> - **J-8 — Ordre des étages Czepeku** : quand `interior-floor-01` couvre exactement la même carte
+>   que `original` (même taille, même origine, même résolution), c'est **le vrai rez-de-chaussée**
+>   (cour comprise, toits retirés, portes extérieures) : il devient **la base de la pile**, les
+>   étages 02, 03… s'empilent au-dessus. La vue `original` (toits) **n'est plus un étage** : elle
+>   et ses habillages deviennent des **variantes visuelles du rez-de-chaussée** (identifiants
+>   `toits-…`, murs et portes du rez-de-chaussée inchangés). Géométrie différente : rien n'est
+>   deviné, l'ordre précédent est conservé. Les sous-sols restent hors pile.
+> - **J-9 — Jour/nuit** : **ambiance commune, décor par étage** — le moment (jour / nuit, animé)
+>   devient un réglage unique appliqué à toute la pile ; les autres variantes (hiver, inondation…)
+>   restent propres à chaque étage.

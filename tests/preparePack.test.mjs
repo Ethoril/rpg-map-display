@@ -16,6 +16,8 @@ import {
   isCutoutFileName,
   stripPackAssetPrefix,
   matchSuffixToGroup,
+  promoteGroundFloorUnderRoofs,
+  mergeRoofVariantsIntoBase,
 } from '../scripts/prepare-pack.mjs';
 import { validateCampaign } from '../js/core/schema.js';
 import { validateCatalog } from '../js/import/catalog.js';
@@ -192,6 +194,37 @@ test('J-3 classification UVTT, découpes alpha et appariement de variantes ZIP/W
   assert.deepEqual(matchSuffixToGroup('fortified', groups), { groupKey: 'fortified', variantKey: 'fortified' });
 });
 
+test('ordre Czepeku (15/12) : le RDC aligné devient la base, rien deviné si la géométrie diffère', () => {
+  const floors = [
+    { file: 'original-day.uvtt', stem: 'original-day', groupKey: 'original', rank: 0 },
+    { file: 'interior-floor-01-day.uvtt', stem: 'interior-floor-01-day', groupKey: 'interior-floor-01', rank: 1 },
+    { file: 'interior-floor-02-day.uvtt', stem: 'interior-floor-02-day', groupKey: 'interior-floor-02', rank: 2 },
+  ];
+  const res = { sizeX: 33, sizeY: 46, originX: 0, originY: 0, ppg: 140 };
+  const promu = promoteGroundFloorUnderRoofs(floors, () => res);
+  assert.equal(promu.roof?.groupKey, 'original');
+  assert.deepEqual(promu.floors.map((f) => [f.groupKey, f.rank]), [['interior-floor-01', 0], ['interior-floor-02', 2]]);
+
+  for (const k of /** @type {const} */ (['sizeX', 'sizeY', 'originX', 'originY', 'ppg'])) {
+    const autre = promoteGroundFloorUnderRoofs(floors, (file) =>
+      file.startsWith('interior-floor-01') ? { ...res, [k]: res[k] + 1 } : res
+    );
+    assert.equal(autre.roof, null, `géométrie différente (${k}) : ordre inchangé`);
+    assert.equal(autre.floors, floors);
+  }
+  assert.equal(promoteGroundFloorUnderRoofs(floors, () => null).roof, null, 'géométrie illisible : ordre inchangé');
+  assert.equal(promoteGroundFloorUnderRoofs(floors.slice(1), () => res).roof, null, 'sans vue toits : ordre inchangé');
+
+  /** @type {any} */
+  const base = { id: 'f1', imageUrl: 'a.webp', videoUrl: null, variants: [{ id: 'f1', label: 'O', imageUrl: 'a.webp', videoUrl: null }, { id: 'night', label: 'N', imageUrl: 'b.webp', videoUrl: null }], activeVariantId: 'f1' };
+  /** @type {any} */
+  const toit = { id: 'o', imageUrl: 'c.webp', videoUrl: null, variants: [{ id: 'o', label: 'O', imageUrl: 'c.webp', videoUrl: null, cutoutImageUrl: 'x.webp' }, { id: 'night', label: 'N', imageUrl: 'd.webp', videoUrl: null }] };
+  mergeRoofVariantsIntoBase(base, toit);
+  assert.deepEqual(base.variants.map((/** @type {any} */ v) => v.id), ['f1', 'night', 'toits-o', 'toits-night']);
+  assert.equal(base.variants[2].cutoutImageUrl, undefined);
+  assert.equal(base.activeVariantId, 'f1');
+});
+
 test('J-3 mode uvtt-packs : multi-étages, variantes ZIP, découpes hors variantes plein cadre, WebM et liaisons préservées', async () => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'pack-uvtt-'));
   const source = path.join(base, 'source');
@@ -217,6 +250,8 @@ test('J-3 mode uvtt-packs : multi-étages, variantes ZIP, découpes hors variant
 
   fs.writeFileSync(path.join(packDir, 'original-day.uvtt'), makeUvtt());
   fs.writeFileSync(path.join(packDir, 'interior-floor-01-day.uvtt'), makeUvtt());
+  fs.writeFileSync(path.join(packDir, 'interior-floor-02-day.uvtt'), makeUvtt());
+  fs.writeFileSync(path.join(packDir, 'interior-floor-03-day.uvtt'), makeUvtt());
   fs.writeFileSync(path.join(packDir, 'basement-day.uvtt'), makeUvtt());
   fs.writeFileSync(path.join(packDir, 'fortified.uvtt'), makeUvtt());
   fs.copyFileSync(
@@ -231,6 +266,8 @@ test('J-3 mode uvtt-packs : multi-étages, variantes ZIP, découpes hors variant
       { name: 'GL_DemoVillage_Rain.webp', data: imgBuf },
       { name: 'GL_DemoVillage_Interior_Floor_01_Day_Tile.png', data: imgBuf },
       { name: 'GL_DemoVillage_Interior_Floor_01_Night.webp', data: imgBuf },
+      { name: 'GL_DemoVillage_Interior_Floor_02_Day_Tile.png', data: imgBuf },
+      { name: 'GL_DemoVillage_Interior_Floor_03_Day_Tile.png', data: imgBuf },
       { name: 'GL_DemoVillage_Basement_Day_Tile.png', data: imgBuf },
     ])
   );
@@ -241,7 +278,7 @@ test('J-3 mode uvtt-packs : multi-étages, variantes ZIP, découpes hors variant
         id: 'escalier-1',
         kind: 'stairs',
         label: 'Auberge',
-        a: { levelId: 'original-day', at: { cellX: 2, cellY: 2 } },
+        a: { levelId: 'basement-day', at: { cellX: 2, cellY: 2 } },
         b: { levelId: 'interior-floor-01-day', at: { cellX: 2, cellY: 2 } },
         bidirectional: true,
         gmOnly: false,
@@ -267,9 +304,9 @@ test('J-3 mode uvtt-packs : multi-étages, variantes ZIP, découpes hors variant
 
   const principale = catalog.maps.find((/** @type {any} */ m) => m.name === 'Demo Village');
   assert.ok(principale);
-  assert.equal(principale.levelCount, 3);
+  assert.equal(principale.levelCount, 4, 'sous-sol, RDC, étages 2 et 3 — la vue toits n’est plus un étage');
   assert.equal(principale.features.animated, true);
-  assert.equal(principale.levels.length, 3);
+  assert.equal(principale.levels.length, 4);
 
   // Aucun nom clair dans les fichiers générés (I-5)
   for (const f of fs.readdirSync(output)) {
@@ -280,31 +317,38 @@ test('J-3 mode uvtt-packs : multi-étages, variantes ZIP, découpes hors variant
   assert.deepEqual(validateCampaign(scene), []);
   assert.equal(scene.links.length, 1, 'les liaisons manuelles survivent à la préparation');
 
-  const ext = scene.levels.find((/** @type {any} */ l) => l.id === 'original-day');
-  assert.ok(ext);
-  assert.equal(ext.id, 'original-day');
-  assert.equal(ext.stackOverLevelId, undefined, 'le rez-de-chaussée ne s’empile sur rien');
-  assert.equal(ext.ambient.level, 1, 'ambianceDepuisImage propose Jour sur l’image claire');
-  assert.equal(ext.activeVariantId, 'original-day');
+  // Arbitrage du 15/12/2026 : `interior-floor-01` aligné sur `original` = vrai rez-de-chaussée ;
+  // la vue toits n'est plus un étage mais des variantes visuelles de la base.
+  assert.equal(scene.levels.find((/** @type {any} */ l) => l.id === 'original-day'), undefined, 'la vue toits n’est pas un étage');
   assert.deepEqual(
-    ext.variants.map((/** @type {any} */ v) => v.id),
-    ['original-day', 'night', 'rain', 'day-webm'],
-    'origine en entrée 0, pas de doublon de Original_Day, WebM attaché'
+    scene.levels.map((/** @type {any} */ l) => l.id),
+    ['basement-day', 'interior-floor-01-day', 'interior-floor-02-day', 'interior-floor-03-day']
   );
-  assert.equal(ext.variants[3].imageUrl, ext.variants[0].imageUrl, 'le WebM réutilise l’image fixe correspondante en poster');
-  assert.match(ext.variants[3].videoUrl, /^[0-9a-f]{24}\.webm$/);
+  const rdc = scene.levels.find((/** @type {any} */ l) => l.id === 'interior-floor-01-day');
+  assert.ok(rdc);
+  assert.equal(rdc.name, 'Rez-de-chaussée');
+  assert.equal(rdc.stackOverLevelId, undefined, 'le rez-de-chaussée est la base de la pile');
+  assert.equal(rdc.ambient.level, 1, 'ambianceDepuisImage propose Jour sur l’image claire');
+  assert.equal(rdc.activeVariantId, 'interior-floor-01-day', 'la base s’ouvre sur sa propre image, toits retirés');
+  assert.deepEqual(
+    rdc.variants.map((/** @type {any} */ v) => v.id),
+    ['interior-floor-01-day', 'night', 'toits-original-day', 'toits-night', 'toits-rain', 'toits-day-webm'],
+    'variantes propres de la base, puis la vue toits et ses habillages, sans collision d’identifiant'
+  );
+  assert.equal(rdc.walls.length, 1, 'les murs restent ceux du rez-de-chaussée (variante purement visuelle)');
+  const toitsWebm = rdc.variants.find((/** @type {any} */ v) => v.id === 'toits-day-webm');
+  const toitsJour = rdc.variants.find((/** @type {any} */ v) => v.id === 'toits-original-day');
+  assert.equal(toitsWebm.imageUrl, toitsJour.imageUrl, 'le WebM des toits réutilise l’image fixe des toits en poster');
+  assert.match(toitsWebm.videoUrl, /^[0-9a-f]{24}\.webm$/);
+  assert.equal(toitsJour.cutoutImageUrl, undefined, 'une variante toits ne porte aucune découpe');
+  assert.match(rdc.variants[0].cutoutImageUrl, /^[0-9a-f]{24}\.webp$/, 'la découpe _Tile.png reste hors des variantes plein cadre');
 
-  const floor1 = scene.levels.find((/** @type {any} */ l) => l.id === 'interior-floor-01-day');
-  assert.ok(floor1);
-  assert.equal(floor1.id, 'interior-floor-01-day');
-  assert.deepEqual(
-    floor1.variants.map((/** @type {any} */ v) => v.id),
-    ['interior-floor-01-day', 'night'],
-    'la découpe _Tile.png n’est JAMAIS mélangée aux variantes plein cadre'
-  );
-  assert.match(floor1.variants[0].cutoutImageUrl, /^[0-9a-f]{24}\.webp$/, 'la découpe est attachée comme cutoutImageUrl');
-  assert.equal(floor1.cutoutImageUrl, floor1.variants[0].cutoutImageUrl, 'cutoutImageUrl projeté sur l’étage (Lot 2)');
-  assert.equal(floor1.stackOverLevelId, 'original-day', 'l’étage 1 s’empile au-dessus du rez-de-chaussée (Lot 2)');
+  const floor2 = scene.levels.find((/** @type {any} */ l) => l.id === 'interior-floor-02-day');
+  const floor3 = scene.levels.find((/** @type {any} */ l) => l.id === 'interior-floor-03-day');
+  assert.equal(floor2.stackOverLevelId, 'interior-floor-01-day', 'l’étage 2 s’empile sur le rez-de-chaussée');
+  assert.equal(floor3.stackOverLevelId, 'interior-floor-02-day', 'l’étage 3 s’empile sur l’étage 2');
+  assert.equal(floor2.cutoutImageUrl, floor2.variants?.[0]?.cutoutImageUrl ?? floor2.cutoutImageUrl);
+  assert.match(floor2.cutoutImageUrl, /^[0-9a-f]{24}\.webp$/);
 
   const basement = scene.levels.find((/** @type {any} */ l) => l.id === 'basement-day');
   assert.ok(basement);

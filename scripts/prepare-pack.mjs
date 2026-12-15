@@ -491,6 +491,86 @@ export function classifyPackUvtts(uvttFileNames) {
 }
 
 /**
+ * Géométrie déclarée d'un `.uvtt` (taille, origine, résolution), pour comparer deux étages.
+ *
+ * @param {string} rawJson contenu du `.uvtt`
+ * @returns {{ sizeX: number, sizeY: number, originX: number, originY: number, ppg: number } | null}
+ */
+export function readUvttResolution(rawJson) {
+  let r;
+  try {
+    r = JSON.parse(rawJson)?.resolution;
+  } catch {
+    return null;
+  }
+  if (!r || !r.map_size) return null;
+  const n = (/** @type {any} */ v) => (typeof v === 'number' && Number.isFinite(v) ? v : NaN);
+  return {
+    sizeX: n(r.map_size.x),
+    sizeY: n(r.map_size.y),
+    originX: r.map_origin ? n(r.map_origin.x) : 0,
+    originY: r.map_origin ? n(r.map_origin.y) : 0,
+    ppg: n(r.pixels_per_grid),
+  };
+}
+
+/**
+ * Arbitrage du 15/12/2026 (ordre des étages Czepeku) : quand un `interior-floor-01` couvre
+ * exactement la même carte que la vue `original` (même taille, même origine, même résolution),
+ * c'est le vrai rez-de-chaussée — la vue `original` n'est que le même village vu avec ses toits.
+ * Le rez-de-chaussée devient alors la base de la pile (rang 0) et la vue toits sort de la pile
+ * (elle deviendra une variante visuelle de la base). Si la géométrie diffère, ou si l'un des deux
+ * manque, rien n'est deviné : l'ordre reste inchangé.
+ *
+ * @template {{ file: string, stem: string, groupKey: string, rank: number }} F
+ * @param {F[]} primaryFloors étages triés du bas vers le haut (`classifyPackUvtts`)
+ * @param {(file: string) => ReturnType<typeof readUvttResolution>} resolutionOf
+ * @returns {{ floors: F[], roof: F | null, base: F | null }}
+ */
+export function promoteGroundFloorUnderRoofs(primaryFloors, resolutionOf) {
+  const unchanged = { floors: primaryFloors, roof: null, base: null };
+  const ground = primaryFloors.filter((f) => f.rank === 0);
+  if (ground.length !== 1 || !/^(?:original|exterior|outside)$/.test(ground[0].groupKey)) return unchanged;
+  const firstFloor = primaryFloors.find((f) => f.rank === 1 && /(?:^|-)(?:floor|level)-0*1$/.test(f.groupKey));
+  if (!firstFloor) return unchanged;
+  const a = resolutionOf(ground[0].file);
+  const b = resolutionOf(firstFloor.file);
+  if (!a || !b) return unchanged;
+  const keys = /** @type {const} */ (['sizeX', 'sizeY', 'originX', 'originY', 'ppg']);
+  if (keys.some((k) => !Number.isFinite(a[k]) || !(Math.abs(a[k] - b[k]) <= 1e-6))) return unchanged;
+  const roof = ground[0];
+  const base = { ...firstFloor, rank: 0 };
+  const floors = primaryFloors.filter((f) => f !== roof).map((f) => (f === firstFloor ? base : f));
+  return { floors, roof, base };
+}
+
+/**
+ * Range la vue toits comme variantes purement visuelles de l'étage de base (amendement J-1 :
+ * aucun mur, porte ni lumière de la vue toits n'est repris). Identifiants préfixés `toits-`
+ * pour ne jamais entrer en collision avec les variantes propres de la base (`night`…).
+ *
+ * @param {import('../js/core/types.js').Level} base
+ * @param {import('../js/core/types.js').Level} roof
+ */
+export function mergeRoofVariantsIntoBase(base, roof) {
+  /** @param {import('../js/core/types.js').Level} l */
+  const variantsOf = (l) =>
+    Array.isArray(l.variants) && l.variants.length > 0
+      ? l.variants
+      : [{ id: l.id, label: 'Original', imageUrl: l.imageUrl, videoUrl: l.videoUrl ?? null }];
+  const own = variantsOf(base);
+  const ids = new Set(own.map((v) => v.id));
+  const roofVariants = variantsOf(roof).map((v) => {
+    let id = `toits-${v.id}`;
+    for (let i = 2; ids.has(id); i++) id = `toits-${v.id}-${i}`;
+    ids.add(id);
+    return { id, label: `Toits — ${v.label}`, imageUrl: v.imageUrl, videoUrl: v.videoUrl ?? null };
+  });
+  base.variants = [...own, ...roofVariants];
+  if (!base.activeVariantId || !ids.has(base.activeVariantId)) base.activeVariantId = own[0].id;
+}
+
+/**
  * Retire le préfixe `GL_<NomDeCarte>_` typique des archives Gridless Czepeku.
  *
  * @param {string} fileName
@@ -1099,11 +1179,20 @@ async function prepareUvttPacks(manifest) {
      * @param {string | null} folder
      * @param {{ file: string, stem: string, groupKey: string }[]} floorSpecs
      * @param {import('../js/core/types.js').Link[]} links
+     * @param {{ file: string, stem: string, groupKey: string } | null} [roofSpec] vue toits rangée
+     *   en variantes du rez-de-chaussée `baseStem` (arbitrage du 15/12/2026), jamais en étage
+     * @param {string | null} [baseStem]
      */
-    const emitScene = async (sceneKey, sceneName, folder, floorSpecs, links) => {
+    const emitScene = async (sceneKey, sceneName, folder, floorSpecs, links, roofSpec = null, baseStem = null) => {
       const built = [];
       for (let i = 0; i < floorSpecs.length; i++) {
         built.push(await buildLevel(floorSpecs[i], i, sceneKey));
+      }
+      const baseIdx = floorSpecs.findIndex((f) => f.stem === baseStem);
+      if (roofSpec && baseIdx >= 0) {
+        const roofBuilt = await buildLevel(roofSpec, baseIdx, sceneKey);
+        mergeRoofVariantsIntoBase(built[baseIdx].level, roofBuilt.level);
+        built[baseIdx].level.name = 'Rez-de-chaussée';
       }
       // Chantier C (Lot 2) : enchaîner `stackOverLevelId` sur les étages supérieurs dotés d'une
       // découpe native et partageant exactement la même géométrie que l'étage précédent (hors
@@ -1188,7 +1277,10 @@ async function prepareUvttPacks(manifest) {
 
     const primaryName = humanizeLabel(slug);
     const primaryLinks = readSourceLinks(manifest, slug);
-    await emitScene(slug, primaryName, null, primaryFloors, primaryLinks);
+    const { floors: sceneFloors, roof, base: groundFloor } = promoteGroundFloorUnderRoofs(primaryFloors, (file) =>
+      readUvttResolution(fs.readFileSync(path.join(packDir, file), 'utf-8'))
+    );
+    await emitScene(slug, primaryName, null, sceneFloors, primaryLinks, roof, groundFloor?.stem ?? null);
 
     if (emitStructural) {
       for (const alt of structuralAlternates) {

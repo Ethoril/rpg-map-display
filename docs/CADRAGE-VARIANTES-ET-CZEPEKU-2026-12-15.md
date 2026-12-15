@@ -48,7 +48,7 @@ Aujourd'hui, `scripts/prepare-pack.mjs` (lot L4) ne gère que des images plates 
 ### 2.2 Groupement multi-étages, variantes et garde-fous
 
 Exemple pilote — `heart-of-the-village` :
-- **4 vrais étages** (`levels[]`) : `original-day` (extérieur), `interior-floor-01-day`, `interior-floor-02-day`, `interior-floor-03-day`.
+- **3 vrais étages** (`levels[]`) : `interior-floor-01-day` (**rez-de-chaussée**, base de la pile : cour comprise, toits retirés, portes extérieures), `interior-floor-02-day`, `interior-floor-03-day`. La vue `original-day` (village avec ses toits) **n'est pas un étage** : elle et ses habillages sont des variantes `toits-…` du rez-de-chaussée (arbitrage J-8 du 15/12/2026, `QUESTIONS-EN-ATTENTE.md` §J).
 - **Variantes animées** par étage : `original-day-HD.webm`, `original-night-HD.webm`, `interior-floor-01-day-HD.webm`, etc.
 - **Variantes visuelles ZIP** (Jour/Nuit/Pluie/Hiver/Feu/Massacre…) rattachées par préfixe normalisé ; les découpes transparentes (`*_Tile.png`, `*_Transparent.png`, `*_No_Bg.png`) ne sont **pas** mélangées aux variantes plein cadre mais rattachées comme `cutoutImageUrl` pour le mode empilé (Chantier C).
 - **10 paires de packs sœurs** (`shoguns-castle` + `shoguns-castle-interior`, etc.) regroupables via le manifeste source du pack (`G:\maps\czepeku_fantasy\_manifest.json`).
