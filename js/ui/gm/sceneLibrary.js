@@ -1,5 +1,5 @@
 // @ts-check
-import { loadCatalog, validateCatalogSources } from '../../import/catalog.js';
+import { loadCatalog, validateCatalogSources, resolveRelativeAssetPath } from '../../import/catalog.js';
 import { groupByFolder } from '../../import/tokenCatalog.js';
 import { plier } from './tokenLibrary.js';
 import { validateCampaign, normalizeCampaign } from '../../core/schema.js';
@@ -35,6 +35,61 @@ import { fetchAvecJeton, poserSourceAvecJeton, RESOLVEUR_NEUTRE } from '../../co
  * Lot de cartes révélé à chaque étape de l'affichage progressif (lot L2).
  */
 const TAILLE_LOT = 24;
+
+/**
+ * Résout contre `sceneUrl` chaque URL relative d'une scène de pack (lot L2 + amendement J-1) :
+ * `imageUrl` et `videoUrl` de chaque étage, `url` de chaque `animatedOverlays`, et les URLs
+ * (`imageUrl`, `videoUrl`, `cutoutImageUrl`) de chaque variante de `level.variants[]`.
+ *
+ * - Si `sceneUrl` est une URL `https://` absolue (pack R2), chaque chemin relatif devient une
+ *   URL `https://` nue (jamais de jeton).
+ * - Si `options.relativeToCatalog` est vrai sur une `sceneUrl` relative (pack autonome monté sur
+ *   le même hôte en LAN, D4-A), chaque chemin relatif est résolu contre le dossier de `sceneUrl`
+ *   tout en restant relatif au site.
+ *
+ * Mutée en place : la scène vient d'être relue du réseau, elle n'est partagée avec personne.
+ *
+ * @param {any} scene
+ * @param {string} sceneUrl
+ * @param {{ relativeToCatalog?: boolean }} [options]
+ */
+export function resoudreUrlsScene(scene, sceneUrl, options = {}) {
+  if (!scene || !Array.isArray(scene.levels)) return;
+  const estHttps = /^https:\/\//i.test(sceneUrl);
+  if (!estHttps && !options.relativeToCatalog) return;
+
+  /** @param {string} valeur */
+  const resoudreChemin = (valeur) =>
+    estHttps ? new URL(valeur, sceneUrl).href : resolveRelativeAssetPath(valeur, sceneUrl);
+
+  for (const level of scene.levels) {
+    if (!level || typeof level !== 'object') continue;
+    for (const champ of ['imageUrl', 'videoUrl']) {
+      const valeur = level[champ];
+      if (typeof valeur === 'string' && valeur !== '') {
+        level[champ] = resoudreChemin(valeur);
+      }
+    }
+    if (Array.isArray(level.variants)) {
+      for (const variant of level.variants) {
+        if (!variant || typeof variant !== 'object') continue;
+        for (const champ of ['imageUrl', 'videoUrl', 'cutoutImageUrl']) {
+          const valeur = variant[champ];
+          if (typeof valeur === 'string' && valeur !== '') {
+            variant[champ] = resoudreChemin(valeur);
+          }
+        }
+      }
+    }
+    if (Array.isArray(level.animatedOverlays)) {
+      for (const overlay of level.animatedOverlays) {
+        if (overlay && typeof overlay.url === 'string' && overlay.url !== '') {
+          overlay.url = resoudreChemin(overlay.url);
+        }
+      }
+    }
+  }
+}
 
 /**
  * Monte une bibliothèque de cartes préparées.
@@ -125,6 +180,8 @@ export async function createSceneLibrary(container, options = {}) {
    * @type {CatalogMap[]}
    */
   let entrees = [];
+  /** Indique si le catalogue actuellement sélectionné résout ses chemins relativement à son dossier. */
+  let packCourantRelatif = false;
   /**
    * Dossiers que le MJ a repliés. Ouverts par défaut : c'est le nombre de cartes qui a motivé
    * les dossiers, une liste toute repliée n'aurait rien rangé.
@@ -185,43 +242,14 @@ export async function createSceneLibrary(container, options = {}) {
   }
 
   /**
-   * Résout contre `sceneUrl` chaque URL relative d'une scène de pack externe (lot L2) :
-   * `imageUrl` et `videoUrl` de chaque étage, et l'`url` de chaque `animatedOverlays`.
-   * `new URL` laisse une URL déjà absolue telle quelle. Mutée en place : la scène vient d'être
-   * relue du réseau, elle n'est partagée avec personne. L'URL retenue est l'URL https nue du
-   * pack — jamais un jeton ni une query ajoutés.
-   *
-   * @param {any} scene
-   * @param {string} sceneUrl
-   */
-  function resoudreUrlsScene(scene, sceneUrl) {
-    if (!scene || !Array.isArray(scene.levels)) return;
-    for (const level of scene.levels) {
-      if (!level || typeof level !== 'object') continue;
-      for (const champ of ['imageUrl', 'videoUrl']) {
-        const valeur = level[champ];
-        if (typeof valeur === 'string' && valeur !== '') {
-          level[champ] = new URL(valeur, sceneUrl).href;
-        }
-      }
-      if (Array.isArray(level.animatedOverlays)) {
-        for (const overlay of level.animatedOverlays) {
-          if (overlay && typeof overlay.url === 'string' && overlay.url !== '') {
-            overlay.url = new URL(overlay.url, sceneUrl).href;
-          }
-        }
-      }
-    }
-  }
-
-  /**
    * Charge une scène préparée dans le store, de façon transactionnelle.
    *
    * Les URLs du catalogue **local** restent RELATIVES : le navigateur les résout par
    * rapport au document, ce qui fonctionne aussi sous un sous-chemin. ⛔ Exception (lot L2) :
    * une scène de pack externe, chargée depuis une `sceneUrl` https absolue, voit ses chemins
    * relatifs résolus contre cette `sceneUrl` — c'est l'URL https nue du pack qui est alors
-   * persistée.
+   * persistée. Un pack autonome monté localement (`relativeToCatalog: true`, D4-A) voit ses
+   * chemins résolus relativement au dossier de sa `sceneUrl`.
    *
    * @param {CatalogMap} mapEntry
    * @param {'load'|'add'} mode
@@ -246,11 +274,9 @@ export async function createSceneLibrary(container, options = {}) {
 
       const sceneData = await response.json();
 
-      // Lot L2 : scène de pack externe = chemins relatifs à la `sceneUrl`, résolus AVANT
-      // `validateCampaign()` et AVANT la garde de cohérence scène/catalogue ci-dessous.
-      if (/^https:\/\//i.test(mapEntry.sceneUrl)) {
-        resoudreUrlsScene(sceneData, mapEntry.sceneUrl);
-      }
+      // Lot L2 + J-1 + D4-A : scène de pack (https externe ou autonome local) = chemins relatifs
+      // à `sceneUrl` résolus AVANT `validateCampaign()` et AVANT la garde scène/catalogue.
+      resoudreUrlsScene(sceneData, mapEntry.sceneUrl, { relativeToCatalog: packCourantRelatif });
 
       const normalizedData = normalizeCampaign(sceneData);
 
@@ -704,6 +730,7 @@ export async function createSceneLibrary(container, options = {}) {
     }
 
     entrees = catalog.maps;
+    packCourantRelatif = catalog.relativeToCatalog === true;
     searchEl.value = '';
     nbVisibles = TAILLE_LOT;
     if (catalog.maps.length === 0) {
@@ -773,6 +800,7 @@ export async function createSceneLibrary(container, options = {}) {
 
       setStatus('ok', `✓ ${catalog.maps.length} carte(s) disponible(s)${noteRegistre()}`);
       entrees = catalog.maps;
+      packCourantRelatif = catalog.relativeToCatalog === true;
       for (const mapEntry of catalog.maps) {
         listEl.appendChild(renderMapCard(mapEntry));
       }

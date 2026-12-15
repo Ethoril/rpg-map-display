@@ -40,6 +40,8 @@ import * as store from '../../state/store.js';
  *   des packs externes (jeton, lot L3), transmise à la bibliothèque de cartes
  * @property {() => void} [onSceneLoaded] Transmis à la bibliothèque de cartes : après chaque
  *   scène posée
+ * @property {() => void} [onVariantChanged] Appelé lors d'un changement de variante visuelle (J-1)
+ *   pour oublier un éventuel échec de média mis en cache avant rechargement
  * @property {string} [sessionId] Code de session, affiché pour être dicté à la tablette
  * @property {(levelId: string) => import('../../vision/fog.js').ExploredFog|null} [getExploredFog]
  * @property {() => void} [scheduleFogPublish]
@@ -84,7 +86,7 @@ function naturalImageSize(url) {
  *
  * @param {HTMLElement} container Élément HTML conteneur
  * @param {GMPanelOptions} [options]
- * @returns {{hasPendingToken: () => boolean, placePendingTokenAt: (levelId: string, cell: import('../../core/types.js').Cell) => boolean, armRiderPose: (tokenId: string, around: { levelId: string, cell: import('../../core/types.js').Cell, sizeCells: number }) => void, getMode: () => 'play'|'prep', setMode: (mode: 'play'|'prep') => void, getMarkersVisible: () => boolean, tokenMaker: ReturnType<typeof createTokenMaker>, fogTools: ReturnType<typeof createFogTools>|null, wallEditor: ReturnType<typeof createWallEditor>|null, linkEditor: ReturnType<typeof createLinkEditor>|null, templateTools: ReturnType<typeof createTemplateTools>|null, drawingTools: ReturnType<typeof createDrawingTools>|null, getActiveToolName: () => string, setActiveTool: (toolName: 'none'|'fog-reveal'|'fog-hide'|'wall-draw'|'wall-delete'|'link-place'|'template-place'|'draw'|'draw-erase'|'token-place'|'ping'|'measure'|'light-place'|'light-delete') => void, disarmActiveTool: () => void, armImpactPick: (banner: { text: string, hint: string, onLeave: () => void, onValidate?: (() => void)|null }) => void, destroy: () => void}}
+ * @returns {{hasPendingToken: () => boolean, placePendingTokenAt: (levelId: string, cell: import('../../core/types.js').Cell) => boolean, armRiderPose: (tokenId: string, around: { levelId: string, cell: import('../../core/types.js').Cell, sizeCells: number }) => void, getMode: () => 'play'|'prep', setMode: (mode: 'play'|'prep') => void, getMarkersVisible: () => boolean, reportLevelMediaStatus: (kind: 'error'|'warning'|'clear', message?: string) => void, tokenMaker: ReturnType<typeof createTokenMaker>, fogTools: ReturnType<typeof createFogTools>|null, wallEditor: ReturnType<typeof createWallEditor>|null, linkEditor: ReturnType<typeof createLinkEditor>|null, templateTools: ReturnType<typeof createTemplateTools>|null, drawingTools: ReturnType<typeof createDrawingTools>|null, getActiveToolName: () => string, setActiveTool: (toolName: 'none'|'fog-reveal'|'fog-hide'|'wall-draw'|'wall-delete'|'link-place'|'template-place'|'draw'|'draw-erase'|'token-place'|'ping'|'measure'|'light-place'|'light-delete') => void, disarmActiveTool: () => void, armImpactPick: (banner: { text: string, hint: string, onLeave: () => void, onValidate?: (() => void)|null }) => void, destroy: () => void}}
  */
 export function createGMPanel(container, options = {}) {
   if (!container) {
@@ -2793,6 +2795,23 @@ export function createGMPanel(container, options = {}) {
             by: 'gm',
           });
         },
+        // Amendement J-1 : sélecteur de variante visuelle sur l'étage actif.
+        getVariants: () => store.getRenderSnapshot().activeLevel?.variants ?? [],
+        getActiveVariantId: () => store.getRenderSnapshot().activeLevel?.activeVariantId ?? null,
+        onSelectVariant: (levelId, variantId) => {
+          // Oublier un éventuel échec en cache AVANT le rendu suivant (geste MJ explicite).
+          options.onVariantChanged?.();
+          const modifie = store.setLevelVariant(levelId, variantId);
+          if (!modifie) return null;
+          return transport
+            ? transport.publish({
+                type: 'level.variant',
+                payload: { levelId, variantId },
+                at: Date.now(),
+                by: 'gm',
+              })
+            : null;
+        },
       })
     : null;
 
@@ -2968,6 +2987,8 @@ export function createGMPanel(container, options = {}) {
     setMode,
     /** Les repères locaux de portes et de lampes sont-ils cochés ? */
     getMarkersVisible: () => markersVisible,
+    /** Remonte un incident de média de variante (image/WebM) dans la barre d'étage. */
+    reportLevelMediaStatus: (kind, message) => levelSelector?.reportMediaStatus(kind, message),
     tokenMaker,
     fogTools,
     wallEditor,

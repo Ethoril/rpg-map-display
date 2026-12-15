@@ -990,6 +990,7 @@ réécrit par `saveSnapshot` à chaque mutation.
 | `scene.load` | MJ | ponctuel — déclenche un snapshot complet |
 | `level.show` | **MJ seul** | ponctuel — `{ levelId }`, voir l amendement UX-15 |
 | `level.delete` | **MJ seul** | ponctuel — `{ levelId }`, voir l amendement UX-16 |
+| `level.variant` | **MJ seul** | ponctuel — `{ levelId, variantId }`, visuel pur (`imageUrl`, `videoUrl`, `activeVariantId`, sans `ambient`), état **absolu**, voir l'amendement J-1 |
 | `light.toggle` | **MJ seul** | ponctuel — `{ levelId, lightId, on }`, état **absolu**, voir l amendement C-2 |
 | `light.place` | **MJ seul** | ponctuel — `{ levelId, light }`, idempotent par identifiant, voir l amendement C-2 |
 | `light.move` | **MJ seul** | ponctuel — `{ levelId, lightId, at }`, position **absolue**, émis par le glisser depuis la tranche 3 (11/09/2026), voir l amendement C-2 |
@@ -1249,6 +1250,26 @@ réécrit par `saveSnapshot` à chaque mutation.
 > ⚠ **Le modèle gagne un champ** : `Token.mounted`, booléen. Son absence dans une campagne déjà sur
 > disque vaut **à pied** — une campagne existante ne se refuse jamais, elle se normalise
 > (précédents `health` et `Light.on`).
+
+> **Amendement J-1 (15/12/2026) — `level.variant`, variantes visuelles à la volée.** Arbitré par le
+> mainteneur (D1 de `docs/CADRAGE-VARIANTES-ET-CZEPEKU-2026-12-15.md`, section J de
+> `docs/QUESTIONS-EN-ATTENTE.md`). `level.variant` porte `{ levelId, variantId }` et change
+> uniquement l'habillage visuel d'un étage existant (`imageUrl`, `videoUrl`, `activeVariantId`),
+> sans effet sur le jeu :
+>
+> - **visuel pur** : pions, brouillard exploré, vision courante, murs, portes, lumières, gabarits,
+>   traits MJ, liaisons et caméra restent intacts. **`ambient` est exclu de la V1** — changer
+>   `ambient` depuis une bascule visuelle modifierait la vision des joueurs dans leur dos ;
+> - **état absolu, idempotent** : rejouer `{ levelId, variantId }` sur un étage portant déjà cette
+>   variante rend `false` sans muter. Émis par le **MJ seul**, appliqué par les deux vues, et
+>   persisté dans le document d'étage Firestore v3 (`campaigns/{sid}/levels/{levelId}`) pour
+>   qu'une tablette rejoignant plus tard retrouve la variante active ;
+> - **origine explicite** : lorsqu'un étage porte `variants[]`, sa variante d'origine y figure
+>   explicitement (ex. entrée 0), permettant le retour à l'état initial sans cas spécial.
+>
+> ⚠ **Le modèle gagne deux champs optionnels** sur `Level` : `variants?: LevelVariant[]` et
+> `activeVariantId?: string | null`. Leur absence dans une campagne existante reste valide et
+> rétrocompatible : rien n'est réécrit si un étage ne déclare pas de variantes.
 
 ### Règles
 

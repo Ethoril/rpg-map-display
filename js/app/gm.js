@@ -114,11 +114,29 @@ export async function bootstrapGMApp(options = {}) {
     signalerTransport = ok;
   });
   const resoudreUrl = creerResolveurDePage(transportPret);
-  const backgroundLayer = new BackgroundLayer({ invalidate: requestRender, resolveUrl: resoudreUrl });
+  const backgroundLayer = new BackgroundLayer({
+    invalidate: requestRender,
+    resolveUrl: resoudreUrl,
+    onError: (url) => {
+      const actif = store.getRenderSnapshot().activeLevel;
+      if (actif && actif.imageUrl === url && (actif.variants?.length ?? 0) >= 2) {
+        gmPanel?.reportLevelMediaStatus(
+          'error',
+          'Variante indisponible — image précédente conservée'
+        );
+      }
+    },
+  });
   const videoBackdrop = new VideoBackdrop({
     resolveUrl: resoudreUrl,
     invalidate: requestRender,
-    onWarning: (message) => console.warn(`[fond animé] ${message}`),
+    onWarning: (message) => {
+      console.warn(`[fond animé] ${message}`);
+      const actif = store.getRenderSnapshot().activeLevel;
+      if (actif && actif.videoUrl && (actif.variants?.length ?? 0) >= 2) {
+        gmPanel?.reportLevelMediaStatus('warning', 'Fond animé indisponible — repli sur l’affiche');
+      }
+    },
   });
   videoBackdrop.attach(canvas.parentElement, canvas);
   const gridLayer = new GridLayer();
@@ -910,7 +928,7 @@ export async function bootstrapGMApp(options = {}) {
     // hexagonale à nombre de rangées IMPAIR, il rendait une demi-case de trop, et c'est le
     // DÉCOR lui-même qui s'en trouvait étiré, désaligné de la grille.
     const etendue = grid.mapExtent();
-    void backgroundLayer.load(activeLevel.imageUrl);
+    void backgroundLayer.load(activeLevel.imageUrl, { contextKey: activeLevel.id });
 
     stage.context.save();
     stage.context.scale(stage.resolution, stage.resolution);
@@ -1582,6 +1600,9 @@ export async function bootstrapGMApp(options = {}) {
 
       // ⛔ Pas d'`applyingRemote` ici (A4) : la mutation reçue doit être écrite par le MJ.
       const mute = applyNetworkEvent(event);
+      if (event.type === 'level.variant' || event.type === 'scene.load' || event.type === 'level.add') {
+        backgroundLayer.clearFailures();
+      }
       if (mute && event.type === 'turn.undo') {
         publishCurrentTurn();
         // Contrat §10 (v2) : l'outil MJ rend l'Action du Tour. Pas pour un événement rejoué.
@@ -1843,7 +1864,11 @@ export async function bootstrapGMApp(options = {}) {
         transport: transport || undefined,
         resolveUrl: resoudreUrl,
         // Recette G-7/G-8 (E-1) : « Charger » de nouveau retente un fond en échec.
-        onSceneLoaded: () => backgroundLayer.clearFailures(),
+        onSceneLoaded: () => {
+          backgroundLayer.clearFailures();
+          gmPanel?.reportLevelMediaStatus('clear');
+        },
+        onVariantChanged: () => backgroundLayer.clearFailures(),
         sessionId,
         mjLink,
         getExploredFog: (levelId) => getExploredFog(levelId || store.getActiveLevelId() || ''),

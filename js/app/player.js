@@ -645,7 +645,7 @@ export async function bootstrapPlayerApp(options = {}) {
     // hexagonale à nombre de rangées IMPAIR, il rendait une demi-case de trop, et c'est le
     // DÉCOR lui-même qui s'en trouvait étiré, désaligné de la grille.
     const etendue = grid.mapExtent();
-    void backgroundLayer.load(activeLevel.imageUrl);
+    void backgroundLayer.load(activeLevel.imageUrl, { contextKey: activeLevel.id });
     // Vignette d'abord (G-2, arbitré le 03/12/2026) : vue joueurs seule, floue tant que le fond
     // plein n'est pas peignable ; rien pour un fond animé, et un échec retombe sur le fond neutre.
     backgroundLayer.loadPreview(thumbUrlForLevel(activeLevel));
@@ -1389,9 +1389,11 @@ export async function bootstrapPlayerApp(options = {}) {
       } finally {
         applyingRemote = false;
       }
-      // Recette G-7/G-8 du 09/12/2026 : une carte de nouveau chargée par le MJ retente un fond en
-      // échec — sans quoi il le restait jusqu'au F5. Sur un geste du MJ, jamais par frame.
-      if (event.type === 'scene.load' || event.type === 'level.add') backgroundLayer.clearFailures();
+      // Recette G-7/G-8 du 09/12/2026 + J-1 : une scène rechargée ou une bascule de variante
+      // retente un fond précédemment en échec — sur geste MJ explicite, jamais par frame.
+      if (event.type === 'scene.load' || event.type === 'level.add' || event.type === 'level.variant') {
+        backgroundLayer.clearFailures();
+      }
       // C3 (D-10) : le MJ a refusé le coup de la table — la case était prise. Le pion vient de
       // revenir ; le même retour transitoire qu'un refus local dit pourquoi.
       const donnees = /** @type {any} */ (event.payload);

@@ -111,12 +111,29 @@
  */
 
 /**
+ * Variante visuelle d'un étage (amendement J-1, 15/12/2026).
+ *
+ * Habillage pur (`imageUrl`, `videoUrl`) sans effet sur les murs, portails, lumières,
+ * `ambient`, pions, brouillard ni vision. La variante d'origine figure explicitement dans
+ * `Level.variants[]` pour garantir le retour à l'état initial sans cas spécial.
+ *
+ * @typedef {Object} LevelVariant
+ * @property {string} id Identifiant stable dans l'étage (ex. "original-day", "night", "day-webm")
+ * @property {string} label Libellé clair affiché au MJ (ex. "Original (Jour)", "Nuit", "Jour (animé)")
+ * @property {string} imageUrl Image fixe ou poster du fond animé (URL persistable)
+ * @property {string|null} [videoUrl] Fond animé WebM optionnel ; `null` ou absent = variante fixe
+ * @property {string|null} [cutoutImageUrl] Optionnel (Chantier C) : découpe WebP alpha pour l'empilement
+ */
+
+/**
  * @typedef {Object} Level
  * @property {string} id
  * @property {string} name
  * @property {number} order
  * @property {string} imageUrl
  * @property {string|null} videoUrl
+ * @property {LevelVariant[]} [variants] Variantes visuelles de l'étage (amendement J-1). Absent = aucune variante.
+ * @property {string|null} [activeVariantId] Identifiant de la variante actuellement projetée dans `imageUrl` / `videoUrl`.
  * @property {AnimatedOverlay[]} animatedOverlays
  * @property {number} pxPerCell
  * @property {number} widthCells

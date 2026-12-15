@@ -34,6 +34,10 @@ import { isPersistableAssetUrl } from '../core/schema.js';
 /**
  * @typedef {object} Catalog
  * @property {number} version - Version du format du catalogue
+ * @property {boolean} [relativeToCatalog] - Si `true`, les chemins relatifs du catalogue et de
+ *   ses scènes s'entendent relativement au dossier du catalogue (pack autonome produit par
+ *   `prepare-pack.mjs`), y compris lorsqu'il est monté en relatif sur le même hôte (D4-A).
+ *   Absent ou `false` pour le catalogue du dépôt (`maps/catalog.json`, chemins relatifs au site).
  * @property {CatalogMap[]} maps - Liste des cartes disponibles
  */
 
@@ -84,6 +88,10 @@ export function validateCatalog(obj) {
     errors.push('Catalogue : version manquante');
   } else if (typeof cat.version !== 'number' || cat.version < 1) {
     errors.push('Catalogue : version invalide ou non supportée');
+  }
+
+  if (cat.relativeToCatalog !== undefined && typeof cat.relativeToCatalog !== 'boolean') {
+    errors.push('Catalogue : relativeToCatalog doit être un booléen');
   }
 
   if (!Array.isArray(cat.maps)) {
@@ -264,37 +272,64 @@ export function validateCatalog(obj) {
 }
 
 /**
+ * Résout un chemin relatif contre un fichier de référence relatif au site, en conservant un
+ * chemin **relatif** (jamais `http://...`, qui serait refusé par `isPersistableAssetUrl`).
+ * Une URL déjà absolue (`https://...`) est laissée intacte.
+ *
+ * @param {string} valeur
+ * @param {string} referenceRelative ex. `packs/pilote/catalog.json`
+ * @returns {string}
+ */
+export function resolveRelativeAssetPath(valeur, referenceRelative) {
+  if (!valeur || /^https:\/\//i.test(valeur)) return valeur;
+  const base = new URL(referenceRelative, 'https://rpg-map.invalid/');
+  const resolu = new URL(valeur, base);
+  if (resolu.origin !== 'https://rpg-map.invalid') return valeur;
+  return resolu.pathname.replace(/^\/+/, '') + resolu.search + resolu.hash;
+}
+
+/**
  * Copie profonde d'un catalogue dont on résout les URL relatives contre `catalogUrl`.
  *
- * La résolution ne s'applique qu'à un catalogue chargé depuis une URL **https absolue**
- * (pack externe, lot L1) : chaque chemin relatif (`sourceUrl`, `sceneUrl`, `imageUrl`,
- * `thumbUrl`, `levels[].thumbUrl`) devient `new URL(chemin, catalogUrl).href`. Une URL
- * déjà absolue reste telle quelle (`new URL` ignore alors la base), et `name`/`folder`
- * ne viennent jamais du chemin (I-5). Pour toute autre `catalogUrl` — le catalogue local
- * du dépôt, servi sous un éventuel sous-chemin — la copie est rendue inchangée : les
- * chemins restent relatifs au site.
+ * Deux cas :
+ * 1. Catalogue chargé depuis une URL **https absolue** (pack externe R2, lot L1) : chaque chemin
+ *    relatif (`sourceUrl`, `sceneUrl`, `imageUrl`, `thumbUrl`, `levels[].thumbUrl`) devient
+ *    `new URL(chemin, catalogUrl).href`.
+ * 2. Catalogue autonome monté en relatif sur le même hôte (`catalog.relativeToCatalog === true`,
+ *    D4-A, ex. `packs/pilote/catalog.json`) : chaque chemin relatif est préfixé par le dossier
+ *    du catalogue, tout en restant relatif au site (persistable sans `http://`).
+ *
+ * Pour le catalogue du dépôt (`maps/catalog.json`, sans `relativeToCatalog`), la copie est rendue
+ * inchangée : ses chemins sont déjà relatifs au site (`maps/generated/…`).
  *
  * Pure : le catalogue reçu n'est jamais muté, une copie neuve est rendue.
  *
  * @param {any} catalog - catalogue à copier
  * @param {string} catalogUrl - URL de chargement du catalogue
- * @returns {any} copie neuve du catalogue, URL résolues si `catalogUrl` est en https absolue
+ * @returns {any} copie neuve du catalogue
  */
 export function resolveCatalogUrls(catalog, catalogUrl) {
   const copie = structuredClone(catalog);
 
-  /** @type {URL} */
-  let base;
-  try {
-    base = new URL(catalogUrl);
-  } catch {
+  /** @type {(valeur: any) => any} */
+  let resoudre;
+  if (/^https:\/\//i.test(catalogUrl)) {
+    /** @type {URL} */
+    let base;
+    try {
+      base = new URL(catalogUrl);
+    } catch {
+      return copie;
+    }
+    if (base.protocol !== 'https:') return copie;
+    resoudre = (valeur) =>
+      typeof valeur === 'string' && valeur !== '' ? new URL(valeur, base).href : valeur;
+  } else if (copie?.relativeToCatalog === true && typeof catalogUrl === 'string' && catalogUrl !== '') {
+    resoudre = (valeur) =>
+      typeof valeur === 'string' && valeur !== '' ? resolveRelativeAssetPath(valeur, catalogUrl) : valeur;
+  } else {
     return copie;
   }
-  if (base.protocol !== 'https:') return copie;
-
-  /** @param {any} valeur */
-  const resoudre = (valeur) =>
-    typeof valeur === 'string' && valeur !== '' ? new URL(valeur, base).href : valeur;
 
   for (const map of copie.maps ?? []) {
     if (!map || typeof map !== 'object') continue;
@@ -466,6 +501,9 @@ export async function loadCatalog(catalogUrl, baseUrl = globalThis.location?.hre
   // résolus une seconde fois contre lui (`maps/maps/generated/…`, régression du 08/12/2026).
   if (/^https:\/\//i.test(catalogUrl)) {
     return resolveCatalogUrls(data, resolvedUrl);
+  }
+  if (data.relativeToCatalog === true) {
+    return resolveCatalogUrls(data, catalogUrl);
   }
 
   return data;

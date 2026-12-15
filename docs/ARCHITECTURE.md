@@ -272,8 +272,9 @@ rpg-map-display/                  racine du dépôt — les deux postes de déve
 ├─ scripts/
 │   ├─ import-uvtt.mjs            [1a] CLI Node : .uvtt → maps/ + document de scène
 │   ├─ prepare-maps.mjs           [2]  CLI Node : scanne maps/*.uvtt, génère catalog.json
-│   ├─ prepare-pack.mjs           [L4] CLI Node : prépare un pack HORS DÉPÔT depuis son manifeste
-│                                      (échelle déclarée, chemins opaques stables, catalogue clair)
+│   ├─ prepare-pack.mjs           [L4, J] CLI Node : prépare un pack HORS DÉPÔT depuis son manifeste
+│   │                                      (images plates à échelle déclarée OU scènes .uvtt multi-étages,
+│   │                                      variantes ZIP/WebM, découpes alpha, chemins opaques stables, catalogue clair)
 │   ├─ prepare-pions.mjs          [I-7] CLI Node : pack de pions HORS DÉPÔT depuis le dossier de
 │                                      travail maps/tokens/ (chemins opaques, vignettes) ; --envoyer
 │                                      lance rclone, refusé s'il manque une image demandée (CA23)
@@ -291,9 +292,10 @@ rpg-map-display/                  racine du dépôt — les deux postes de déve
 │                                      sa table fait autorité sur le vocabulaire de token.markers
 │   ├─ make-fixture.mjs           [1a] génère les fixtures de test
 │   ├─ stamp-version.mjs          [1a] écrit js/core/version.js
-│   ├─ serve.mjs                  [1a] serveur statique sans dépendance (tests + dev local).
-│                                      N'écrit JAMAIS : c'est le serveur des tests Playwright,
-│                                      lui ajouter une surface d'écriture l'ajouterait aux tests
+│   ├─ serve.mjs                  [1a] serveur statique sans dépendance (tests + dev local, montage
+│   │                                      lecture seule optionnel `--mount /prefixe=dossier`).
+│   │                                      N'écrit JAMAIS : c'est le serveur des tests Playwright,
+│   │                                      lui ajouter une surface d'écriture l'ajouterait aux tests
 │   ├─ prepare-server.mjs         [L]  serveur LOCAL de l'outil de cartes (127.0.0.1 seul) :
 │                                      sert prepare.html et expose l'API qui appelle
 │                                      prepareMap(). Distinct de serve.mjs à dessein
@@ -354,7 +356,9 @@ rpg-map-display/                  racine du dépôt — les deux postes de déve
 │   ├─ workerCartes.test.mjs      [L3] Worker des packs hors réseau : paire RSA de test, faux bucket
 │   ├─ accesPacks.test.mjs        [L3] jeton au chargement, filtre d'origine, un seul nouvel essai
 │   ├─ accesPacks.spec.mjs        [L3] e2e : jeton sur les requêtes du pack, URL nue dans le store
-│   ├─ preparePack.test.mjs       [L4] préparation de pack : refus sans échelle, chemins opaques, scène relative
+│   ├─ preparePack.test.mjs       [L4, J] préparation de pack : refus sans échelle, chemins opaques, scène relative, .uvtt multi-étages et variantes
+│   ├─ levelVariants.test.mjs     [J] variantes visuelles à la volée : schéma, store, Firestore v3, réducteur `level.variant`, rendu sans flash noir et repli sur erreur
+│   ├─ levelVariants.spec.mjs     [J] e2e MJ + tablette : bascule rapide fixe ↔ WebM, média en échec, tablette rejoignant après bascule, zéro UI joueurs et non-débordement MJ
 │   ├─ pionsR2.test.mjs           [I-7] pions sur R2 : chemin opaque, jeton au chargement, repli sans jeton, registre
 │   ├─ preparePions.test.mjs      [I-7] pack de pions : chemins opaques de la carte, vignettes, passes incrémentales
 │   ├─ publicationPacks.test.mjs  [I-8] cartes en ligne : plan, ordre envoi → catalogue → retrait, retrait sans confirmation refusé
@@ -447,6 +451,8 @@ rpg-map-display/                  racine du dépôt — les deux postes de déve
     │                              livre, page et citation
     ├─ PASSATION-G7-2026-12-07.md passation de G-7 : lot 1 fait (branche), lot 2 (ténèbres)
     │                              à faire, publication des deux lots ensemble
+    ├─ CADRAGE-VARIANTES-ET-CZEPEKU-2026-12-15.md cadrage arbitré (D1 à D7) des variantes à la volée,
+    │                              du multi-étages empilé et du pack Czepeku Fantasy
     └─ ETAT.md                    avancement, reprise, corrections du plan
 ```
 

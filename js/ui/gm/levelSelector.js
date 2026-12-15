@@ -18,12 +18,19 @@
  *   appelé APRÈS confirmation. Sans transport dedans, comme `onShowLevel` : le câblage se fait chez l'appelant.
  * @property {(levelId: string) => { tokens: number, links: number, templates: number, hasFog: boolean }} [getDeleteImpact]
  *   Ce que le retrait de cet étage emporterait, pour que la confirmation le dise en nombre.
+ * @property {() => { id: string, label: string, videoUrl?: string | null }[]} [getVariants]
+ *   Variantes visuelles disponibles sur l'étage actif (amendement J-1). Absent = aucune variante.
+ * @property {() => string | null} [getActiveVariantId]
+ *   Identifiant de la variante visuelle active sur l'étage actif.
+ * @property {(levelId: string, variantId: string) => Promise<ShowLevelResult|null>|ShowLevelResult|null|void} [onSelectVariant]
+ *   Rappel lorsque le MJ change de variante visuelle ; rend le résultat de la publication si un transport est branché.
  */
 
 /**
  * Interface retournée par createLevelSelector.
  * @typedef {Object} LevelSelector
  * @property {() => void} update - Met à jour les options et la sélection en fonction de l'état
+ * @property {(kind: 'error'|'warning'|'clear', message?: string) => void} reportMediaStatus - Signale un incident média de variante dans la ligne d'état
  * @property {() => void} destroy - Nettoie les écouteurs d'événements
  */
 
@@ -45,16 +52,25 @@ export function createLevelSelector(container, options) {
   let dernierActif = options.getActiveLevelId();
 
   container.innerHTML = `
-    <span class="gm-h gm-h--inline">Étage</span>
-    <select id="gm-level-select"></select>
-    <button id="gm-level-show" type="button" class="gm-btn--sm" title="Publie cet étage sur la tablette des joueurs">Emmener la table</button>
-    <button id="gm-level-delete" type="button" class="gm-btn--ghost gm-btn--sm" title="Retire cet étage de la campagne, avec ses pions et ses liaisons">Supprimer l'étage</button>
+    <div id="gm-level-group" class="gm-level-group">
+      <span class="gm-h gm-h--inline">Étage</span>
+      <select id="gm-level-select" aria-label="Étage"></select>
+      <button id="gm-level-show" type="button" class="gm-btn--sm" title="Publie cet étage sur la tablette des joueurs">Emmener la table</button>
+      <button id="gm-level-delete" type="button" class="gm-btn--ghost gm-btn--sm" title="Retire cet étage de la campagne, avec ses pions et ses liaisons">Supprimer l'étage</button>
+    </div>
+    <div id="gm-variant-group" class="gm-level-group" hidden>
+      <span class="gm-h gm-h--inline">Variante</span>
+      <select id="gm-variant-select" aria-label="Variante visuelle" title="Changer la variante visuelle de l'étage (sans effet sur la vision ni le brouillard)"></select>
+    </div>
     <span id="gm-level-status" class="gm-muted"></span>
   `;
 
+  const levelGroup = /** @type {HTMLElement} */ (container.querySelector('#gm-level-group'));
   const levelSelect = /** @type {HTMLSelectElement} */ (container.querySelector('#gm-level-select'));
   const showLevelBtn = /** @type {HTMLButtonElement} */ (container.querySelector('#gm-level-show'));
   const deleteLevelBtn = /** @type {HTMLButtonElement} */ (container.querySelector('#gm-level-delete'));
+  const variantGroup = /** @type {HTMLElement} */ (container.querySelector('#gm-variant-group'));
+  const variantSelect = /** @type {HTMLSelectElement} */ (container.querySelector('#gm-variant-select'));
   const levelStatus = /** @type {HTMLElement} */ (container.querySelector('#gm-level-status'));
 
   // ⛔ **Le cadenas 🔒 a été retiré par UX-10 (18/08/2026).**
@@ -80,6 +96,36 @@ export function createLevelSelector(container, options) {
         levelStatus.className = 'gm-muted';
         levelStatus.textContent = '';
       } catch (err) {
+        levelStatus.className = 'gm-err';
+        levelStatus.textContent = err instanceof Error ? err.message : String(err);
+        update();
+      }
+    },
+    { signal: listeners.signal }
+  );
+
+  // ── Amendement J-1 : changement de variante visuelle à la volée ──────────────────────────
+  variantSelect.addEventListener(
+    'change',
+    async () => {
+      const actif = options.getActiveLevelId();
+      const cible = variantSelect.value;
+      if (!actif || !cible || !options.onSelectVariant) return;
+      if (cible === options.getActiveVariantId?.()) return;
+      const maGeneration = ++generationEnvoi;
+      try {
+        const enCours = options.onSelectVariant(actif, cible);
+        levelStatus.className = 'gm-muted';
+        levelStatus.textContent = '';
+        if (!enCours) return;
+        const resultat = await enCours;
+        if (listeners.signal.aborted || maGeneration !== generationEnvoi) return;
+        if (resultat && resultat.ok === false) {
+          levelStatus.className = 'gm-err';
+          levelStatus.textContent = resultat.error?.message || 'Publication de variante refusée.';
+        }
+      } catch (err) {
+        if (listeners.signal.aborted || maGeneration !== generationEnvoi) return;
         levelStatus.className = 'gm-err';
         levelStatus.textContent = err instanceof Error ? err.message : String(err);
         update();
@@ -202,14 +248,14 @@ export function createLevelSelector(container, options) {
       generationEnvoi += 1;
     }
 
-    // Un seul étage : la barre n'apporte rien, elle disparaît.
-    //
-    // ⚠ Ce masquage rend le refus du dernier étage inatteignable par ce bouton : à un seul étage,
-    // la barre entière — et donc « Supprimer l'étage » — est invisible, donc jamais cliquée. Le
-    // garde-fou juste en dessous (désactivation + titre) reste écrit pour le cas où cette barre
-    // deviendrait visible à un seul étage ; il ne comble pas ce trou-là, qui est signalé au
-    // mainteneur plutôt que résolu ici en déplaçant la barre.
-    container.hidden = etages.length <= 1;
+    // Un seul étage ET moins de 2 variantes : la barre n'apporte rien, elle disparaît.
+    // Dès qu'un étage unique porte >= 2 variantes, seul le sélecteur de variante apparaît.
+    const aPlusieursEtages = etages.length > 1;
+    const variantes = options.getVariants?.() ?? [];
+    const aVariantes = variantes.length >= 2;
+    levelGroup.hidden = !aPlusieursEtages;
+    variantGroup.hidden = !aVariantes;
+    container.hidden = !aPlusieursEtages && !aVariantes;
     deleteLevelBtn.disabled = etages.length <= 1;
     deleteLevelBtn.title =
       etages.length <= 1
@@ -231,12 +277,49 @@ export function createLevelSelector(container, options) {
       );
     }
     if (actif && levelSelect.value !== actif) levelSelect.value = actif;
+
+    if (aVariantes) {
+      const signatureVariantes = JSON.stringify(variantes.map((v) => [v.id, v.label]));
+      if (variantSelect.dataset.signature !== signatureVariantes) {
+        variantSelect.dataset.signature = signatureVariantes;
+        variantSelect.replaceChildren(
+          ...variantes.map((v) => {
+            const opt = document.createElement('option');
+            opt.value = v.id;
+            opt.textContent = v.label || v.id;
+            return opt;
+          })
+        );
+      }
+      const varianteActive = options.getActiveVariantId?.() ?? null;
+      if (varianteActive && variantSelect.value !== varianteActive) {
+        variantSelect.value = varianteActive;
+      }
+    }
+  }
+
+  /**
+   * Signale un incident de média de variante (image 404 ou WebM illisible) dans la ligne d'état,
+   * ou l'efface dès qu'une nouvelle variante ou scène est chargée.
+   *
+   * @param {'error'|'warning'|'clear'} kind
+   * @param {string} [message]
+   */
+  function reportMediaStatus(kind, message = '') {
+    if (kind === 'clear') {
+      levelStatus.className = 'gm-muted';
+      levelStatus.textContent = '';
+      return;
+    }
+    levelStatus.className = kind === 'error' ? 'gm-err' : 'gm-muted';
+    levelStatus.textContent = message;
   }
 
   update();
 
   return {
     update,
+    reportMediaStatus,
     destroy: () => listeners.abort(),
   };
 }

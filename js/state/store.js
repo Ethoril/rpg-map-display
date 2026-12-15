@@ -1225,6 +1225,65 @@ export function updateLevel(levelId, levelUpdates) {
 }
 
 /**
+ * Bascule la variante visuelle active d'un étage (amendement J-1, 15/12/2026).
+ *
+ * Changement purement visuel : projette `imageUrl` et `videoUrl` de la variante cible dans
+ * l'étage et met à jour `activeVariantId`, sans toucher aux pions, murs, portails, lumières,
+ * `ambient`, brouillard, vision, gabarits, traits MJ, liaisons ni à l'étage actif.
+ *
+ * Idempotent : si la variante est déjà active avec les mêmes URLs, rend `false` sans muter ni
+ * notifier les abonnés.
+ *
+ * @param {string} levelId
+ * @param {string} variantId
+ * @returns {boolean} `true` si l'étage a changé, `false` s'il portait déjà cette variante
+ */
+export function setLevelVariant(levelId, variantId) {
+  if (!campaign) {
+    throw new Error('Aucune campagne chargée');
+  }
+  if (!levelId || typeof levelId !== 'string') {
+    throw new Error("Identifiant d'étage requis");
+  }
+  if (!variantId || typeof variantId !== 'string') {
+    throw new Error('Identifiant de variante requis');
+  }
+
+  const idx = campaign.levels.findIndex((l) => l.id === levelId);
+  if (idx === -1) {
+    throw new Error(`Étage inconnu : "${levelId}"`);
+  }
+
+  const currentLevel = campaign.levels[idx];
+  const variants = currentLevel.variants ?? [];
+  const variant = variants.find((v) => v.id === variantId);
+  if (!variant) {
+    throw new Error(`Variante inconnue "${variantId}" pour l'étage "${levelId}"`);
+  }
+
+  const nextImageUrl = variant.imageUrl;
+  const nextVideoUrl = variant.videoUrl ?? null;
+  if (
+    currentLevel.activeVariantId === variant.id &&
+    currentLevel.imageUrl === nextImageUrl &&
+    (currentLevel.videoUrl ?? null) === nextVideoUrl
+  ) {
+    return false;
+  }
+
+  const candidate = structuredClone(campaign);
+  const target = candidate.levels[idx];
+  target.activeVariantId = variant.id;
+  target.imageUrl = nextImageUrl;
+  target.videoUrl = nextVideoUrl;
+
+  assertValidCampaign(candidate, `Changement de variante de l'étage "${levelId}"`);
+  replaceCampaign(candidate);
+  notifySubscribers();
+  return true;
+}
+
+/**
  * Remplace la carte d'un étage en une seule transaction atomique (UX-13).
  *
  * Déplace tous les pions de cet étage vers la réserve, vide la géométrie
@@ -1288,6 +1347,12 @@ export function replaceLevelMap(levelId, patch) {
       ...gridUpdates,
     },
   };
+  // Remplacer la carte d'un étage (UX-13) invalide les variantes de l'ancienne image, sauf si le
+  // patch fournit explicitement ses propres variantes.
+  if (patch.variants === undefined) {
+    delete candidate.levels[idx].variants;
+    delete candidate.levels[idx].activeVariantId;
+  }
 
   assertValidCampaign(candidate, `Remplacement de la carte de l'étage "${levelId}"`);
   replaceCampaign(candidate);

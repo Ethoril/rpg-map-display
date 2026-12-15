@@ -241,6 +241,10 @@ export class VideoBackdrop {
     /** @type {HTMLElement|null} */
     this.container = null;
     this._autoplayWarned = false;
+    /** Compteur monotone pour ignorer les événements tardifs d'une source remplacée en bascule rapide. */
+    this._sourceGeneration = 0;
+    this._assignedGeneration = 0;
+    this._sourceAssigned = false;
   }
 
   /**
@@ -271,20 +275,27 @@ export class VideoBackdrop {
     video.setAttribute('aria-hidden', 'true');
 
     video.addEventListener('loadeddata', () => {
+      if (!this.currentUrl || this._assignedGeneration !== this._sourceGeneration) return;
       // Lot L3 : la source a chargé, un refus ultérieur (jeton expiré en cours de lecture) aura
       // de nouveau droit à un essai.
       this._acces?.confirmer();
       this.invalidate();
     });
-    video.addEventListener('canplay', () => this.invalidate());
+    video.addEventListener('canplay', () => {
+      if (!this.currentUrl || this._assignedGeneration !== this._sourceGeneration) return;
+      this.invalidate();
+    });
     // La durée du flux n'existe qu'à partir d'ici : c'est le seul moment où la période
     // d'échantillonnage peut être dérivée. Réarmer remet aussi la référence à zéro, ce qui est
     // juste — l'échantillon d'avant les métadonnées ne vaut rien.
     video.addEventListener('loadedmetadata', () => {
-      if (!this.currentUrl || this.failed) return;
+      if (!this.currentUrl || this.failed || this._assignedGeneration !== this._sourceGeneration) return;
       this._armStallCheck();
     });
     video.addEventListener('error', () => {
+      // Un événement `error` tardif après retour en variante fixe (`currentUrl === null`) ou après
+      // bascule rapide vers un autre flux ne doit ni empoisonner le nouveau flux ni avertir pour `null`.
+      if (!this.currentUrl || this._assignedGeneration !== this._sourceGeneration) return;
       // Lot L3 : fond animé d'un pack refusé (jeton expiré) → un nouvel essai, jeton frais,
       // avant tout repli sur l'affiche.
       if (!this.failed && this._acces?.reessayer()) return;
@@ -314,8 +325,10 @@ export class VideoBackdrop {
     const url = level?.videoUrl ?? null;
     if (url === this.currentUrl) return;
 
+    const generation = ++this._sourceGeneration;
     this.currentUrl = url;
     this.failed = false;
+    this._sourceAssigned = false;
     this._acces?.annuler();
     this._acces = null;
     const video = this.element;
@@ -336,7 +349,9 @@ export class VideoBackdrop {
     video.style.display = 'block';
     // ⛔ `currentUrl` reste l'URL nue ; seule la source de l'élément porte le jeton (lot L3).
     this._acces = poserSourceAvecJeton(url, this.resolveUrl, (src) => {
-      if (this.element !== video || this.currentUrl !== url) return;
+      if (this.element !== video || this.currentUrl !== url || this._sourceGeneration !== generation) return;
+      this._assignedGeneration = generation;
+      this._sourceAssigned = true;
       video.src = src;
       if (typeof video.load === 'function') video.load();
       // `play()` suit la source : posée plus tard (jeton attendu), elle ne doit pas être
@@ -397,7 +412,7 @@ export class VideoBackdrop {
    */
   get active() {
     const video = this.element;
-    if (!video || !this.currentUrl || this.failed) return false;
+    if (!video || !this.currentUrl || this.failed || !this._sourceAssigned) return false;
     return (video.readyState ?? 0) >= HAVE_CURRENT_DATA;
   }
 
@@ -482,6 +497,8 @@ export class VideoBackdrop {
 
   /** Retire l'élément et libère le flux. */
   detach() {
+    this._sourceGeneration += 1;
+    this._sourceAssigned = false;
     this._disarmStallCheck();
     const video = this.element;
     if (!video) return;

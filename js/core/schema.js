@@ -312,6 +312,23 @@ export function normalizeLevel(level) {
     }
   }
 
+  // Amendement J-1 : un étage qui porte des variantes sans `activeVariantId` explicite retrouve
+  // celle qui correspond à son `imageUrl`/`videoUrl` courants. Une valeur explicite (même invalide)
+  // n'est jamais écrasée ici : c'est `validateCampaign` qui tranche.
+  if (Array.isArray(level.variants) && level.activeVariantId === undefined) {
+    const courante = level.variants.find(
+      (/** @type {any} */ v) =>
+        v &&
+        typeof v === 'object' &&
+        typeof v.id === 'string' &&
+        v.imageUrl === level.imageUrl &&
+        (v.videoUrl ?? null) === (level.videoUrl ?? null)
+    );
+    if (courante) {
+      level.activeVariantId = courante.id;
+    }
+  }
+
   return level;
 }
 
@@ -985,6 +1002,66 @@ export function validateCampaign(campaign) {
         errors.push(
           `Étage "${levelId || 'inconnu'}" : videoUrl non persistable (URL relative ou HTTPS attendue)`
         );
+      }
+      // Amendement J-1 : variantes visuelles optionnelles (rétrocompatible : absent = aucune variante).
+      /** @type {Set<string>} */
+      const knownVariantIds = new Set();
+      if (level.variants !== undefined) {
+        if (!Array.isArray(level.variants)) {
+          errors.push(`Étage "${levelId || 'inconnu'}" : variants doit être un tableau`);
+        } else {
+          level.variants.forEach((/** @type {any} */ variant, /** @type {number} */ vIdx) => {
+            const vPrefix = `Étage "${levelId || 'inconnu'}" : variants[${vIdx}]`;
+            if (!variant || typeof variant !== 'object' || Array.isArray(variant)) {
+              errors.push(`${vPrefix} doit être un objet`);
+              return;
+            }
+            if (typeof variant.id !== 'string' || variant.id.trim() === '') {
+              errors.push(`${vPrefix} : id doit être une chaîne non vide`);
+            } else if (knownVariantIds.has(variant.id)) {
+              errors.push(`${vPrefix} : id dupliqué "${variant.id}"`);
+            } else {
+              knownVariantIds.add(variant.id);
+            }
+            if (typeof variant.label !== 'string' || variant.label.trim() === '') {
+              errors.push(`${vPrefix} : label doit être une chaîne non vide`);
+            }
+            if (typeof variant.imageUrl !== 'string' || variant.imageUrl === '' || !isPersistableAssetUrl(variant.imageUrl)) {
+              errors.push(
+                `${vPrefix} : imageUrl non persistable (URL relative ou HTTPS non vide attendue ; data: et blob: interdits)`
+              );
+            }
+            if (
+              variant.videoUrl !== undefined &&
+              variant.videoUrl !== null &&
+              (typeof variant.videoUrl !== 'string' || variant.videoUrl === '' || !isPersistableAssetUrl(variant.videoUrl))
+            ) {
+              errors.push(
+                `${vPrefix} : videoUrl non persistable (URL relative, HTTPS ou null attendue)`
+              );
+            }
+            if (
+              variant.cutoutImageUrl !== undefined &&
+              variant.cutoutImageUrl !== null &&
+              (typeof variant.cutoutImageUrl !== 'string' ||
+                variant.cutoutImageUrl === '' ||
+                !isPersistableAssetUrl(variant.cutoutImageUrl))
+            ) {
+              errors.push(
+                `${vPrefix} : cutoutImageUrl non persistable (URL relative, HTTPS ou null attendue)`
+              );
+            }
+          });
+        }
+      }
+      if (level.activeVariantId !== undefined && level.activeVariantId !== null) {
+        if (typeof level.activeVariantId !== 'string' || level.activeVariantId.trim() === '') {
+          errors.push(`Étage "${levelId || 'inconnu'}" : activeVariantId doit être une chaîne non vide ou null`);
+        } else if (!knownVariantIds.has(level.activeVariantId)) {
+          errors.push(
+            `Étage "${levelId || 'inconnu'}" : activeVariantId "${level.activeVariantId}" introuvable dans variants`
+          );
+        }
       }
       if (!Number.isFinite(level.pxPerCell) || level.pxPerCell <= 0) {
         errors.push(`Étage "${levelId || 'inconnu'}" : pxPerCell doit être > 0`);

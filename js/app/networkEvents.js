@@ -174,6 +174,42 @@ export function applyNetworkEvent(event) {
       }
       return true;
     }
+    // ── Amendement J-1 (15/12/2026) : variantes visuelles à la volée ────────────────────────
+    //
+    // Changement d'habillage pur (imageUrl / videoUrl / activeVariantId), sans effet sur
+    // `ambient`, la vision, le brouillard ni les pions. Émis par le MJ seul, appliqué par les
+    // deux vues ; idempotent (`setLevelVariant` rend `false` si déjà actif).
+    case 'level.variant': {
+      if (
+        !payload.levelId ||
+        typeof payload.levelId !== 'string' ||
+        !payload.variantId ||
+        typeof payload.variantId !== 'string'
+      ) {
+        console.error('Événement "level.variant" refusé : payload malformé');
+        return false;
+      }
+      const level = campaign?.levels.find((l) => l.id === payload.levelId);
+      if (!level) {
+        console.error(`Événement "level.variant" refusé : étage inconnu "${payload.levelId}"`);
+        return false;
+      }
+      const variant = (level.variants ?? []).find((v) => v.id === payload.variantId);
+      if (!variant) {
+        console.error(
+          `Événement "level.variant" refusé : variante inconnue "${payload.variantId}" sur l'étage "${payload.levelId}"`
+        );
+        return false;
+      }
+      try {
+        return store.setLevelVariant(payload.levelId, payload.variantId);
+      } catch (err) {
+        console.error(
+          `Événement "level.variant" refusé : ${err instanceof Error ? err.message : String(err)}`
+        );
+        return false;
+      }
+    }
     // ── Amendement UX-16 : retirer un étage ─────────────────────────────────────────────────
     //
     // ⚠ Contrairement à `level.select`/`level.show`, cet événement est appliqué par **les deux

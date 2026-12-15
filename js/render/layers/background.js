@@ -173,7 +173,8 @@ export class BackgroundLayer {
    *   invalidate?: () => void,
    *   imageFactory?: () => HTMLImageElement,
    *   clock?: () => number,
-   *   resolveUrl?: ResolveurUrl
+   *   resolveUrl?: ResolveurUrl,
+   *   onError?: (url: string, error: Error) => void
    * }} [options] `resolveUrl` : URL donnée à l'image au chargement — le jeton des packs
    *   externes (lot L3). Le rendu ne connaît pas Firebase : l'application l'injecte, comme
    *   `loadImage` dans `fx.js`. Absent, chaque URL part telle quelle.
@@ -183,6 +184,8 @@ export class BackgroundLayer {
     this.imageFactory = options.imageFactory ?? (() => new Image());
     /** @type {ResolveurUrl} */
     this.resolveUrl = options.resolveUrl ?? RESOLVEUR_NEUTRE;
+    /** @type {(url: string, error: Error) => void} */
+    this.onError = options.onError ?? (() => {});
     // ⛔ L'horloge appartient à la couche, et `render` n'en accepte AUCUNE en paramètre.
     //
     // La chaleur d'un bitmap est une **durée**, donc elle se mesure sur une horloge monotone.
@@ -216,17 +219,41 @@ export class BackgroundLayer {
     /** @type {BackgroundStatus} */
     this.previewStatus = 'idle';
     this.previewVersion = 0;
+    /** @type {string|null} Clé de contexte (ex. `levelId`) pour éviter le flash noir entre variantes du même étage (J-1). */
+    this.currentContextKey = null;
+    /** @type {string|null} */
+    this.retainedContextKey = null;
+    /** @type {HTMLImageElement|null} */
+    this.retainedImage = null;
+    /** @type {CacheEntry|null} */
+    this.retainedEntry = null;
   }
 
   /**
    * @param {string|null|undefined} imageUrl
-   * @param {{ retry?: boolean }} [options]
+   * @param {{ retry?: boolean, contextKey?: string|null }} [options]
+   *   `contextKey` (ex. `level.id`) : tant que la clé ne change pas, la dernière image prête est
+   *   conservée comme fond transitoire pendant le chargement/décodage d'une nouvelle variante ou
+   *   en cas d'erreur réseau, évitant tout flash ou écran noir.
    * @returns {Promise<void>}
    */
   load(imageUrl, options = {}) {
     const url = imageUrl?.trim() ?? '';
+    const nextContextKey = options.contextKey !== undefined ? (options.contextKey ?? null) : null;
+    const sameContext = Boolean(nextContextKey && nextContextKey === this.currentContextKey);
+
+    if (!sameContext) {
+      this.retainedContextKey = null;
+      this.retainedImage = null;
+      this.retainedEntry = null;
+    }
+
     if (!url) {
       this.loadVersion++;
+      this.currentContextKey = nextContextKey;
+      this.retainedContextKey = null;
+      this.retainedImage = null;
+      this.retainedEntry = null;
       this.currentUrl = null;
       this.image = null;
       this.error = null;
@@ -241,10 +268,20 @@ export class BackgroundLayer {
       this.currentUrl === url &&
       (this.status === 'loading' || this.status === 'ready' || this.status === 'error')
     ) {
+      this.currentContextKey = nextContextKey;
       return this.pending;
     }
 
+    // Bascule de variante sur le même étage : retenir l'image prête courante (ou garder celle
+    // déjà retenue lors d'une bascule rapide A → B → C) tant que la nouvelle n'est pas peignable.
+    if (sameContext && this.status === 'ready' && this.image) {
+      this.retainedContextKey = nextContextKey;
+      this.retainedImage = this.image;
+      this.retainedEntry = this._warmthEntry();
+    }
+
     const version = ++this.loadVersion;
+    this.currentContextKey = nextContextKey;
     this.currentUrl = url;
     this.image = null;
     this.error = null;
@@ -258,6 +295,7 @@ export class BackgroundLayer {
       this.error = entry.error;
       this.pending = Promise.resolve();
       remember(url, entry);
+      if (this.error) this.onError(url, this.error);
       return this.pending;
     }
     if (!entry || entry.status === 'error') {
@@ -331,6 +369,7 @@ export class BackgroundLayer {
         this.image = null;
         this.error = asError(reason);
         this.status = 'error';
+        this.onError(url, this.error);
         this.invalidate();
       }
     );
@@ -497,6 +536,75 @@ export class BackgroundLayer {
   }
 
   /**
+   * Peint la dernière image prête retenue pour le même contexte (`level.id`) afin d'éviter tout
+   * flash neutre pendant le chargement/décodage d'une nouvelle variante ou en repli sur erreur.
+   * Respecte le contrat anti-gel du chantier P : ne dessine jamais une image froide pleine taille
+   * de manière synchrone (doublure si froide, sinon décodage asynchrone).
+   *
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {number} width
+   * @param {number} height
+   * @param {number} now
+   * @returns {boolean} `true` si un fond transitoire a été peint
+   * @private
+   */
+  _drawRetained(ctx, width, height, now) {
+    if (
+      !this.retainedImage ||
+      !this.currentContextKey ||
+      this.retainedContextKey !== this.currentContextKey
+    ) {
+      return false;
+    }
+    const sourceWidth = this.retainedImage.naturalWidth || this.retainedImage.width;
+    const sourceHeight = this.retainedImage.naturalHeight || this.retainedImage.height;
+    if (sourceWidth <= 0 || sourceHeight <= 0) return false;
+    const scale = Math.min(width / sourceWidth, height / sourceHeight);
+    const drawWidth = sourceWidth * scale;
+    const drawHeight = sourceHeight * scale;
+    const drawX = (width - drawWidth) / 2;
+    const drawY = (height - drawHeight) / 2;
+
+    const entry = this.retainedEntry;
+    const isWarm =
+      !entry || entry.decodeUnusable || now - entry.decodedAt < WARM_THRESHOLD_MS;
+    if (isWarm) {
+      ctx.drawImage(this.retainedImage, drawX, drawY, drawWidth, drawHeight);
+      if (entry && entry.decodedAt !== TOUJOURS_CHAUDE) entry.decodedAt = now;
+      return true;
+    }
+    if (entry.thumbnail) {
+      ctx.drawImage(entry.thumbnail, drawX, drawY, drawWidth, drawHeight);
+      return true;
+    }
+    // Image retenue encore froide (ex. affiche d'un WebM jamais peinte avant bascule) :
+    // déclencher un décodage asynchrone borné plutôt qu'un décodage synchrone bloquant.
+    if (!entry.decodePending) {
+      entry.decodePending = true;
+      const image = this.retainedImage;
+      if (typeof image.decode === 'function') {
+        image.decode().then(
+          () => {
+            entry.decodedAt = this.clock();
+            entry.decodePending = false;
+            this.invalidate();
+          },
+          () => {
+            entry.decodeUnusable = true;
+            entry.decodePending = false;
+            this.invalidate();
+          }
+        );
+      } else {
+        entry.decodeUnusable = true;
+        entry.decodePending = false;
+        this.invalidate();
+      }
+    }
+    return false;
+  }
+
+  /**
    * Rendu du fond avec machine à états pour le décodage asynchrone (Chantier P).
    *
    * @param {CanvasRenderingContext2D} ctx
@@ -549,13 +657,23 @@ export class BackgroundLayer {
           // Une peinture pleine taille réussie repousse l'échéance : pendant l'interaction continue,
           // l'état ne redevient jamais froid, donc la doublure n'apparaît jamais.
           if (entry && entry.decodedAt !== TOUJOURS_CHAUDE) entry.decodedAt = now;
+          if (this.currentContextKey) {
+            this.retainedContextKey = this.currentContextKey;
+            this.retainedImage = this.image;
+            this.retainedEntry = entry;
+          }
         } else {
-          // Chemin froid. La doublure si elle existe, sinon la vignette floue (G-2) si elle est
-          // prête, sinon le fond neutre déjà peint — jamais un `drawImage` de l'image pleine
-          // taille, qui est précisément ce qui décode en synchrone.
+          // Chemin froid. La doublure si elle existe, sinon l'image précédente de la même carte
+          // (bascule de variante sans flash), sinon la vignette floue (G-2), sinon le fond neutre
+          // déjà peint — jamais un `drawImage` pleine taille synchrone.
           if (entry.thumbnail) {
             ctx.drawImage(entry.thumbnail, drawX, drawY, drawWidth, drawHeight);
-          } else {
+          } else if (
+            !(
+              this.retainedImage !== this.image &&
+              this._drawRetained(ctx, width, height, now)
+            )
+          ) {
             this._drawPreview(ctx, width, height);
           }
 
@@ -592,17 +710,24 @@ export class BackgroundLayer {
         }
       }
     } else if (this.status === 'loading') {
-      // Vignette d'abord (G-2, arbitré le 03/12/2026) : tant que le fond charge, on peint la
-      // vignette floue plutôt que l'aplat neutre (échec ou absence = comportement d'avant).
-      this._drawPreview(ctx, width, height);
-    } else if (this.status === 'error' && options.role === 'gm') {
-      ctx.fillStyle = '#fff';
-      ctx.font = '16px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      // « Retirée du stockage » : I-8, une carte de pack décochée dans l'outil de cartes. Recochée,
-      // elle revient à la même adresse et ce même geste la recharge.
-      ctx.fillText('Carte indisponible (hors ligne, ou retirée du stockage en ligne) — réessayez le chargement', width / 2, height / 2);
+      // Bascule de variante sur le même étage : garder la variante précédente affichée le temps
+      // du téléchargement ; sinon vignette floue G-2 (ou fond neutre).
+      if (!this._drawRetained(ctx, width, height, now)) {
+        this._drawPreview(ctx, width, height);
+      }
+    } else if (this.status === 'error') {
+      // Média de variante en échec : si l'étage avait déjà une image prête, la conserver à
+      // l'écran pour éviter tout écran noir silencieux (retour possible à la variante d'origine).
+      const repliDessine = this._drawRetained(ctx, width, height, now);
+      if (!repliDessine && options.role === 'gm') {
+        ctx.fillStyle = '#fff';
+        ctx.font = '16px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        // « Retirée du stockage » : I-8, une carte de pack décochée dans l'outil de cartes. Recochée,
+        // elle revient à la même adresse et ce même geste la recharge.
+        ctx.fillText('Carte indisponible (hors ligne, ou retirée du stockage en ligne) — réessayez le chargement', width / 2, height / 2);
+      }
     }
     ctx.restore();
   }

@@ -2140,3 +2140,36 @@ amendement doit passer par le mainteneur, pas de dépôt à dépôt.
 >
 > **Ce qui attend le mainteneur avant le pilote** : créer le compte Cloudflare R2 et choisir le
 > sous-domaine. Les identifiants d'écriture restent sur son poste, jamais dans le dépôt.
+
+---
+
+## J. Variantes à la volée, Multi-étages empilés & pack Czepeku Fantasy
+
+> Cadrage : `docs/CADRAGE-VARIANTES-ET-CZEPEKU-2026-12-15.md` (v2). Archive brute auditée sur
+> `G:\maps\czepeku_fantasy\` (422/422 packs, 61,07 Go).
+
+> ## ✅ TRANCHÉ le 15/12/2026 — arbitrages du mainteneur (D1 à D7)
+>
+> - **J-1 / D1 — Événement réseau (`CAHIER-DES-CHARGES.md` §7)** : **oui**, inscrire
+>   `level.variant` (`{ levelId, variantId }`, **MJ seul**, visuel pur sans `ambient`, idempotent).
+>   La variante d'origine figure explicitement dans `level.variants[]` ; la variante active est
+>   projetée dans `level.imageUrl` / `level.videoUrl` et identifiée par `level.activeVariantId`.
+> - **J-2 / D2 — Qualité WebP du pack (`q80` vs `q90`)** : **mesurer à l'aveugle en Lot 1** sur
+>   le pilote `heart-of-the-village` (généré en `q80` et `q90`, tranché sur Galaxy Tab S9 FE et TV)
+>   avant le traitement batch des 422 packs.
+> - **J-3 / D3 — Script de préparation de pack** : **option A** — étendre `scripts/prepare-pack.mjs`
+>   (format manifeste unifié pour tous les packs externes : images plates, `.uvtt`, multi-étages,
+>   variantes visuelles ZIP, découpes alpha, WebM HD). Manifeste fermé `ARCHITECTURE.md` §1
+>   inchangé côté `js/` et `scripts/`.
+> - **J-4 / D4 — Parcours de recette locale PC + Tab S9 FE** : **option A puis B** — serveur
+>   statique lecture seule LAN (même origine appli + pack monté depuis `G:`) pour itérer vite, puis
+>   push du seul pilote `heart-of-the-village` (~25 Mo) sur R2 pour valider Firebase Auth +
+>   `accesPacks.js`.
+> - **J-5 / D5 — Sélection des variantes sur `G:`** : **option A** — générer toutes les variantes
+>   ZIP + WebM + découpes localement sur `G:`, puis filtrer au moment du push R2.
+> - **J-6 / D6 — Interaction avec les pions des étages inférieurs en mode empilé (Chantier C / Lot 2)** :
+>   **option B** — sélection et déplacement **directs** des pions des étages inférieurs depuis la
+>   vue empilée (plutôt que lecture visuelle seule).
+> - **J-7 / D7 — Différenciation visuelle des étages inférieurs (Chantier C / Lot 2)** :
+>   **option A** — léger voile / désaturation sur les étages inférieurs (`< actif`) pour lire
+>   l'altitude d'un coup d'œil sur TV et tablette.
