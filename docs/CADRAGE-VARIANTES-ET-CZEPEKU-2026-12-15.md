@@ -189,7 +189,7 @@ Sur `heart-of-the-village` (étage 1 empilé sur l'extérieur avec sa découpe n
    - Moteur : `LevelVariant` (avec variante d'origine incluse), `setLevelVariant`, `level.variant` au §7 CdC + `networkEvents.js`, `resoudreUrlsScene`, sélecteur MJ compact (`levelSelector.js`), tests unitaires + 2 pages (bascule rapide, média en échec, tablette rejoignant après bascule, `gmPanelOverflow`).
    - Pilote réel : préparer `heart-of-the-village` en Jour / Nuit / WebM HD (en **q80 et q90** pour test à l'aveugle) et le jouer sur **PC MJ + Tab S9 FE + TV**.
 2. **Lot 2 — Multi-étages empilés sur découpe native (`heart-of-the-village`)**
-   - `stackOverLevelId` + `cutoutImageUrl` dans le schéma, rendu empilé `L0..Lk` respectant `CANVAS_LAYER_ORDER`, **brouillard et lumière de `Li` découpés par l'emprise alpha de `Li`** (pour ne jamais noircir la cour de `L0`), voile d'altitude (D7), lecture seule des pions inférieurs (D6).
+   - `stackOverLevelId` + `cutoutImageUrl` dans le schéma, rendu empilé `L0..Lk` respectant `CANVAS_LAYER_ORDER`, **brouillard et lumière de `Li` découpés par l'emprise alpha de `Li`** (pour ne jamais noircir la cour de `L0`), voile d'altitude (D7-A), sélection et déplacement directs des pions inférieurs visibles, jamais sous une découpe opaque (D6-B).
    - Recette décisive sur Tab S9 FE : allié dans la cour visible + pion sous plancher caché + ennemi hors vision caché.
 3. **Lot 3 — Auto-détourage pixel-diff + pilote `archons-villa`**
    - Générer la découpe WebP alpha par diff Jour/Jour + flood-fill bords + contrôle de cadrage/alignement (vérification `map_size`, `map_origin`, `pixels_per_grid` + ratio de pixels identiques en bordure). Valider sur `archons-villa` sur PC + Tab S9 FE.

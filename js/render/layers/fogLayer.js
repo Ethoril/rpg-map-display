@@ -13,6 +13,7 @@ import {
 import { isVisionSource } from '../../core/schema.js';
 import { sweep } from '../../vision/sweep.js';
 import { tokenObscurity } from './templates.js';
+import { computeAlignedImageRect } from './background.js';
 
 /** @typedef {import('../../core/types.js').Level} Level */
 /** @typedef {import('../../core/types.js').Token} Token */
@@ -283,7 +284,10 @@ export class FogLayer {
      * `render()`, étape « composition » — `null` tant que rien n'a encore été composé.
      * @type {{exploredCanvas: any, exploredRev: any, visibleCanvas: any, visibleRev: any,
      *   polygons: MapPoint[][], maskWidth: number, maskHeight: number,
-     *   veilUnexplored: number, veilExplored: number}|null}
+     *   veilUnexplored: number, veilExplored: number,
+     *   cutoutImage: any, cutoutW: number, cutoutH: number,
+     *   mapWidth: number, mapHeight: number,
+     *   rectX: number, rectY: number, rectW: number, rectH: number}|null}
      */
     this._composeCache = null;
   }
@@ -526,6 +530,9 @@ export class FogLayer {
    * @param {Segment[]} [options.segments] Segments d'obstacles pré-extraits
    * @param {(lvl: Level, g: GridAdapter) => Segment[]} [options.extractSegments] Injecteur d'extraction
    * @param {ObscuringZone[]} [options.obscuringZones] Ténèbres de l'étage (G-7, lot 2), passées à `updateVision`
+   * @param {any} [options.cutoutImage] Découpe alpha d'un étage empilé (Chantier C / Lot 2) :
+   *   le voile de brouillard est découpé (`destination-in`) à son emprise opaque afin de ne jamais
+   *   noircir la cour extérieure des étages inférieurs.
    */
   render(ctx, grid, level, tokens, options = {}) {
     if (!ctx || !grid || !level) return;
@@ -611,6 +618,11 @@ export class FogLayer {
       ? options.visibleCanvas.__fogRevision ?? options.visibleCanvas
       : null;
 
+    const rect = grid.maskRect();
+    const cutoutImage = options.cutoutImage ?? null;
+    const cutoutW = cutoutImage ? (cutoutImage.naturalWidth || cutoutImage.width || 0) : 0;
+    const cutoutH = cutoutImage ? (cutoutImage.naturalHeight || cutoutImage.height || 0) : 0;
+
     const cache = this._composeCache;
     const cacheValide =
       cache !== null &&
@@ -622,7 +634,16 @@ export class FogLayer {
       cache.maskWidth === maskWidth &&
       cache.maskHeight === maskHeight &&
       cache.veilUnexplored === veilUnexplored &&
-      cache.veilExplored === veilExplored;
+      cache.veilExplored === veilExplored &&
+      cache.cutoutImage === cutoutImage &&
+      cache.cutoutW === cutoutW &&
+      cache.cutoutH === cutoutH &&
+      cache.mapWidth === mapWidth &&
+      cache.mapHeight === mapHeight &&
+      cache.rectX === rect.x &&
+      cache.rectY === rect.y &&
+      cache.rectW === rect.width &&
+      cache.rectH === rect.height;
 
     if (!cacheValide) {
       offCtx.save();
@@ -681,6 +702,26 @@ export class FogLayer {
         offCtx.fill();
       }
 
+      // Étape C-bis (Chantier C / Lot 2) : pour un étage empilé détouré, découper le voile de
+      // brouillard à l'emprise opaque de `cutoutImage` (`destination-in`). Hors de cette emprise,
+      // l'alpha reste à 0 pour laisser apparaître intégralement l'étage inférieur (cour, pions,
+      // et son propre brouillard).
+      if (cutoutImage && cutoutW > 0 && cutoutH > 0 && rect.width > 0 && rect.height > 0) {
+        const aligned = computeAlignedImageRect(cutoutImage, mapWidth, mapHeight);
+        if (aligned) {
+          const sx = maskWidth / rect.width;
+          const sy = maskHeight / rect.height;
+          offCtx.globalCompositeOperation = 'destination-in';
+          offCtx.drawImage(
+            cutoutImage,
+            (aligned.drawX - rect.x) * sx,
+            (aligned.drawY - rect.y) * sy,
+            aligned.drawWidth * sx,
+            aligned.drawHeight * sy
+          );
+        }
+      }
+
       offCtx.restore();
 
       this._composeCache = {
@@ -693,6 +734,15 @@ export class FogLayer {
         maskHeight,
         veilUnexplored,
         veilExplored,
+        cutoutImage,
+        cutoutW,
+        cutoutH,
+        mapWidth,
+        mapHeight,
+        rectX: rect.x,
+        rectY: rect.y,
+        rectW: rect.width,
+        rectH: rect.height,
       };
     }
 
@@ -708,21 +758,24 @@ export class FogLayer {
     // demi-cases des rangées impaires en hexagonal (E4) — n'est couvert par aucune cellule :
     // rien ne peut l'y avoir révélé. Il reçoit donc le voile non exploré, le sens conservateur
     // (révéler moins se corrige à l'œil, révéler plus ne se rattrape pas).
-    const rect = grid.maskRect();
-    const droite = rect.x + rect.width;
-    const bas = rect.y + rect.height;
-    const bandes = [
-      [0, 0, mapWidth, rect.y],
-      [0, bas, mapWidth, mapHeight - bas],
-      [0, rect.y, rect.x, rect.height],
-      [droite, rect.y, mapWidth - droite, rect.height],
-    ].filter(([, , w, h]) => w > 0 && h > 0);
-    if (bandes.length > 0) {
-      ctx.save();
-      ctx.globalCompositeOperation = 'source-over';
-      ctx.fillStyle = `rgba(0, 0, 0, ${veilUnexplored})`;
-      for (const [x, y, w, h] of bandes) ctx.fillRect(x, y, w, h);
-      ctx.restore();
+    // En mode empilé (`cutoutImage`), ces bandes ne sont pas peintes : le brouillard de l'étage
+    // inférieur couvre déjà tout le pourtour.
+    if (!cutoutImage) {
+      const droite = rect.x + rect.width;
+      const bas = rect.y + rect.height;
+      const bandes = [
+        [0, 0, mapWidth, rect.y],
+        [0, bas, mapWidth, mapHeight - bas],
+        [0, rect.y, rect.x, rect.height],
+        [droite, rect.y, mapWidth - droite, rect.height],
+      ].filter(([, , w, h]) => w > 0 && h > 0);
+      if (bandes.length > 0) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.fillStyle = `rgba(0, 0, 0, ${veilUnexplored})`;
+        for (const [x, y, w, h] of bandes) ctx.fillRect(x, y, w, h);
+        ctx.restore();
+      }
     }
     ctx.drawImage(this._offscreenCanvas, rect.x, rect.y, rect.width, rect.height);
   }

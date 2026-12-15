@@ -1,0 +1,884 @@
+// @ts-check
+import zlib from 'node:zlib';
+import { test, expect } from '@playwright/test';
+import { installBrowserTransport, waitForApp } from './browserTestTransport.mjs';
+
+/**
+ * Lot 2 — Chantier C : Multi-étages empilés (décisions D6-B & D7-A, cadrage §4 & §6).
+ *
+ * Scénarios vérifiés sur vrai Canvas 2D + synchronisation 2 pages (MJ + Tablette) :
+ * 1. Recette décisive vue joueurs (`player.html`) avec brouillard actif + D7-A :
+ *    - Cour `L0` visible (jamais noircie par le fog `L1`), avec léger voile / désaturation D7-A ;
+ *    - Étage actif `L1` en pleine couleur dans la pièce explorée ;
+ *    - Pièce non explorée de `L1` + ennemi non vu sur `L1` strictement noirs `(0, 0, 0)` ;
+ *    - Recoin non vu de `L0` + ennemi non vu sur `L0` strictement noirs `(0, 0, 0)` (zéro fuite de silhouette D7-A) ;
+ *    - Allié `L0` visible dans la cour ; pion `L0` sous l'emprise opaque de `L1` masqué ;
+ *    - Zéro UI ajoutée sur `player.html`.
+ * 2. Interaction directe D6-B sur `player.html` + synchro `gm.html` :
+ *    - Tap sur pion `L0` visible : sélectionne sans basculer `activeLevelId` (Règle 4) ;
+ *    - Tap au-dessus du pion `L0` occulté sous `L1` : ne le sélectionne jamais ;
+ *    - Déplacement préparé + confirmé sur `L0` : traverse une zone où seul `L1` a un mur,
+ *      synchronise `token.move` au MJ et révèle le fog de trajet sur `L0` même si le MJ regarde `L1`.
+ * 3. Interaction directe D6-B sur `gm.html` + synchro `player.html` :
+ *    - Glisser-déposer d'un pion `L0` visible depuis `L1` sans basculer d'étage ;
+ *    - Glisser au-dessus d'un pion `L0` occulté sous `L1` ne le saisit jamais.
+ * 4. Voile d'altitude D7-A côté MJ (`gm.html`) : la cour `L0` vue sous `L1` est assombrie et désaturée.
+ * 5. Bascule de variante (`level.variant`) sur étage empilé + repli propre si découpe 404.
+ */
+
+// ── Fabrique PNG RGBA minimale en mémoire (zéro dépendance externe) ──────────────────────────
+
+const CRC_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    t[n] = c >>> 0;
+  }
+  return t;
+})();
+
+/** @param {Buffer} buf */
+function crc32(buf) {
+  let c = 0xffffffff;
+  for (let i = 0; i < buf.length; i++) c = CRC_TABLE[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+/** @param {string} type @param {Buffer} data */
+function pngChunk(type, data) {
+  const len = Buffer.alloc(4);
+  len.writeUInt32BE(data.length, 0);
+  const typeBuf = Buffer.from(type, 'ascii');
+  const crcBuf = Buffer.alloc(4);
+  crcBuf.writeUInt32BE(crc32(Buffer.concat([typeBuf, data])), 0);
+  return Buffer.concat([len, typeBuf, data, crcBuf]);
+}
+
+/**
+ * Construit un PNG RGBA exact `width × height`.
+ * @param {number} width
+ * @param {number} height
+ * @param {(x: number, y: number) => [number, number, number, number]} pixelFn
+ * @returns {Buffer}
+ */
+function makeRgbaPng(width, height, pixelFn) {
+  const raw = Buffer.alloc((width * 4 + 1) * height);
+  for (let y = 0; y < height; y++) {
+    const rowStart = y * (width * 4 + 1);
+    raw[rowStart] = 0; // filtre None
+    for (let x = 0; x < width; x++) {
+      const [r, g, b, a] = pixelFn(x, y);
+      const off = rowStart + 1 + x * 4;
+      raw[off] = r;
+      raw[off + 1] = g;
+      raw[off + 2] = b;
+      raw[off + 3] = a;
+    }
+  }
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8; // 8 bits/canal
+  ihdr[9] = 6; // RGBA
+  ihdr[10] = 0;
+  ihdr[11] = 0;
+  ihdr[12] = 0;
+
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    pngChunk('IHDR', ihdr),
+    pngChunk('IDAT', zlib.deflateSync(raw)),
+    pngChunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
+// Images 100×80 (ratio exact 10×8 cases) :
+// Bâtiment L1 : x ∈ [30..70) (cases 3..6), y ∈ [10..70) (cases 1..6)
+const inBuilding = (/** @type {number} */ x, /** @type {number} */ y) =>
+  x >= 30 && x < 70 && y >= 10 && y < 70;
+
+const PNG_L0_COURTYARD = makeRgbaPng(100, 80, () => [40, 210, 50, 255]); // vert vif
+const PNG_L1_CUTOUT_DAY = makeRgbaPng(100, 80, (x, y) =>
+  inBuilding(x, y) ? [220, 120, 40, 255] : [0, 0, 0, 0]
+); // terre cuite opaque + cour transparente
+const PNG_L1_CUTOUT_NIGHT = makeRgbaPng(100, 80, (x, y) =>
+  inBuilding(x, y) ? [60, 95, 225, 255] : [0, 0, 0, 0]
+); // bleu nuit opaque + cour transparente
+const PNG_L1_FULL_FALLBACK = makeRgbaPng(100, 80, () => [185, 50, 185, 255]); // magenta plein cadre
+
+/** @param {import('@playwright/test').BrowserContext} context */
+async function installerRoutesEmpilees(context) {
+  await context.route('**/maps/generated/stack-l0.png', (route) =>
+    route.fulfill({ body: PNG_L0_COURTYARD, contentType: 'image/png' })
+  );
+  await context.route('**/maps/generated/stack-l1-cutout-day.png', (route) =>
+    route.fulfill({ body: PNG_L1_CUTOUT_DAY, contentType: 'image/png' })
+  );
+  await context.route('**/maps/generated/stack-l1-cutout-night.png', (route) =>
+    route.fulfill({ body: PNG_L1_CUTOUT_NIGHT, contentType: 'image/png' })
+  );
+  await context.route('**/maps/generated/stack-l1-full.png', (route) =>
+    route.fulfill({ body: PNG_L1_FULL_FALLBACK, contentType: 'image/png' })
+  );
+  await context.route('**/maps/generated/stack-l1-cutout-404.png', (route) =>
+    route.fulfill({ status: 404 })
+  );
+  await context.route('**/maps/generated/*.thumb.webp', (route) => route.fulfill({ status: 404 }));
+}
+
+/** @param {{ activeLevelId?: string, brokenCutout?: boolean }} [opts] */
+function makeStackedSnapshot(opts = {}) {
+  const activeLevelId = opts.activeLevelId ?? 'etage-l1';
+  const brokenCutout = opts.brokenCutout ?? false;
+  const l0 = {
+    id: 'ext-l0',
+    name: 'Cour extérieure',
+    order: 0,
+    imageUrl: 'maps/generated/stack-l0.png',
+    videoUrl: null,
+    animatedOverlays: [],
+    pxPerCell: 100,
+    widthCells: 10,
+    heightCells: 8,
+    grid: { type: 'square', offsetX: 0, offsetY: 0, color: '#000000', opacity: 0.05, visible: true },
+    terrainCost: null,
+    walls: [
+      // Niche en (0, 3) ouverte à l'Est : invisible depuis (1, 1) et (1, 5), visible en passant par (1, 3)
+      [{ cellX: 0, cellY: 3 }, { cellX: 1, cellY: 3 }],
+      [{ cellX: 0, cellY: 4 }, { cellX: 1, cellY: 4 }],
+      // Recoin fermé en bas à gauche (0..2, 6..7) abritant un ennemi non vu en (1, 7)
+      [{ cellX: 0, cellY: 6 }, { cellX: 3, cellY: 6 }, { cellX: 3, cellY: 8 }],
+    ],
+    portals: [],
+    lights: [],
+    ambient: { level: 1, baked: false },
+  };
+  const l1 = {
+    id: 'etage-l1',
+    name: 'Étage 1 (découpé)',
+    order: 1,
+    imageUrl: 'maps/generated/stack-l1-full.png',
+    videoUrl: null,
+    cutoutImageUrl: brokenCutout
+      ? 'maps/generated/stack-l1-cutout-404.png'
+      : 'maps/generated/stack-l1-cutout-day.png',
+    stackOverLevelId: 'ext-l0',
+    activeVariantId: brokenCutout ? 'broken' : 'day',
+    variants: [
+      {
+        id: 'day',
+        label: 'Jour',
+        imageUrl: 'maps/generated/stack-l1-full.png',
+        videoUrl: null,
+        cutoutImageUrl: 'maps/generated/stack-l1-cutout-day.png',
+      },
+      {
+        id: 'night',
+        label: 'Nuit',
+        imageUrl: 'maps/generated/stack-l1-full.png',
+        videoUrl: null,
+        cutoutImageUrl: 'maps/generated/stack-l1-cutout-night.png',
+      },
+      ...(brokenCutout
+        ? [
+            {
+              id: 'broken',
+              label: 'Découpe absente',
+              imageUrl: 'maps/generated/stack-l1-full.png',
+              videoUrl: null,
+              cutoutImageUrl: 'maps/generated/stack-l1-cutout-404.png',
+            },
+          ]
+        : []),
+    ],
+    animatedOverlays: [],
+    pxPerCell: 100,
+    widthCells: 10,
+    heightCells: 8,
+    grid: { type: 'square', offsetX: 0, offsetY: 0, color: '#000000', opacity: 0.05, visible: true },
+    terrainCost: null,
+    walls: [
+      // Mur sur L1 uniquement en x=2 (ne doit PAS bloquer le déplacement de pj-cour sur L0 !)
+      [{ cellX: 2, cellY: 0 }, { cellX: 2, cellY: 8 }],
+      // Pièce Est de L1 (x=5..7, y=1..7) totalement cloisonnée : non explorée et non vue depuis (3, 3)
+      [
+        { cellX: 5, cellY: 1 },
+        { cellX: 7, cellY: 1 },
+        { cellX: 7, cellY: 7 },
+        { cellX: 5, cellY: 7 },
+        { cellX: 5, cellY: 1 },
+      ],
+    ],
+    portals: [],
+    lights: [],
+    ambient: { level: 1, baked: false },
+  };
+  return {
+    campaign: {
+      schemaVersion: 2,
+      campaignId: 'c-stacked-lot2',
+      name: 'Pilote Empilement',
+      levels: [l0, l1],
+      links: [],
+      tokens: [
+        // Allié PJ dans la cour L0 (visible, déplaçable en D6-B)
+        {
+          id: 'pj-cour',
+          levelId: 'ext-l0',
+          cell: { a: 1, b: 1 },
+          sizeCells: 1,
+          kind: 'pc',
+          imageUrl: '',
+          borderColor: '#ff00ff',
+          label: 'Lyra',
+          hidden: false,
+          visionDim: 4,
+          emitsLight: null,
+          speedCells: 6,
+          playerMovable: true,
+          locked: false,
+          elevation: 0,
+          markers: [],
+          hp: { current: 12, max: 12 },
+          health: 'unharmed',
+          mounted: false,
+        },
+        // Pion L0 dans la vision de pj-cour mais SOUS le plancher opaque de L1 (x=4, y=4)
+        {
+          id: 'pnj-sous-plancher',
+          levelId: 'ext-l0',
+          cell: { a: 4, b: 4 },
+          sizeCells: 1,
+          kind: 'npc',
+          imageUrl: '',
+          borderColor: '#00ffff',
+          label: 'Mule',
+          hidden: false,
+          visionDim: 0,
+          emitsLight: null,
+          speedCells: 4,
+          playerMovable: true,
+          locked: false,
+          elevation: 0,
+          markers: [],
+          hp: { current: 8, max: 8 },
+          health: 'unharmed',
+          mounted: false,
+        },
+        // Ennemi non vu sur L0, caché derrière le mur y=6 en (1, 7)
+        {
+          id: 'ennemi-l0',
+          levelId: 'ext-l0',
+          cell: { a: 1, b: 7 },
+          sizeCells: 1,
+          kind: 'npc',
+          imageUrl: '',
+          borderColor: '#00ffff',
+          label: 'Guetteur',
+          hidden: false,
+          visionDim: 0,
+          emitsLight: null,
+          speedCells: 4,
+          playerMovable: false,
+          locked: false,
+          elevation: 0,
+          markers: [],
+          hp: { current: 6, max: 6 },
+          health: 'unharmed',
+          mounted: false,
+        },
+        // PJ sur l'étage L1 dans la pièce Ouest explorée/visible (3, 3)
+        {
+          id: 'pj-etage',
+          levelId: 'etage-l1',
+          cell: { a: 3, b: 3 },
+          sizeCells: 1,
+          kind: 'pc',
+          imageUrl: '',
+          borderColor: '#ffff00',
+          label: 'Aldric',
+          hidden: false,
+          visionDim: 4,
+          emitsLight: null,
+          speedCells: 5,
+          playerMovable: true,
+          locked: false,
+          elevation: 0,
+          markers: [],
+          hp: { current: 15, max: 15 },
+          health: 'unharmed',
+          mounted: false,
+        },
+        // Ennemi non vu dans la pièce Est non explorée de L1 (6, 3)
+        {
+          id: 'ennemi-l1',
+          levelId: 'etage-l1',
+          cell: { a: 6, b: 3 },
+          sizeCells: 1,
+          kind: 'npc',
+          imageUrl: '',
+          borderColor: '#00ffff',
+          label: 'Ombre',
+          hidden: false,
+          visionDim: 0,
+          emitsLight: null,
+          speedCells: 4,
+          playerMovable: false,
+          locked: false,
+          elevation: 0,
+          markers: [],
+          hp: { current: 10, max: 10 },
+          health: 'unharmed',
+          mounted: false,
+        },
+      ],
+      templates: [],
+      settings: {},
+    },
+    activeLevelId,
+    selectedTokenId: null,
+  };
+}
+
+/**
+ * Convertit le centre d'une case (cellX + 0.5, cellY + 0.5) en coordonnées viewport CSS + pixels canvas.
+ * @param {import('@playwright/test').Page} page
+ * @param {number} a
+ * @param {number} b
+ */
+async function cellCoords(page, a, b) {
+  return page.evaluate(({ a, b }) => {
+    const app = /** @type {any} */ (window).__RPG_APP__;
+    const canvas = /** @type {HTMLCanvasElement} */ (document.getElementById('board'));
+    const rect = canvas.getBoundingClientRect();
+    const mapX = (a + 0.5) * 100;
+    const mapY = (b + 0.5) * 100;
+    const screen = app.camera.mapToScreen({ x: mapX, y: mapY });
+    const scaleX = canvas.width / Math.max(1, rect.width);
+    const scaleY = canvas.height / Math.max(1, rect.height);
+    const px = Math.round(screen.screenX * scaleX);
+    const py = Math.round(screen.screenY * scaleY);
+    return {
+      clientX: rect.left + screen.screenX,
+      clientY: rect.top + screen.screenY,
+      px,
+      py,
+    };
+  }, { a, b });
+}
+
+/**
+ * Lit le pixel RGBA du canvas au centre d'une case (ou à un décalage relatif en cases).
+ * @param {import('@playwright/test').Page} page
+ * @param {number} cellX
+ * @param {number} cellY
+ */
+async function readCellPixel(page, cellX, cellY) {
+  return page.evaluate(({ cellX, cellY }) => {
+    const app = /** @type {any} */ (window).__RPG_APP__;
+    const canvas = /** @type {HTMLCanvasElement} */ (document.getElementById('board'));
+    const rect = canvas.getBoundingClientRect();
+    const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));
+    const screen = app.camera.mapToScreen({ x: cellX * 100, y: cellY * 100 });
+    const scaleX = canvas.width / Math.max(1, rect.width);
+    const scaleY = canvas.height / Math.max(1, rect.height);
+    const px = Math.max(0, Math.min(canvas.width - 1, Math.round(screen.screenX * scaleX)));
+    const py = Math.max(0, Math.min(canvas.height - 1, Math.round(screen.screenY * scaleY)));
+    const [r, g, b, a] = ctx.getImageData(px, py, 1, 1).data;
+    return { r, g, b, a };
+  }, { cellX, cellY });
+}
+
+/**
+ * Lit l'échantillon de couleur maximal (sur un petit carré 15×15 autour du centre de la case)
+ * pour détecter la présence d'un pion ou confirmer son absence totale.
+ * @param {import('@playwright/test').Page} page
+ * @param {number} a
+ * @param {number} b
+ */
+async function sampleCellBox(page, a, b) {
+  return page.evaluate(({ a, b }) => {
+    const app = /** @type {any} */ (window).__RPG_APP__;
+    const canvas = /** @type {HTMLCanvasElement} */ (document.getElementById('board'));
+    const rect = canvas.getBoundingClientRect();
+    const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));
+    const scaleX = canvas.width / Math.max(1, rect.width);
+    const scaleY = canvas.height / Math.max(1, rect.height);
+    const tl = app.camera.mapToScreen({ x: (a + 0.05) * 100, y: (b + 0.05) * 100 });
+    const br = app.camera.mapToScreen({ x: (a + 0.95) * 100, y: (b + 0.95) * 100 });
+    const x0 = Math.max(0, Math.round(tl.screenX * scaleX));
+    const y0 = Math.max(0, Math.round(tl.screenY * scaleY));
+    const x1 = Math.min(canvas.width, Math.round(br.screenX * scaleX));
+    const y1 = Math.min(canvas.height, Math.round(br.screenY * scaleY));
+    const w = Math.max(1, x1 - x0);
+    const h = Math.max(1, y1 - y0);
+    const data = ctx.getImageData(x0, y0, w, h).data;
+    let maxR = 0;
+    let maxG = 0;
+    let maxB = 0;
+    let magentaPixels = 0;
+    let cyanPixels = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      const r = data[i];
+      const g = data[i + 1];
+      const bl = data[i + 2];
+      if (r > maxR) maxR = r;
+      if (g > maxG) maxG = g;
+      if (bl > maxB) maxB = bl;
+      if (r > 110 && bl > 110 && g < 110) magentaPixels++;
+      if (g > 130 && bl > 130 && r < 100) cyanPixels++;
+    }
+    return { maxR, maxG, maxB, magentaPixels, cyanPixels };
+  }, { a, b });
+}
+
+/** Attend que les masques de vision de L0 et L1 soient bien reçus et décodés sur `player.html`. */
+async function waitForStackedVision(/** @type {import('@playwright/test').Page} */ player) {
+  await expect
+    .poll(
+      () =>
+        player.evaluate(async () => {
+          const store = await import('../js/state/store.js');
+          const app = /** @type {any} */ (window).__RPG_APP__;
+          const camp = store.getCampaign();
+          const l0 = camp?.levels.find((l) => l.id === 'ext-l0');
+          const l1 = camp?.levels.find((l) => l.id === 'etage-l1');
+          return Boolean(
+            l0 &&
+              l1 &&
+              app.getPlayerVisibleCanvas(l0) &&
+              app.getPlayerVisibleCanvas(l1)
+          );
+        }),
+      { timeout: 10000 }
+    )
+    .toBe(true);
+}
+
+/** Force une frame synchrone sur une page après changement visuel. */
+async function flushFrame(/** @type {import('@playwright/test').Page} */ page) {
+  await page.evaluate(
+    () =>
+      new Promise((resolve) => {
+        /** @type {any} */ (window).__RPG_APP__.frameLoop.requestFrame();
+        requestAnimationFrame(() => requestAnimationFrame(resolve));
+      })
+  );
+}
+
+test.describe('Lot 2 — Multi-étages empilés (Chantier C, D6-B & D7-A)', () => {
+  test('recette décisive vue joueurs avec brouillard actif + voile d’altitude D7-A + zéro UI', async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    await installerRoutesEmpilees(context);
+    const sessionId = `stack-recette-${Date.now()}`;
+    const snap = makeStackedSnapshot({ activeLevelId: 'etage-l1' });
+
+    const player = await context.newPage();
+    const gm = await context.newPage();
+    /** @type {string[]} */
+    const erreurs = [];
+    gm.on('pageerror', (e) => erreurs.push(`gm: ${e.message}`));
+    player.on('pageerror', (e) => erreurs.push(`player: ${e.message}`));
+
+    await installBrowserTransport(player, sessionId, snap);
+    await installBrowserTransport(gm, sessionId, snap);
+    await Promise.all([
+      player.goto(`/player.html?session=${sessionId}`),
+      gm.goto(`/gm.html?session=${sessionId}`),
+    ]);
+    await Promise.all([waitForApp(player), waitForApp(gm)]);
+    await waitForStackedVision(player);
+
+    // Attendre que la découpe L1 soit peinte (pixel intérieur pièce visible (4, 2) = terre cuite vive)
+    await expect
+      .poll(async () => {
+        await flushFrame(player);
+        return readCellPixel(player, 4.5, 2.5);
+      }, { timeout: 10000 })
+      .toMatchObject({ r: expect.any(Number) });
+    await expect
+      .poll(async () => {
+        await flushFrame(player);
+        const p = await readCellPixel(player, 4.5, 2.5);
+        return p.r > 180 && p.g > 90 && p.b < 70;
+      }, { timeout: 10000 })
+      .toBe(true);
+
+    // 1. Cour extérieure L0 en (2, 1) : JAMAIS noircie par le fog de L1 !
+    const courStacked = await readCellPixel(player, 2.5, 1.5);
+    expect(courStacked.g).toBeGreaterThan(90);
+    expect(courStacked.g - courStacked.r).toBeGreaterThan(40);
+
+    // 2. Allié L0 dans la cour (1, 1) : visible et dessiné (anneau magenta détectable)
+    const allyBox = await sampleCellBox(player, 1, 1);
+    expect(allyBox.magentaPixels).toBeGreaterThan(5);
+
+    // 3. Pion L0 sous le plancher opaque de L1 en (4, 4) : masqué par L1 (terre cuite, 0 pixel cyan)
+    const underFloorPixel = await readCellPixel(player, 4.5, 4.5);
+    expect(underFloorPixel.r).toBeGreaterThan(180);
+    expect(underFloorPixel.b).toBeLessThan(70);
+    const underFloorBox = await sampleCellBox(player, 4, 4);
+    expect(underFloorBox.cyanPixels).toBe(0);
+
+    // 4. Pièce Est non explorée de L1 + ennemi non vu en (6, 3) : strictement noir (0, 0, 0)
+    const unseenL1Box = await sampleCellBox(player, 6, 3);
+    expect(unseenL1Box.maxR).toBe(0);
+    expect(unseenL1Box.maxG).toBe(0);
+    expect(unseenL1Box.maxB).toBe(0);
+
+    // 5. Ennemi non vu sur L0 derrière le mur en (1, 7) : strictement noir (0, 0, 0)
+    //    Vérifie aussi que le voile d'altitude D7-A ne lève jamais le noir pur des zones non explorées.
+    const unseenL0Box = await sampleCellBox(player, 1, 7);
+    expect(unseenL0Box.maxR).toBe(0);
+    expect(unseenL0Box.maxG).toBe(0);
+    expect(unseenL0Box.maxB).toBe(0);
+
+    // 6. Voile / désaturation d'altitude D7-A : comparer la cour L0 vue empilée sous L1 vs vue directe sur L0
+    await player.evaluate(async () => {
+      const store = await import('../js/state/store.js');
+      store.selectLevel('ext-l0');
+    });
+    await expect
+      .poll(async () => {
+        await flushFrame(player);
+        const p = await readCellPixel(player, 2.5, 1.5);
+        return p.g;
+      }, { timeout: 8000 })
+      .toBeGreaterThan(190);
+    const courDirect = await readCellPixel(player, 2.5, 1.5);
+
+    const chromaDirect = Math.max(courDirect.r, courDirect.g, courDirect.b) - Math.min(courDirect.r, courDirect.g, courDirect.b);
+    const chromaStacked = Math.max(courStacked.r, courStacked.g, courStacked.b) - Math.min(courStacked.r, courStacked.g, courStacked.b);
+    // D7-A doit réellement atténuer la luminance ET la saturation de l'étage inférieur
+    expect(courStacked.g).toBeLessThan(courDirect.g - 35);
+    expect(chromaStacked).toBeLessThan(chromaDirect - 40);
+
+    // 7. Zéro UI ajoutée sur player.html
+    await expect(player.locator('#gm-variant-select')).toHaveCount(0);
+    await expect(player.locator('.gm-panel')).toHaveCount(0);
+    expect(erreurs).toEqual([]);
+    await context.close();
+  });
+
+  test('D6-B sur player.html : sélection & déplacement direct d’un pion L0 visible, rejet sous L1, et fog de trajet L0 chez le MJ', async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    await installerRoutesEmpilees(context);
+    const sessionId = `stack-d6b-player-${Date.now()}`;
+    const snap = makeStackedSnapshot({ activeLevelId: 'etage-l1' });
+
+    const player = await context.newPage();
+    const gm = await context.newPage();
+    /** @type {string[]} */
+    const erreurs = [];
+    gm.on('pageerror', (e) => erreurs.push(`gm: ${e.message}`));
+    player.on('pageerror', (e) => erreurs.push(`player: ${e.message}`));
+
+    await installBrowserTransport(player, sessionId, snap);
+    await installBrowserTransport(gm, sessionId, snap);
+    await Promise.all([
+      player.goto(`/player.html?session=${sessionId}`),
+      gm.goto(`/gm.html?session=${sessionId}`),
+    ]);
+    await Promise.all([waitForApp(player), waitForApp(gm)]);
+    await waitForStackedVision(player);
+
+    // Attendre que la découpe L1 soit peinte et prête pour le hit-test alpha
+    await expect
+      .poll(async () => {
+        await flushFrame(player);
+        const p = await readCellPixel(player, 4.5, 2.5);
+        return p.r > 180 && p.b < 70;
+      }, { timeout: 10000 })
+      .toBe(true);
+
+    // Vérifier que la niche (0, 3) sur L0 n'est PAS encore explorée côté MJ avant le déplacement
+    const nicheAvant = await gm.evaluate(async () => {
+      const store = await import('../js/state/store.js');
+      const { decodeFogPng, isCellVisibleInMask, getOrExtractMaskAlpha } = await import('../js/vision/fog.js');
+      const png = store.getSessionFog('ext-l0');
+      if (!png) return false;
+      const canvas = await decodeFogPng(png, 10, 8);
+      const alpha = getOrExtractMaskAlpha(canvas, 10, 8);
+      return Boolean(alpha && isCellVisibleInMask({ a: 0, b: 3 }, alpha, 10, 8, 'square'));
+    });
+    expect(nicheAvant).toBe(false);
+
+    // 1. Tap sur la case (4, 4) occupée par pnj-sous-plancher SUR L0 (occulté par L1) → AUCUNE sélection !
+    const underCoords = await cellCoords(player, 4, 4);
+    await player.mouse.click(underCoords.clientX, underCoords.clientY);
+    const selAfterUnder = await player.evaluate(async () => {
+      const store = await import('../js/state/store.js');
+      return { selected: store.getRenderSnapshot().selectedToken?.id ?? null, level: store.getActiveLevel()?.id };
+    });
+    expect(selAfterUnder).toEqual({ selected: null, level: 'etage-l1' });
+
+    // 2. Tap sur pj-cour en (1, 1) (visible dans la cour L0) → sélectionne sans changer d'étage (Règle 4)
+    const pjCoords = await cellCoords(player, 1, 1);
+    await player.mouse.click(pjCoords.clientX, pjCoords.clientY);
+    await expect
+      .poll(() =>
+        player.evaluate(async () => {
+          const store = await import('../js/state/store.js');
+          return {
+            selected: store.getRenderSnapshot().selectedToken?.id ?? null,
+            level: store.getActiveLevel()?.id,
+          };
+        })
+      )
+      .toEqual({ selected: 'pj-cour', level: 'etage-l1' });
+
+    // 3. Tap sur une case opaque de L1 en (4, 2) alors que pj-cour (L0) est sélectionné → désélectionne, ne déplace PAS sous le plafond !
+    const opaqueL1Coords = await cellCoords(player, 4, 2);
+    await player.mouse.click(opaqueL1Coords.clientX, opaqueL1Coords.clientY);
+    await expect
+      .poll(() =>
+        player.evaluate(async () => {
+          const store = await import('../js/state/store.js');
+          const tok = store.getCampaign()?.tokens.find((t) => t.id === 'pj-cour');
+          return { selected: store.getRenderSnapshot().selectedToken?.id ?? null, cell: tok?.cell };
+        })
+      )
+      .toEqual({ selected: null, cell: { a: 1, b: 1 } });
+
+    // 4. Re-sélectionner pj-cour (1, 1), puis 2 taps sur (1, 5) (marche dans la cour L0 en passant par (1, 3)!)
+    await player.mouse.click(pjCoords.clientX, pjCoords.clientY);
+    const destCoords = await cellCoords(player, 1, 5);
+    await player.mouse.click(destCoords.clientX, destCoords.clientY); // 1er tap : préparation
+    await player.mouse.click(destCoords.clientX, destCoords.clientY); // 2e tap : validation
+
+    // pj-cour arrive en (1, 5) sur les DEUX pages, sans basculer d'étage actif
+    await expect
+      .poll(() =>
+        gm.evaluate(async () => {
+          const store = await import('../js/state/store.js');
+          const tok = store.getCampaign()?.tokens.find((t) => t.id === 'pj-cour');
+          return { cell: tok?.cell, levelId: tok?.levelId, gmActive: store.getActiveLevel()?.id };
+        })
+      )
+      .toEqual({ cell: { a: 1, b: 5 }, levelId: 'ext-l0', gmActive: 'etage-l1' });
+
+    expect(
+      await player.evaluate(async () => (await import('../js/state/store.js')).getActiveLevel()?.id)
+    ).toBe('etage-l1');
+
+    // 5. Effet décisif sur le brouillard de trajet L0 : la niche (0, 3), visible uniquement depuis l'étape
+    //    intermédiaire (1, 3), DOIT maintenant être explorée dans le masque de L0 publié par le MJ !
+    await expect
+      .poll(
+        () =>
+          gm.evaluate(async () => {
+            const store = await import('../js/state/store.js');
+            const { decodeFogPng, isCellVisibleInMask, getOrExtractMaskAlpha } = await import('../js/vision/fog.js');
+            const png = store.getSessionFog('ext-l0');
+            if (!png) return false;
+            const canvas = await decodeFogPng(png, 10, 8);
+            const alpha = getOrExtractMaskAlpha(canvas, 10, 8);
+            return Boolean(alpha && isCellVisibleInMask({ a: 0, b: 3 }, alpha, 10, 8, 'square'));
+          }),
+        { timeout: 6000 }
+      )
+      .toBe(true);
+
+    // 6. Vérifier aussi qu'un mur présent UNIQUEMENT sur L1 (en x=2) n'empêche pas pj-cour d'aller en (2, 5) sur L0
+    const pos15 = await cellCoords(player, 1, 5);
+    const pos25 = await cellCoords(player, 2, 5);
+    await player.mouse.click(pos15.clientX, pos15.clientY);
+    await player.mouse.click(pos25.clientX, pos25.clientY);
+    await player.mouse.click(pos25.clientX, pos25.clientY);
+    await expect
+      .poll(() =>
+        gm.evaluate(async () => {
+          const store = await import('../js/state/store.js');
+          return store.getCampaign()?.tokens.find((t) => t.id === 'pj-cour')?.cell;
+        })
+      )
+      .toEqual({ a: 2, b: 5 });
+
+    expect(erreurs).toEqual([]);
+    await context.close();
+  });
+
+  test('D6-B sur gm.html : glisser-déposer direct d’un pion L0 visible, rejet du pion L0 occulté sous L1', async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    await installerRoutesEmpilees(context);
+    const sessionId = `stack-d6b-gm-${Date.now()}`;
+    const snap = makeStackedSnapshot({ activeLevelId: 'etage-l1' });
+
+    const player = await context.newPage();
+    const gm = await context.newPage();
+    /** @type {string[]} */
+    const erreurs = [];
+    gm.on('pageerror', (e) => erreurs.push(`gm: ${e.message}`));
+    player.on('pageerror', (e) => erreurs.push(`player: ${e.message}`));
+
+    await installBrowserTransport(player, sessionId, snap);
+    await installBrowserTransport(gm, sessionId, snap);
+    await Promise.all([
+      player.goto(`/player.html?session=${sessionId}`),
+      gm.goto(`/gm.html?session=${sessionId}`),
+    ]);
+    await Promise.all([waitForApp(player), waitForApp(gm)]);
+
+    await expect
+      .poll(async () => {
+        await flushFrame(gm);
+        const p = await readCellPixel(gm, 4.5, 2.5);
+        return p.r > 150 && p.b < 90;
+      }, { timeout: 10000 })
+      .toBe(true);
+
+    // 1. Tenter de saisir et glisser pnj-sous-plancher en (4, 4) (occulté par L1) → doit rester en (4, 4) !
+    const fromUnder = await cellCoords(gm, 4, 4);
+    const toUnder = await cellCoords(gm, 3, 4);
+    await gm.mouse.move(fromUnder.clientX, fromUnder.clientY);
+    await gm.mouse.down();
+    await gm.mouse.move(toUnder.clientX, toUnder.clientY, { steps: 6 });
+    await gm.mouse.up();
+
+    const muleCell = await gm.evaluate(async () => {
+      const store = await import('../js/state/store.js');
+      return store.getCampaign()?.tokens.find((t) => t.id === 'pnj-sous-plancher')?.cell;
+    });
+    expect(muleCell).toEqual({ a: 4, b: 4 });
+
+    // 2. Glisser-déposer pj-cour (visible dans la cour L0) de (1, 1) vers (2, 2) sans quitter etage-l1
+    const fromCour = await cellCoords(gm, 1, 1);
+    const toCour = await cellCoords(gm, 2, 2);
+    await gm.mouse.move(fromCour.clientX, fromCour.clientY);
+    await gm.mouse.down();
+    await gm.mouse.move(toCour.clientX, toCour.clientY, { steps: 8 });
+    await gm.mouse.up();
+
+    await expect
+      .poll(() =>
+        player.evaluate(async () => {
+          const store = await import('../js/state/store.js');
+          const tok = store.getCampaign()?.tokens.find((t) => t.id === 'pj-cour');
+          return { cell: tok?.cell, levelId: tok?.levelId };
+        })
+      )
+      .toEqual({ cell: { a: 2, b: 2 }, levelId: 'ext-l0' });
+
+    expect(
+      await gm.evaluate(async () => (await import('../js/state/store.js')).getActiveLevel()?.id)
+    ).toBe('etage-l1');
+    expect(erreurs).toEqual([]);
+    await context.close();
+  });
+
+  test('voile d’altitude D7-A sur gm.html : la cour L0 vue sous L1 est assombrie et désaturée', async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    await installerRoutesEmpilees(context);
+    const sessionId = `stack-voile-gm-${Date.now()}`;
+    const snap = makeStackedSnapshot({ activeLevelId: 'etage-l1' });
+
+    const gm = await context.newPage();
+    /** @type {string[]} */
+    const erreurs = [];
+    gm.on('pageerror', (e) => erreurs.push(`gm: ${e.message}`));
+    await installBrowserTransport(gm, sessionId, snap);
+    await gm.goto(`/gm.html?session=${sessionId}`);
+    await waitForApp(gm);
+
+    // Attendre que la découpe L1 soit peinte côté MJ (pièce visible (4, 2) = terre cuite).
+    await expect
+      .poll(async () => {
+        await flushFrame(gm);
+        const p = await readCellPixel(gm, 4.5, 2.5);
+        return p.r > 150 && p.b < 90;
+      }, { timeout: 10000 })
+      .toBe(true);
+    const courStacked = await readCellPixel(gm, 2.5, 1.5);
+
+    // Même cour vue directement sur L0 (aucun étage au-dessus, donc aucun voile).
+    await gm.evaluate(async () => {
+      const store = await import('../js/state/store.js');
+      store.selectLevel('ext-l0');
+    });
+    await expect
+      .poll(async () => {
+        await flushFrame(gm);
+        return (await gm.evaluate(async () => (await import('../js/state/store.js')).getActiveLevel()?.id));
+      }, { timeout: 8000 })
+      .toBe('ext-l0');
+    await flushFrame(gm);
+    const courDirect = await readCellPixel(gm, 2.5, 1.5);
+
+    const chroma = (/** @type {{r:number,g:number,b:number}} */ p) =>
+      Math.max(p.r, p.g, p.b) - Math.min(p.r, p.g, p.b);
+    // Mesuré : cour empilée g≈152, chroma≈91 ; cour directe g≈210, chroma≈170.
+    expect(courStacked.g).toBeLessThan(courDirect.g - 35);
+    expect(chroma(courStacked)).toBeLessThan(chroma(courDirect) - 40);
+    expect(erreurs).toEqual([]);
+    await context.close();
+  });
+
+  test('variante à la volée sur étage empilé + repli propre plein cadre si découpe 404', async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    await installerRoutesEmpilees(context);
+    const sessionId = `stack-variant-${Date.now()}`;
+    const snap = makeStackedSnapshot({ activeLevelId: 'etage-l1', brokenCutout: true });
+
+    const player = await context.newPage();
+    const gm = await context.newPage();
+    /** @type {string[]} */
+    const erreurs = [];
+    gm.on('pageerror', (e) => erreurs.push(`gm: ${e.message}`));
+    player.on('pageerror', (e) => erreurs.push(`player: ${e.message}`));
+
+    await installBrowserTransport(player, sessionId, snap);
+    await installBrowserTransport(gm, sessionId, snap);
+    await Promise.all([
+      player.goto(`/player.html?session=${sessionId}`),
+      gm.goto(`/gm.html?session=${sessionId}`),
+    ]);
+    await Promise.all([waitForApp(player), waitForApp(gm)]);
+    await waitForStackedVision(player);
+
+    // 1. Découpe initiale en 404 → repli automatique vers l'image plein cadre L1 (magenta visible en (4, 2))
+    await expect
+      .poll(async () => {
+        await flushFrame(player);
+        const p = await readCellPixel(player, 4.5, 2.5);
+        return p.r > 150 && p.b > 150 && p.g < 90;
+      }, { timeout: 10000 })
+      .toBe(true);
+
+    // 2. Basculer vers la variante Jour (découpe valide) → l'empilement se rétablit !
+    //    Intérieur L1 = terre cuite, cour L0 en (2, 1) = vert visible
+    await gm.selectOption('#gm-variant-select', 'day');
+    await expect
+      .poll(async () => {
+        await flushFrame(player);
+        const inside = await readCellPixel(player, 4.5, 2.5);
+        const cour = await readCellPixel(player, 2.5, 1.5);
+        return inside.r > 180 && inside.b < 70 && cour.g > 90 && cour.g - cour.r > 40;
+      }, { timeout: 10000 })
+      .toBe(true);
+
+    // 3. Basculer vers la variante Nuit (découpe Nuit bleue) → intérieur L1 vire au bleu, cour L0 reste verte !
+    await gm.selectOption('#gm-variant-select', 'night');
+    await expect
+      .poll(async () => {
+        await flushFrame(player);
+        const inside = await readCellPixel(player, 4.5, 2.5);
+        const cour = await readCellPixel(player, 2.5, 1.5);
+        return inside.b > 170 && inside.r < 110 && cour.g > 90 && cour.g - cour.r > 40;
+      }, { timeout: 10000 })
+      .toBe(true);
+
+    expect(erreurs).toEqual([]);
+    await context.close();
+  });
+});

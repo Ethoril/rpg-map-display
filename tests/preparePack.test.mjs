@@ -217,6 +217,7 @@ test('J-3 mode uvtt-packs : multi-étages, variantes ZIP, découpes hors variant
 
   fs.writeFileSync(path.join(packDir, 'original-day.uvtt'), makeUvtt());
   fs.writeFileSync(path.join(packDir, 'interior-floor-01-day.uvtt'), makeUvtt());
+  fs.writeFileSync(path.join(packDir, 'basement-day.uvtt'), makeUvtt());
   fs.writeFileSync(path.join(packDir, 'fortified.uvtt'), makeUvtt());
   fs.copyFileSync(
     path.join(racine, 'fixtures', 'videos', 'diag-court.webm'),
@@ -230,6 +231,7 @@ test('J-3 mode uvtt-packs : multi-étages, variantes ZIP, découpes hors variant
       { name: 'GL_DemoVillage_Rain.webp', data: imgBuf },
       { name: 'GL_DemoVillage_Interior_Floor_01_Day_Tile.png', data: imgBuf },
       { name: 'GL_DemoVillage_Interior_Floor_01_Night.webp', data: imgBuf },
+      { name: 'GL_DemoVillage_Basement_Day_Tile.png', data: imgBuf },
     ])
   );
   fs.writeFileSync(
@@ -265,9 +267,9 @@ test('J-3 mode uvtt-packs : multi-étages, variantes ZIP, découpes hors variant
 
   const principale = catalog.maps.find((/** @type {any} */ m) => m.name === 'Demo Village');
   assert.ok(principale);
-  assert.equal(principale.levelCount, 2);
+  assert.equal(principale.levelCount, 3);
   assert.equal(principale.features.animated, true);
-  assert.equal(principale.levels.length, 2);
+  assert.equal(principale.levels.length, 3);
 
   // Aucun nom clair dans les fichiers générés (I-5)
   for (const f of fs.readdirSync(output)) {
@@ -278,8 +280,10 @@ test('J-3 mode uvtt-packs : multi-étages, variantes ZIP, découpes hors variant
   assert.deepEqual(validateCampaign(scene), []);
   assert.equal(scene.links.length, 1, 'les liaisons manuelles survivent à la préparation');
 
-  const ext = scene.levels[0];
+  const ext = scene.levels.find((/** @type {any} */ l) => l.id === 'original-day');
+  assert.ok(ext);
   assert.equal(ext.id, 'original-day');
+  assert.equal(ext.stackOverLevelId, undefined, 'le rez-de-chaussée ne s’empile sur rien');
   assert.equal(ext.ambient.level, 1, 'ambianceDepuisImage propose Jour sur l’image claire');
   assert.equal(ext.activeVariantId, 'original-day');
   assert.deepEqual(
@@ -290,7 +294,8 @@ test('J-3 mode uvtt-packs : multi-étages, variantes ZIP, découpes hors variant
   assert.equal(ext.variants[3].imageUrl, ext.variants[0].imageUrl, 'le WebM réutilise l’image fixe correspondante en poster');
   assert.match(ext.variants[3].videoUrl, /^[0-9a-f]{24}\.webm$/);
 
-  const floor1 = scene.levels[1];
+  const floor1 = scene.levels.find((/** @type {any} */ l) => l.id === 'interior-floor-01-day');
+  assert.ok(floor1);
   assert.equal(floor1.id, 'interior-floor-01-day');
   assert.deepEqual(
     floor1.variants.map((/** @type {any} */ v) => v.id),
@@ -298,6 +303,12 @@ test('J-3 mode uvtt-packs : multi-étages, variantes ZIP, découpes hors variant
     'la découpe _Tile.png n’est JAMAIS mélangée aux variantes plein cadre'
   );
   assert.match(floor1.variants[0].cutoutImageUrl, /^[0-9a-f]{24}\.webp$/, 'la découpe est attachée comme cutoutImageUrl');
+  assert.equal(floor1.cutoutImageUrl, floor1.variants[0].cutoutImageUrl, 'cutoutImageUrl projeté sur l’étage (Lot 2)');
+  assert.equal(floor1.stackOverLevelId, 'original-day', 'l’étage 1 s’empile au-dessus du rez-de-chaussée (Lot 2)');
+
+  const basement = scene.levels.find((/** @type {any} */ l) => l.id === 'basement-day');
+  assert.ok(basement);
+  assert.equal(basement.stackOverLevelId, undefined, 'un sous-sol ne s’empile jamais sur l’extérieur');
 
   // Garde-fou lumière hors-cadre : refusée par défaut, bornée avec avertissement si explicitement demandé
   const oobDir = path.join(source, 'oob-map');

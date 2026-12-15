@@ -828,3 +828,29 @@ export const DRAWING_WIDTH_MAX_CELLS = 1;
  * attrape un trait fin quel que soit le zoom.
  */
 export const DRAWING_HIT_SCREEN_PX = 20;
+
+/**
+ * Différenciation visuelle d'altitude des étages inférieurs empilés (`< actif`) — décision D7-A
+ * (15/12/2026, `docs/QUESTIONS-EN-ATTENTE.md` §J-7).
+ *
+ * - `STACK_BELOW_DESATURATION_ALPHA` : part de désaturation (`globalCompositeOperation = 'saturation'`)
+ *   appliquée aux étages inférieurs avant composition de l'étage actif ;
+ * - `STACK_BELOW_VEIL_ALPHA` : léger voile ardoise (`rgba(15, 23, 42, α)`) pour lire l'altitude
+ *   d'un coup d'œil sur Galaxy Tab S9 FE et TV castée sans masquer les pions ni le décor de la cour.
+ *
+ * ⚠ Jugement d'œil à confirmer sur matériel physique, comme `LIGHT_NIGHT_VISION_FLOOR`.
+ */
+export const STACK_BELOW_DESATURATION_ALPHA = 0.35;
+export const STACK_BELOW_VEIL_ALPHA = 0.18;
+
+/**
+ * Seuil d'opacité (0..255) à partir duquel un pixel d'une découpe d'étage supérieur (`cutoutImageUrl`)
+ * est considéré opaque et occulte donc les pions des étages inférieurs au hit-test (D6-B).
+ */
+export const STACK_CUTOUT_ALPHA_THRESHOLD = 128;
+
+/**
+ * Dimension maximale (en pixels) du masque d'alpha mis en cache pour tester en O(1) si un point
+ * carte est recouvert par la découpe d'un étage supérieur (budget mémoire borné sur Tab S9 FE).
+ */
+export const STACK_CUTOUT_MASK_MAX_DIM = 512;

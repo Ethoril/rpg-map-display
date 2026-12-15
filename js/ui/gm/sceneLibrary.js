@@ -64,7 +64,7 @@ export function resoudreUrlsScene(scene, sceneUrl, options = {}) {
 
   for (const level of scene.levels) {
     if (!level || typeof level !== 'object') continue;
-    for (const champ of ['imageUrl', 'videoUrl']) {
+    for (const champ of ['imageUrl', 'videoUrl', 'cutoutImageUrl']) {
       const valeur = level[champ];
       if (typeof valeur === 'string' && valeur !== '') {
         level[champ] = resoudreChemin(valeur);

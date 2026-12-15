@@ -1,7 +1,12 @@
 // @ts-check
 import { poserSourceAvecJeton, RESOLVEUR_NEUTRE } from '../../core/accesPacks.js';
+import {
+  STACK_CUTOUT_ALPHA_THRESHOLD,
+  STACK_CUTOUT_MASK_MAX_DIM,
+} from '../../core/constants.js';
 
 /** @typedef {import('../../core/accesPacks.js').ResolveurUrl} ResolveurUrl */
+/** @typedef {HTMLImageElement | ImageBitmap} DrawableImage */
 
 const BACKGROUND_CACHE_LIMIT = 8;
 const THUMBNAIL_MAX_DIM = 1024;
@@ -164,6 +169,140 @@ export function thumbUrlForLevel(level) {
 }
 
 /**
+ * Calcule le rectangle de dessin centré (aspect-fit) d'une image dans l'étendue carte `(width, height)`.
+ * Source unique partagée entre `BackgroundLayer`, le masquage alpha du fog/éclairage empilé et le
+ * hit-test d'occlusion des étages inférieurs (Chantier C / Lot 2).
+ *
+ * @param {any} image
+ * @param {number} width
+ * @param {number} height
+ * @returns {{ drawX: number, drawY: number, drawWidth: number, drawHeight: number }|null}
+ */
+export function computeAlignedImageRect(image, width, height) {
+  if (!image || width <= 0 || height <= 0) return null;
+  const sourceWidth = image.naturalWidth || image.width || 0;
+  const sourceHeight = image.naturalHeight || image.height || 0;
+  if (sourceWidth <= 0 || sourceHeight <= 0) return null;
+  const scale = Math.min(width / sourceWidth, height / sourceHeight);
+  const drawWidth = sourceWidth * scale;
+  const drawHeight = sourceHeight * scale;
+  const drawX = (width - drawWidth) / 2;
+  const drawY = (height - drawHeight) / 2;
+  return { drawX, drawY, drawWidth, drawHeight };
+}
+
+/**
+ * Peint une image (ou découpe alpha) cadrée dans l'étendue carte `(width, height)`.
+ *
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {any} image
+ * @param {number} width
+ * @param {number} height
+ * @returns {boolean}
+ */
+export function drawImageAligned(ctx, image, width, height) {
+  if (!ctx) return false;
+  const rect = computeAlignedImageRect(image, width, height);
+  if (!rect) return false;
+  ctx.drawImage(image, rect.drawX, rect.drawY, rect.drawWidth, rect.drawHeight);
+  return true;
+}
+
+/** @type {WeakMap<object, { width: number, height: number, alpha: Uint8Array } | null>} */
+const cutoutAlphaMaskCache = new WeakMap();
+
+/**
+ * Extrait et met en cache le canal alpha d'une découpe d'étage dans un tampon compact
+ * (`<= STACK_CUTOUT_MASK_MAX_DIM`) pour tester en O(1) l'occlusion des étages inférieurs (D6-B).
+ *
+ * @param {any} image
+ * @param {(w: number, h: number) => any} [canvasFactory]
+ * @returns {{ width: number, height: number, alpha: Uint8Array }|null}
+ */
+export function extractCutoutAlphaMask(image, canvasFactory) {
+  if (!image || typeof image !== 'object') return null;
+  if (cutoutAlphaMaskCache.has(image)) {
+    return cutoutAlphaMaskCache.get(image) ?? null;
+  }
+
+  const srcW = image.naturalWidth || image.width || 0;
+  const srcH = image.naturalHeight || image.height || 0;
+  if (srcW <= 0 || srcH <= 0) {
+    return null;
+  }
+
+  let maskW = srcW;
+  let maskH = srcH;
+  if (Math.max(srcW, srcH) > STACK_CUTOUT_MASK_MAX_DIM) {
+    if (srcW >= srcH) {
+      maskW = STACK_CUTOUT_MASK_MAX_DIM;
+      maskH = Math.max(1, Math.round((srcH / srcW) * STACK_CUTOUT_MASK_MAX_DIM));
+    } else {
+      maskH = STACK_CUTOUT_MASK_MAX_DIM;
+      maskW = Math.max(1, Math.round((srcW / srcH) * STACK_CUTOUT_MASK_MAX_DIM));
+    }
+  }
+
+  let canvas = null;
+  if (typeof canvasFactory === 'function') {
+    canvas = canvasFactory(maskW, maskH);
+  } else if (typeof document !== 'undefined' && typeof document.createElement === 'function') {
+    canvas = document.createElement('canvas');
+    canvas.width = maskW;
+    canvas.height = maskH;
+  }
+  if (!canvas || typeof canvas.getContext !== 'function') return null;
+
+  const ctx = canvas.getContext('2d', { willReadFrequently: true }) ?? canvas.getContext('2d');
+  if (!ctx || typeof ctx.getImageData !== 'function') return null;
+
+  try {
+    ctx.clearRect(0, 0, maskW, maskH);
+    ctx.drawImage(image, 0, 0, maskW, maskH);
+    const data = ctx.getImageData(0, 0, maskW, maskH).data;
+    const alpha = new Uint8Array(maskW * maskH);
+    for (let i = 0; i < alpha.length; i++) {
+      alpha[i] = data[i * 4 + 3];
+    }
+    const mask = { width: maskW, height: maskH, alpha };
+    cutoutAlphaMaskCache.set(image, mask);
+    return mask;
+  } catch (err) {
+    // Ex. `SecurityError` sur une image distante sans en-tête CORS : signaler clairement et
+    // mettre en cache l'indisponibilité plutôt que de planter chaque tap.
+    console.warn('[background] Extraction du masque alpha de découpe impossible :', err);
+    cutoutAlphaMaskCache.set(image, null);
+    return null;
+  }
+}
+
+/**
+ * Teste en O(1) si un point en coordonnées carte tombe sur un pixel opaque d'une découpe d'étage
+ * supérieur (`alpha >= STACK_CUTOUT_ALPHA_THRESHOLD`), donc s'il occulte les étages inférieurs.
+ *
+ * @param {any} image
+ * @param {{ x: number, y: number }} mapPos
+ * @param {number} mapWidth
+ * @param {number} mapHeight
+ * @param {{ canvasFactory?: (w: number, h: number) => any, threshold?: number }} [options]
+ * @returns {boolean}
+ */
+export function isPointInCutoutImage(image, mapPos, mapWidth, mapHeight, options = {}) {
+  if (!image || !mapPos) return false;
+  const rect = computeAlignedImageRect(image, mapWidth, mapHeight);
+  if (!rect || rect.drawWidth <= 0 || rect.drawHeight <= 0) return false;
+  const u = (mapPos.x - rect.drawX) / rect.drawWidth;
+  const v = (mapPos.y - rect.drawY) / rect.drawHeight;
+  if (u < 0 || u >= 1 || v < 0 || v >= 1) return false;
+  const mask = extractCutoutAlphaMask(image, options.canvasFactory);
+  if (!mask) return false;
+  const px = Math.min(mask.width - 1, Math.max(0, Math.floor(u * mask.width)));
+  const py = Math.min(mask.height - 1, Math.max(0, Math.floor(v * mask.height)));
+  const threshold = options.threshold ?? STACK_CUTOUT_ALPHA_THRESHOLD;
+  return mask.alpha[py * mask.width + px] >= threshold;
+}
+
+/**
  * Fond de carte Canvas avec état explicite, cache LRU par URL, doublure basse résolution
  * et décodage asynchrone hors du chemin critique de rendu (Chantier P).
  */
@@ -227,14 +366,47 @@ export class BackgroundLayer {
     this.retainedImage = null;
     /** @type {CacheEntry|null} */
     this.retainedEntry = null;
+    /** @type {DrawableImage|null} Image ou doublure effectivement peinte au dernier `render()`. */
+    this._lastPaintedImage = null;
+  }
+
+  /**
+   * Image ou doublure effectivement peinte lors du dernier `render()` (null si rien n'a été peint,
+   * ex. découpe encore en chargement ou froide sans doublure). Garantit que le masquage du fog et
+   * de la lumière d'un étage empilé correspond exactement aux pixels peints sur cette frame.
+   *
+   * @returns {DrawableImage|null}
+   */
+  getPaintedImage() {
+    return this._lastPaintedImage;
+  }
+
+  /**
+   * Image source prête (ou retenue pour le même contexte de variante), utilisable pour le hit-test
+   * d'occlusion alpha sans dépendre de la chaleur de décodage GPU.
+   *
+   * @returns {HTMLImageElement|null}
+   */
+  getReadyImage() {
+    if (this.status === 'ready' && this.image) return this.image;
+    if (
+      this.retainedImage &&
+      this.currentContextKey &&
+      this.retainedContextKey === this.currentContextKey
+    ) {
+      return this.retainedImage;
+    }
+    return null;
   }
 
   /**
    * @param {string|null|undefined} imageUrl
-   * @param {{ retry?: boolean, contextKey?: string|null }} [options]
+   * @param {{ retry?: boolean, contextKey?: string|null, crossOrigin?: string }} [options]
    *   `contextKey` (ex. `level.id`) : tant que la clé ne change pas, la dernière image prête est
    *   conservée comme fond transitoire pendant le chargement/décodage d'une nouvelle variante ou
    *   en cas d'erreur réseau, évitant tout flash ou écran noir.
+   *   `crossOrigin` (ex. `'anonymous'` pour les découpes alpha) : permet la lecture du canal alpha
+   *   sur les packs externes servis avec CORS (Worker R2).
    * @returns {Promise<void>}
    */
   load(imageUrl, options = {}) {
@@ -246,6 +418,7 @@ export class BackgroundLayer {
       this.retainedContextKey = null;
       this.retainedImage = null;
       this.retainedEntry = null;
+      this._lastPaintedImage = null;
     }
 
     if (!url) {
@@ -254,6 +427,7 @@ export class BackgroundLayer {
       this.retainedContextKey = null;
       this.retainedImage = null;
       this.retainedEntry = null;
+      this._lastPaintedImage = null;
       this.currentUrl = null;
       this.image = null;
       this.error = null;
@@ -300,6 +474,9 @@ export class BackgroundLayer {
     }
     if (!entry || entry.status === 'error') {
       const image = this.imageFactory();
+      if (options.crossOrigin) {
+        image.crossOrigin = options.crossOrigin;
+      }
       /** @type {CacheEntry} */
       const nextEntry = {
         status: 'loading',
@@ -571,10 +748,12 @@ export class BackgroundLayer {
     if (isWarm) {
       ctx.drawImage(this.retainedImage, drawX, drawY, drawWidth, drawHeight);
       if (entry && entry.decodedAt !== TOUJOURS_CHAUDE) entry.decodedAt = now;
+      this._lastPaintedImage = this.retainedImage;
       return true;
     }
     if (entry.thumbnail) {
       ctx.drawImage(entry.thumbnail, drawX, drawY, drawWidth, drawHeight);
+      this._lastPaintedImage = entry.thumbnail;
       return true;
     }
     // Image retenue encore froide (ex. affiche d'un WebM jamais peinte avant bascule) :
@@ -613,11 +792,15 @@ export class BackgroundLayer {
    * @param {{
    *   role?: 'gm'|'players',
    *   neutralColor?: string,
-   *   suppressed?: boolean
+   *   suppressed?: boolean,
+   *   transparent?: boolean
    * }} [options] `suppressed` : un fond animé peint sous le canvas, cette couche doit
    *   alors ne rien dessiner (voir `js/render/videoBackdrop.js`).
+   *   `transparent` : mode découpe alpha d'un étage empilé (Chantier C) — aucun fond neutre
+   *   ni vignette opaque ne sont peints.
    */
   render(ctx, width, height, options = {}) {
+    this._lastPaintedImage = null;
     if (!ctx || width <= 0 || height <= 0) return;
 
     // ⭐ Un fond animé peint **sous** le canvas (`js/render/videoBackdrop.js`). Cette
@@ -630,10 +813,13 @@ export class BackgroundLayer {
     if (options.suppressed) return;
 
     const now = this.clock();
+    const transparent = options.transparent === true;
 
     ctx.save();
-    ctx.fillStyle = options.neutralColor ?? '#34383f';
-    ctx.fillRect(0, 0, width, height);
+    if (!transparent) {
+      ctx.fillStyle = options.neutralColor ?? '#34383f';
+      ctx.fillRect(0, 0, width, height);
+    }
 
     if (this.status === 'ready' && this.image) {
       const sourceWidth = this.image.naturalWidth || this.image.width;
@@ -654,6 +840,7 @@ export class BackgroundLayer {
 
         if (isWarm) {
           ctx.drawImage(this.image, drawX, drawY, drawWidth, drawHeight);
+          this._lastPaintedImage = this.image;
           // Une peinture pleine taille réussie repousse l'échéance : pendant l'interaction continue,
           // l'état ne redevient jamais froid, donc la doublure n'apparaît jamais.
           if (entry && entry.decodedAt !== TOUJOURS_CHAUDE) entry.decodedAt = now;
@@ -668,13 +855,14 @@ export class BackgroundLayer {
           // déjà peint — jamais un `drawImage` pleine taille synchrone.
           if (entry.thumbnail) {
             ctx.drawImage(entry.thumbnail, drawX, drawY, drawWidth, drawHeight);
+            this._lastPaintedImage = entry.thumbnail;
           } else if (
             !(
               this.retainedImage !== this.image &&
               this._drawRetained(ctx, width, height, now)
             )
           ) {
-            this._drawPreview(ctx, width, height);
+            if (!transparent) this._drawPreview(ctx, width, height);
           }
 
           if (!entry.decodePending) {
@@ -712,14 +900,14 @@ export class BackgroundLayer {
     } else if (this.status === 'loading') {
       // Bascule de variante sur le même étage : garder la variante précédente affichée le temps
       // du téléchargement ; sinon vignette floue G-2 (ou fond neutre).
-      if (!this._drawRetained(ctx, width, height, now)) {
+      if (!this._drawRetained(ctx, width, height, now) && !transparent) {
         this._drawPreview(ctx, width, height);
       }
     } else if (this.status === 'error') {
       // Média de variante en échec : si l'étage avait déjà une image prête, la conserver à
       // l'écran pour éviter tout écran noir silencieux (retour possible à la variante d'origine).
       const repliDessine = this._drawRetained(ctx, width, height, now);
-      if (!repliDessine && options.role === 'gm') {
+      if (!repliDessine && !transparent && options.role === 'gm') {
         ctx.fillStyle = '#fff';
         ctx.font = '16px sans-serif';
         ctx.textAlign = 'center';

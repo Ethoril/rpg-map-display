@@ -74,6 +74,10 @@ function isAnyTokenMoveAnimating(tokens, levelId, now) {
  * @property {()=>void} [onMovePlanChanged] Demande un rendu après un changement de préparation.
  * @property {MovePlanningApi} [movePlanning] Contrôleur injecté par la vue applicative.
  * @property {(token: Token, level: import('../../core/types.js').Level) => boolean} [isTokenVisible]
+ * @property {() => import('../../core/types.js').Level[]} [getVisibleStack] Pile d'étages affichés
+ *   du plus bas au plus haut (D6-B). Absent = `[activeLevel]`.
+ * @property {(floorIndex: number, mapPos: { x: number, y: number }, stack: import('../../core/types.js').Level[], mapExtent: { width: number, height: number }) => boolean} [isPointOccludedAbove]
+ * @property {(floorIndex: number, token: Token, floorGrid: import('../../grid/GridAdapter.js').GridAdapter, stack: import('../../core/types.js').Level[], mapExtent: { width: number, height: number }) => boolean} [isTokenOccludedAbove]
  * @property {(token: Token|null) => void} [onInspectToken] Ouvre ou ferme la consultation locale.
  * @property {() => number} [getInsetTop] Hauteur de la barre d'onglets d'étages pour le calage du bouton de liaison.
  */
@@ -92,6 +96,9 @@ export function bootstrapPlayerView(options) {
   const onTemplatePreview = options.onTemplatePreview ?? (() => {});
   const movePlanning = options.movePlanning;
   const isTokenVisible = options.isTokenVisible ?? ((token) => !token.hidden);
+  const getVisibleStack = options.getVisibleStack ?? null;
+  const isPointOccludedAbove = options.isPointOccludedAbove ?? (() => false);
+  const isTokenOccludedAbove = options.isTokenOccludedAbove ?? (() => false);
   const onInspectToken = options.onInspectToken ?? (() => {});
   const getInsetTop = options.getInsetTop ?? (() => 0);
   /** @type {Cell|null} */
@@ -166,120 +173,183 @@ export function bootstrapPlayerView(options) {
     // Tout tap referme la consultation ; seul le tap sur un pion consultable la rouvre, plus bas.
     onInspectToken(null);
 
-    const grid = gridFor(activeLevel);
+    const activeGrid = gridFor(activeLevel);
+    const mapExtent = activeGrid.mapExtent();
+    const rawStack = getVisibleStack ? getVisibleStack() : [activeLevel];
+    const stack = rawStack.length > 0 ? rawStack : [activeLevel];
     const turn = store.getTurn();
-    const filter = /** @param {Token} token */ (token) => isTokenVisible(token, activeLevel);
     // Une préparation commence dès la sélection du pion (zone affichée) : masquer les boutons dès
     // ce stade évite qu'un bouton « Fermer » ou « Prendre l'escalier » n'intercepte le tap de la
     // case juste derrière une porte ouverte ou juste au-dessus d'un escalier (CA1, CA11).
     const hasPreparation = Boolean(selectedToken || movePlanning?.getPlan());
-    const animatingMove = isAnyTokenMoveAnimating(campaign.tokens, activeLevel.id, Date.now());
+    const nowMs = Date.now();
+    const animatingMove = stack.some((lvl) => isAnyTokenMoveAnimating(campaign.tokens, lvl.id, nowMs));
 
     // Boutons de liaison et de porte testés AVANT l'arbitrage pion/case, uniquement hors
     // préparation de mouvement et hors animation (décisions 1, 2, 3, 4, 5 du 22/11/2026 ; CA1–CA12).
+    // En vue empilée (D6-B), parcours du haut vers le bas en ignorant tout bouton occulté au-dessus.
     if (!hasPreparation && !animatingMove) {
-      const visibleTokens = campaign.tokens.filter((t) => t.levelId === activeLevel.id && filter(t));
       const fullCamera =
         'screenWidth' in camera && 'screenHeight' in camera
           ? /** @type {import('../../render/camera.js').Camera} */ (camera)
           : undefined;
       const links = campaign.links ?? [];
-      for (const token of visibleTokens) {
-        const linkButton = boutonLiaison(grid, activeLevel, links, token, {
-          zoom: camera.zoom,
-          turn,
-          camera: fullCamera,
-          insetTop: getInsetTop(),
-        });
-        if (linkButton && pointInRect(intention.mapPos, linkButton.rect)) {
-          cancelledAtCell = null;
-          let destination;
-          try {
-            destination = movePlanning
-              ? movePlanning.withSuppressedReconcile(() => store.traverseLink(token.id, linkButton.linkId))
-              : store.traverseLink(token.id, linkButton.linkId);
-          } catch {
-            onDestinationRejected(token.cell, 'refused');
+      for (let i = stack.length - 1; i >= 0; i--) {
+        if (i < stack.length - 1 && isPointOccludedAbove(i, intention.mapPos, stack, mapExtent)) break;
+        const floor = stack[i];
+        const floorGrid = floor.id === activeLevel.id ? activeGrid : gridFor(floor);
+        const visibleTokens = campaign.tokens.filter(
+          (t) =>
+            t.levelId === floor.id &&
+            isTokenVisible(t, floor) &&
+            !isTokenOccludedAbove(i, t, floorGrid, stack, mapExtent)
+        );
+        for (const token of visibleTokens) {
+          const linkButton = boutonLiaison(floorGrid, floor, links, token, {
+            zoom: camera.zoom,
+            turn,
+            camera: fullCamera,
+            insetTop: getInsetTop(),
+          });
+          if (linkButton && pointInRect(intention.mapPos, linkButton.rect)) {
+            cancelledAtCell = null;
+            let destination;
+            try {
+              destination = movePlanning
+                ? movePlanning.withSuppressedReconcile(() => store.traverseLink(token.id, linkButton.linkId))
+                : store.traverseLink(token.id, linkButton.linkId);
+            } catch {
+              onDestinationRejected(token.cell, 'refused');
+              return;
+            }
+            movePlanning?.cancel();
+            transport?.publish({
+              type: 'link.traverse',
+              payload: { tokenId: token.id, linkId: linkButton.linkId, destination },
+              at: Date.now(),
+              by: 'players',
+            });
             return;
           }
-          movePlanning?.cancel();
-          transport?.publish({
-            type: 'link.traverse',
-            payload: { tokenId: token.id, linkId: linkButton.linkId, destination },
-            at: Date.now(),
-            by: 'players',
-          });
-          return;
         }
-      }
 
-      const doorButtons = boutonsPorte(grid, activeLevel, visibleTokens, {
-        zoom: camera.zoom,
-        turn,
-      });
-      const hitDoorButton = doorButtons.find((btn) => pointInRect(intention.mapPos, btn.rect));
-      if (hitDoorButton) {
-        cancelledAtCell = null;
-        if (!hitDoorButton.enabled) {
-          // CA10 : bouton grisé hors tour, sans effet.
+        const doorButtons = boutonsPorte(floorGrid, floor, visibleTokens, {
+          zoom: camera.zoom,
+          turn,
+        });
+        const hitDoorButton = doorButtons.find((btn) => pointInRect(intention.mapPos, btn.rect));
+        if (hitDoorButton) {
+          cancelledAtCell = null;
+          if (!hitDoorButton.enabled) {
+            // CA10 : bouton grisé hors tour, sans effet.
+            return;
+          }
+          const portal = floor.portals.find((p) => p.id === hitDoorButton.portalId);
+          if (!portal) return;
+          /** @type {'open'|'closed'|null} */
+          let targetState = null;
+          if (portal.state === 'closed') targetState = 'open';
+          else if (portal.state === 'open') targetState = 'closed';
+          if (targetState) {
+            store.setPortalState(floor.id, portal.id, targetState);
+            transport?.publish({
+              type: 'portal.toggle',
+              payload: {
+                levelId: floor.id,
+                portalId: portal.id,
+                state: targetState,
+              },
+              at: Date.now(),
+              by: 'players',
+            });
+          }
           return;
         }
-        const portal = activeLevel.portals.find((p) => p.id === hitDoorButton.portalId);
-        if (!portal) return;
-        /** @type {'open'|'closed'|null} */
-        let targetState = null;
-        if (portal.state === 'closed') targetState = 'open';
-        else if (portal.state === 'open') targetState = 'closed';
-        if (targetState) {
-          store.setPortalState(activeLevel.id, portal.id, targetState);
-          transport?.publish({
-            type: 'portal.toggle',
-            payload: {
-              levelId: activeLevel.id,
-              portalId: portal.id,
-              state: targetState,
-            },
-            at: Date.now(),
-            by: 'players',
-          });
-        }
-        return;
       }
     }
 
-    const targetCell = grid.cellFromPoint(intention.mapPos);
-    if (!targetCell) {
+    const activeTargetCell = activeGrid.cellFromPoint(intention.mapPos);
+    if (!activeTargetCell) {
       if (movePlanning?.getPlan()?.steps.length) movePlanning.cancel();
       else store.selectToken(null);
       return;
     }
 
-    const tappedHit = findHitToken(
-      grid,
-      activeLevel,
-      intention.mapPos,
-      camera.zoom,
-      campaign.tokens,
-      { filter, deprioritize: (t) => !isPlayerManipulableToken(t, turn) }
-    );
-    const tappedToken = tappedHit ? tappedHit.token : null;
+    // D6-B : recherche de pion du haut vers le bas de la pile ; arrêt dès qu'un étage supérieur
+    // occulte le point touché afin de ne jamais saisir un pion couvert sous un plancher.
+    /** @type {Token|null} */
+    let tappedToken = null;
+    /** @type {import('../../core/types.js').Level|null} */
+    let tappedLevel = null;
+    for (let i = stack.length - 1; i >= 0; i--) {
+      if (i < stack.length - 1 && isPointOccludedAbove(i, intention.mapPos, stack, mapExtent)) break;
+      const floor = stack[i];
+      const floorGrid = floor.id === activeLevel.id ? activeGrid : gridFor(floor);
+      const floorFilter = /** @param {Token} token */ (token) =>
+        isTokenVisible(token, floor) && !isTokenOccludedAbove(i, token, floorGrid, stack, mapExtent);
+      const hit = findHitToken(
+        floorGrid,
+        floor,
+        intention.mapPos,
+        camera.zoom,
+        campaign.tokens,
+        { filter: floorFilter, deprioritize: (t) => !isPlayerManipulableToken(t, turn) }
+      );
+      if (hit) {
+        tappedToken = hit.token;
+        tappedLevel = floor;
+        break;
+      }
+    }
 
     const tappedMovablePc = tappedToken && isPlayerManipulableToken(tappedToken, turn) ? tappedToken : null;
 
-    // Le pion qui occupe **exactement** la case touchée, marge exclue : sert à décider de la
-    // destination d'un déplacement plus bas.
-    const exactTappedToken = exactTokenAtCell(activeLevel, targetCell, campaign.tokens, {
-      filter,
-      grid,
-    });
+    // Le pion qui occupe **exactement** la case touchée (marge exclue), de haut en bas.
+    /** @type {Token|null} */
+    let exactTappedToken = null;
+    /** @type {import('../../core/types.js').Level|null} */
+    let exactTappedLevel = null;
+    for (let i = stack.length - 1; i >= 0; i--) {
+      if (i < stack.length - 1 && isPointOccludedAbove(i, intention.mapPos, stack, mapExtent)) break;
+      const floor = stack[i];
+      const floorGrid = floor.id === activeLevel.id ? activeGrid : gridFor(floor);
+      const floorCell = floorGrid.cellFromPoint(intention.mapPos);
+      if (!floorCell) continue;
+      const floorFilter = /** @param {Token} token */ (token) =>
+        isTokenVisible(token, floor) && !isTokenOccludedAbove(i, token, floorGrid, stack, mapExtent);
+      const exact = exactTokenAtCell(floor, floorCell, campaign.tokens, {
+        filter: floorFilter,
+        grid: floorGrid,
+      });
+      if (exact) {
+        exactTappedToken = exact;
+        exactTappedLevel = floor;
+        break;
+      }
+    }
 
     if (!selectedToken) {
       store.selectToken(tappedMovablePc ? tappedMovablePc.id : null);
       cancelledAtCell = null;
-      if (tappedMovablePc) movePlanning?.start(tappedMovablePc, activeLevel);
+      if (tappedMovablePc && tappedLevel) movePlanning?.start(tappedMovablePc, tappedLevel);
       // Un pion que la tablette ne déplace pas ne se sélectionne pas : il se CONSULTE, en
       // lecture seule (combat du 21/11/2026). Ni zone, ni préparation, rien ne part au réseau.
       else if (tappedToken) onInspectToken(tappedToken);
+      return;
+    }
+
+    const selectedLevelIdx = stack.findIndex((l) => l.id === selectedToken.levelId);
+    if (selectedLevelIdx < 0) {
+      movePlanning?.cancel();
+      store.selectToken(null);
+      return;
+    }
+    const selectedLevel = stack[selectedLevelIdx];
+    const selectedGrid = selectedLevel.id === activeLevel.id ? activeGrid : gridFor(selectedLevel);
+    const targetCell = selectedGrid.cellFromPoint(intention.mapPos);
+    if (!targetCell) {
+      if (movePlanning?.getPlan()?.steps.length) movePlanning.cancel();
+      else store.selectToken(null);
       return;
     }
 
@@ -298,17 +368,21 @@ export function bootstrapPlayerView(options) {
     const exactMovablePc =
       exactTappedToken && isPlayerManipulableToken(exactTappedToken, turn) ? exactTappedToken : null;
 
-    // ⚠ Depuis C-6 (10/09/2026, `docs/QUESTIONS-EN-ATTENTE.md`), l'empilement de pions est
-    // impossible : `exactTappedToken` ne peut donc plus désigner un AUTRE PJ que celui déjà
-    // sélectionné sur sa propre case, et cette branche est en pratique inatteignable. Elle reste
-    // écrite — et AVANT le franchissement — en garde défensive : `exactTokenAtCell` et
-    // `findHitToken` ne sont volontairement pas mis en accord (C-6 en fait la remarque), et si
-    // l'invariant venait un jour à être contourné ailleurs, mieux vaut resélectionner que
-    // franchir avec le mauvais pion sous le doigt.
-    if (exactMovablePc && exactMovablePc.id !== selectedToken.id) {
+    if (exactMovablePc && exactMovablePc.id !== selectedToken.id && exactTappedLevel) {
       movePlanning?.cancel();
       store.selectToken(exactMovablePc.id);
-      movePlanning?.start(exactMovablePc, activeLevel);
+      movePlanning?.start(exactMovablePc, exactTappedLevel);
+      return;
+    }
+
+    // D6-B : si le tap tombe sur une zone opaque d'un étage supérieur à celui du pion sélectionné,
+    // on ne déplace pas le pion à l'aveugle sous le plancher ; on annule ou désélectionne.
+    if (
+      selectedLevelIdx < stack.length - 1 &&
+      isPointOccludedAbove(selectedLevelIdx, intention.mapPos, stack, mapExtent)
+    ) {
+      if (movePlanning?.getPlan()?.steps.length) movePlanning.cancel();
+      else store.selectToken(null);
       return;
     }
 
@@ -318,7 +392,14 @@ export function bootstrapPlayerView(options) {
       return;
     }
 
-    if (exactTappedToken && exactTappedToken.id !== selectedToken.id) {
+    // Occupation sur l'étage propre du pion sélectionné (ou pion non manipulable visible sur cette case).
+    const exactSameLevelToken = exactTokenAtCell(selectedLevel, targetCell, campaign.tokens, {
+      filter: (token) =>
+        isTokenVisible(token, selectedLevel) &&
+        !isTokenOccludedAbove(selectedLevelIdx, token, selectedGrid, stack, mapExtent),
+      grid: selectedGrid,
+    });
+    if (exactSameLevelToken && exactSameLevelToken.id !== selectedToken.id) {
       // Un PNJ ou un pion interdit présent exactement sur la case n'est jamais une destination de mouvement implicite.
       onDestinationRejected(targetCell, 'occupied');
       return;
@@ -339,15 +420,8 @@ export function bootstrapPlayerView(options) {
     if (endpoint && endpoint.a === targetCell.a && endpoint.b === targetCell.b) {
       const latestToken = store.getCampaign()?.tokens.find((item) => item.id === selectedToken.id);
       if (!latestToken) return;
-      // ⭐ Coût retenu pour décompter le mouvement du tour LOCALEMENT, sans attendre le
-      // `turn.select` que le MJ republie après son `reportMove`. Sans ce décompte, la tablette
-      // proposait le budget ENTIER pendant tout l'aller-retour réseau — relevé entre 336 ms et
-      // 2,4 s en séance le 7 août 2026 — et trois taps rapides suffisaient à rejouer un second
-      // trajet complet dans le même tour. Le décompte local est sans danger de double compte :
-      // `turn.select` porte une valeur ABSOLUE et `setTurn` ne fait jamais redescendre le
-      // compteur du même pion.
       let coutValide = 0;
-      const validation = movePlanning?.validate(latestToken, activeLevel, (path, destination, cost) => {
+      const validation = movePlanning?.validate(latestToken, selectedLevel, (path, destination, cost) => {
         if (store.findMoveConflict(latestToken.id, destination)) {
           onDestinationRejected(destination, 'occupied');
           return false;
@@ -372,13 +446,10 @@ export function bootstrapPlayerView(options) {
         return true;
       });
       if (!validation?.ok) onDestinationRejected(targetCell, 'refused');
-      // ⛔ Après `validate`, jamais dedans : pendant le `commit` la préparation est en statut
-      // `validating`, et notifier les abonnés à ce moment-là ferait réentrer `reconcile` sur un
-      // plan en cours de validation.
       else if (coutValide > 0) store.addTurnSpent(latestToken.id, coutValide);
       return;
     }
-    const candidatePlan = currentPlan ?? movePlanning?.start(selectedToken, activeLevel);
+    const candidatePlan = currentPlan ?? movePlanning?.start(selectedToken, selectedLevel);
     if (!candidatePlan) return;
     const targetKey = cellKey(targetCell);
     if (!candidatePlan.reachable.has(targetKey)) {
@@ -391,7 +462,7 @@ export function bootstrapPlayerView(options) {
       }
       return;
     }
-    const result = movePlanning?.extend(targetCell, selectedToken, activeLevel);
+    const result = movePlanning?.extend(targetCell, selectedToken, selectedLevel);
     if (result && !result.ok) onDestinationRejected(targetCell, 'refused');
   }
 
@@ -401,9 +472,23 @@ export function bootstrapPlayerView(options) {
     startTouchHold: (mapPos) => {
       const { campaign, activeLevel, selectedToken } = store.getState();
       if (!campaign || !activeLevel || !selectedToken) return;
-      const hit = findHitToken(gridFor(activeLevel), activeLevel, mapPos, camera.zoom, campaign.tokens, {
-        filter: (token) => isTokenVisible(token, activeLevel),
-      });
+      const rawStack = getVisibleStack ? getVisibleStack() : [activeLevel];
+      const stack = rawStack.length > 0 ? rawStack : [activeLevel];
+      const mapExtent = gridFor(activeLevel).mapExtent();
+      let hit = null;
+      for (let i = stack.length - 1; i >= 0; i--) {
+        if (i < stack.length - 1 && isPointOccludedAbove(i, mapPos, stack, mapExtent)) break;
+        const floor = stack[i];
+        const floorGrid = gridFor(floor);
+        const found = findHitToken(floorGrid, floor, mapPos, camera.zoom, campaign.tokens, {
+          filter: (token) =>
+            isTokenVisible(token, floor) && !isTokenOccludedAbove(i, token, floorGrid, stack, mapExtent),
+        });
+        if (found) {
+          hit = found;
+          break;
+        }
+      }
       if (!hit || isPlayerManipulableToken(hit.token, store.getTurn())) return;
       onInspectToken(hit.token);
       return () => onInspectToken(null);

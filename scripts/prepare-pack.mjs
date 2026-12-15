@@ -40,7 +40,13 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
-import { createCampaign, createLevel, validateCampaign, normalizeCampaign } from '../js/core/schema.js';
+import {
+  createCampaign,
+  createLevel,
+  validateCampaign,
+  normalizeCampaign,
+  areLevelsStackCompatible,
+} from '../js/core/schema.js';
 import { validateCatalog } from '../js/import/catalog.js';
 import { parseUvtt } from '../js/import/uvtt.js';
 import { ambianceProposee } from '../js/import/ambianceImage.js';
@@ -814,8 +820,16 @@ async function prepareUvttPacks(manifest) {
       }
     }
 
+    // Le groupe par défaut (pour les variantes non préfixées ex. `Rain`, `Night`) est le rez-de-chaussée
+    // (`rank === 0`), jamais un sous-sol (`rank < 0`) qui le précède dans l'ordre vertical.
+    const defaultFloorIdx = (() => {
+      const groundIdx = primaryFloors.findIndex((f) => f.rank === 0);
+      if (groundIdx >= 0) return groundIdx;
+      const aboveIdx = primaryFloors.findIndex((f) => f.rank >= 0);
+      return aboveIdx >= 0 ? aboveIdx : 0;
+    })();
     const allGroups = [
-      ...primaryFloors.map((f, i) => ({ groupKey: f.groupKey, isDefault: i === 0 })),
+      ...primaryFloors.map((f, i) => ({ groupKey: f.groupKey, isDefault: i === defaultFloorIdx })),
       ...structuralAlternates.map((a) => ({ groupKey: a.groupKey, isDefault: false })),
     ];
 
@@ -963,7 +977,13 @@ async function prepareUvttPacks(manifest) {
       }
 
       if (cutoutsByKey.has(originTimeSuffix)) {
-        variants[0].cutoutImageUrl = cutoutsByKey.get(originTimeSuffix);
+        const defaultCutout = cutoutsByKey.get(originTimeSuffix);
+        variants[0].cutoutImageUrl = defaultCutout;
+        // Chantier C (Lot 2) : projeter la découpe par défaut sur l'étage lui-même
+        // (y compris lorsqu'un étage n'a qu'une seule variante).
+        if (defaultCutout) {
+          level.cutoutImageUrl = defaultCutout;
+        }
       }
 
       // 2. Variantes visuelles plein cadre extraites du ZIP
@@ -1084,6 +1104,24 @@ async function prepareUvttPacks(manifest) {
       const built = [];
       for (let i = 0; i < floorSpecs.length; i++) {
         built.push(await buildLevel(floorSpecs[i], i, sceneKey));
+      }
+      // Chantier C (Lot 2) : enchaîner `stackOverLevelId` sur les étages supérieurs dotés d'une
+      // découpe native et partageant exactement la même géométrie que l'étage précédent (hors
+      // sous-sols / caves, ni au-dessus d'eux).
+      const isUndergroundGroup = (/** @type {string} */ gk) =>
+        /(?:basement|cellar|cave|crypt|sewer|underground|dungeon)/i.test(gk);
+      for (let i = 1; i < built.length; i++) {
+        const upper = built[i].level;
+        const lower = built[i - 1].level;
+        if (
+          !isUndergroundGroup(floorSpecs[i].groupKey) &&
+          !isUndergroundGroup(floorSpecs[i - 1].groupKey) &&
+          typeof upper.cutoutImageUrl === 'string' &&
+          upper.cutoutImageUrl !== '' &&
+          areLevelsStackCompatible(upper, lower)
+        ) {
+          upper.stackOverLevelId = lower.id;
+        }
       }
       const sceneOpaque = opaqueId(manifest.id, `scene/${sceneKey}`);
       const sceneFileName = `${sceneOpaque}.scene.json`;

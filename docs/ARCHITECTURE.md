@@ -359,6 +359,8 @@ rpg-map-display/                  racine du dépôt — les deux postes de déve
 │   ├─ preparePack.test.mjs       [L4, J] préparation de pack : refus sans échelle, chemins opaques, scène relative, .uvtt multi-étages et variantes
 │   ├─ levelVariants.test.mjs     [J] variantes visuelles à la volée : schéma, store, Firestore v3, réducteur `level.variant`, rendu sans flash noir et repli sur erreur
 │   ├─ levelVariants.spec.mjs     [J] e2e MJ + tablette : bascule rapide fixe ↔ WebM, média en échec, tablette rejoignant après bascule, zéro UI joueurs et non-débordement MJ
+│   ├─ stackedLevels.test.mjs     [J-2] étages empilés : schéma (`stackOverLevelId`/`cutoutImageUrl`), résolution de pile, store D6-B, Firestore v3, masque alpha et découpe du fog
+│   ├─ stackedLevels.spec.mjs     [J-2] e2e MJ + tablette : recette décisive fog empilé + D7-A, interaction directe D6-B sur étage inférieur visible, occultation sous étage supérieur, variantes empilées et repli 404
 │   ├─ pionsR2.test.mjs           [I-7] pions sur R2 : chemin opaque, jeton au chargement, repli sans jeton, registre
 │   ├─ preparePions.test.mjs      [I-7] pack de pions : chemins opaques de la carte, vignettes, passes incrémentales
 │   ├─ publicationPacks.test.mjs  [I-8] cartes en ligne : plan, ordre envoi → catalogue → retrait, retrait sans confirmation refusé

@@ -124,17 +124,21 @@ export function filterTurnOrderForPlayers(options) {
  *   frise: TurnFrise|null,
  *   tokens: Token[],
  *   displayedLevelId: string|null,
+ *   isTokenDisplayed?: (token: Token) => boolean,
  * }} options
  * @returns {TurnFrise|null}
  */
 export function turnOrderForDisplay(options) {
-  const { frise, tokens, displayedLevelId } = options;
+  const { frise, tokens, displayedLevelId, isTokenDisplayed } = options;
   if (!frise) return null;
   const order = frise.order.map((tokenId) => {
     if (tokenId === null) return null;
     const token = tokens.find((t) => t.id === tokenId) ?? null;
     if (!token) return null; // pion inconnu de la tablette : rien à montrer
-    if (token.kind !== 'pc' && token.levelId !== displayedLevelId) return null; // étage non affiché à la tablette
+    if (token.kind !== 'pc') {
+      const visible = isTokenDisplayed ? isTokenDisplayed(token) : token.levelId === displayedLevelId;
+      if (!visible) return null; // étage non affiché ou pion occulté sous un étage supérieur
+    }
     return tokenId;
   });
   /** @type {TurnFrise} */

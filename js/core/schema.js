@@ -315,17 +315,29 @@ export function normalizeLevel(level) {
   // Amendement J-1 : un étage qui porte des variantes sans `activeVariantId` explicite retrouve
   // celle qui correspond à son `imageUrl`/`videoUrl` courants. Une valeur explicite (même invalide)
   // n'est jamais écrasée ici : c'est `validateCampaign` qui tranche.
-  if (Array.isArray(level.variants) && level.activeVariantId === undefined) {
-    const courante = level.variants.find(
-      (/** @type {any} */ v) =>
-        v &&
-        typeof v === 'object' &&
-        typeof v.id === 'string' &&
-        v.imageUrl === level.imageUrl &&
-        (v.videoUrl ?? null) === (level.videoUrl ?? null)
-    );
-    if (courante) {
-      level.activeVariantId = courante.id;
+  if (Array.isArray(level.variants)) {
+    if (level.activeVariantId === undefined) {
+      const courante = level.variants.find(
+        (/** @type {any} */ v) =>
+          v &&
+          typeof v === 'object' &&
+          typeof v.id === 'string' &&
+          v.imageUrl === level.imageUrl &&
+          (v.videoUrl ?? null) === (level.videoUrl ?? null)
+      );
+      if (courante) {
+        level.activeVariantId = courante.id;
+      }
+    }
+    // Chantier C (Lot 2) : si une scène générée en Lot 1 porte `cutoutImageUrl` sur sa variante
+    // active sans l'avoir projeté sur l'étage, le projeter ici pour une rétrocompatibilité directe.
+    if (level.cutoutImageUrl === undefined && typeof level.activeVariantId === 'string') {
+      const activeVar = level.variants.find(
+        (/** @type {any} */ v) => v && typeof v === 'object' && v.id === level.activeVariantId
+      );
+      if (activeVar && typeof activeVar.cutoutImageUrl === 'string' && activeVar.cutoutImageUrl !== '') {
+        level.cutoutImageUrl = activeVar.cutoutImageUrl;
+      }
     }
   }
 
@@ -1003,6 +1015,27 @@ export function validateCampaign(campaign) {
           `Étage "${levelId || 'inconnu'}" : videoUrl non persistable (URL relative ou HTTPS attendue)`
         );
       }
+      // Chantier C (Lot 2) : découpe alpha et empilement multi-étages optionnels.
+      if (
+        level.cutoutImageUrl !== undefined &&
+        level.cutoutImageUrl !== null &&
+        (typeof level.cutoutImageUrl !== 'string' ||
+          level.cutoutImageUrl === '' ||
+          !isPersistableAssetUrl(level.cutoutImageUrl))
+      ) {
+        errors.push(
+          `Étage "${levelId || 'inconnu'}" : cutoutImageUrl non persistable (URL relative, HTTPS ou null attendue)`
+        );
+      }
+      if (
+        level.stackOverLevelId !== undefined &&
+        level.stackOverLevelId !== null &&
+        (typeof level.stackOverLevelId !== 'string' || level.stackOverLevelId.trim() === '')
+      ) {
+        errors.push(
+          `Étage "${levelId || 'inconnu'}" : stackOverLevelId doit être une chaîne non vide ou null`
+        );
+      }
       // Amendement J-1 : variantes visuelles optionnelles (rétrocompatible : absent = aucune variante).
       /** @type {Set<string>} */
       const knownVariantIds = new Set();
@@ -1206,6 +1239,34 @@ export function validateCampaign(campaign) {
             );
           }
         });
+      }
+    }
+
+    // Chantier C (Lot 2) : cohérence référentielle et acyclicité de `stackOverLevelId`.
+    for (const level of campaign.levels) {
+      if (!level || typeof level !== 'object') continue;
+      const levelId = typeof level.id === 'string' ? level.id : '';
+      const parentId = level.stackOverLevelId;
+      if (parentId === undefined || parentId === null) continue;
+      if (typeof parentId !== 'string' || parentId.trim() === '') continue;
+      if (parentId === levelId) {
+        errors.push(`Étage "${levelId || 'inconnu'}" : stackOverLevelId ne peut pas désigner l'étage lui-même`);
+        continue;
+      }
+      if (!levelsById.has(parentId)) {
+        errors.push(`Étage "${levelId || 'inconnu'}" : stackOverLevelId "${parentId}" désigne un étage inconnu`);
+        continue;
+      }
+      const visited = new Set([levelId]);
+      let cursor = levelsById.get(parentId);
+      while (cursor) {
+        if (visited.has(cursor.id)) {
+          errors.push(`Étage "${levelId || 'inconnu'}" : cycle détecté dans stackOverLevelId`);
+          break;
+        }
+        visited.add(cursor.id);
+        const nextId = typeof cursor.stackOverLevelId === 'string' ? cursor.stackOverLevelId : '';
+        cursor = nextId ? levelsById.get(nextId) : undefined;
       }
     }
   }
@@ -1644,4 +1705,64 @@ export function terrainCostMapToRecord(map) {
     record[key] = cost;
   }
   return record;
+}
+
+/**
+ * Indique si deux étages partagent exactement la même géométrie de grille et peuvent s'empiler
+ * sans décalage de repère (Chantier C / Lot 2).
+ *
+ * @param {Level|null|undefined} upper
+ * @param {Level|null|undefined} lower
+ * @returns {boolean}
+ */
+export function areLevelsStackCompatible(upper, lower) {
+  if (!upper || !lower) return false;
+  if (upper.widthCells !== lower.widthCells || upper.heightCells !== lower.heightCells) return false;
+  if (Math.abs((upper.pxPerCell ?? 0) - (lower.pxPerCell ?? 0)) > 1e-6) return false;
+  if (!upper.grid || !lower.grid) return false;
+  if (upper.grid.type !== lower.grid.type) return false;
+  if (Math.abs((upper.grid.offsetX ?? 0) - (lower.grid.offsetX ?? 0)) > 1e-6) return false;
+  if (Math.abs((upper.grid.offsetY ?? 0) - (lower.grid.offsetY ?? 0)) > 1e-6) return false;
+  if (Math.abs((upper.grid.hexShiftX ?? 0) - (lower.grid.hexShiftX ?? 0)) > 1e-6) return false;
+  return true;
+}
+
+/**
+ * Résout la pile d'étages à afficher du plus bas jusqu'à l'étage actif (`[L0, ..., activeLevel]`).
+ *
+ * Un étage s'empile au-dessus de son `stackOverLevelId` uniquement s'il possède une découpe alpha
+ * (`cutoutImageUrl` non vide) ET une géométrie de grille identique à l'étage inférieur. Si une
+ * condition manque, la descente s'arrête et cet étage sert de base opaque.
+ *
+ * @param {Campaign|null|undefined} campaign
+ * @param {string|null|undefined} activeLevelId
+ * @returns {Level[]}
+ */
+export function resolveLevelStack(campaign, activeLevelId) {
+  if (!campaign || !Array.isArray(campaign.levels) || !activeLevelId) return [];
+  const byId = new Map(campaign.levels.map((l) => [l.id, l]));
+  const active = byId.get(activeLevelId);
+  if (!active) return [];
+
+  /** @type {Level[]} */
+  const reversed = [active];
+  const visited = new Set([active.id]);
+  let current = active;
+
+  while (
+    typeof current.cutoutImageUrl === 'string' &&
+    current.cutoutImageUrl.trim() !== '' &&
+    typeof current.stackOverLevelId === 'string' &&
+    current.stackOverLevelId.trim() !== ''
+  ) {
+    const parentId = current.stackOverLevelId;
+    if (visited.has(parentId)) break;
+    const parent = byId.get(parentId);
+    if (!parent || !areLevelsStackCompatible(current, parent)) break;
+    reversed.push(parent);
+    visited.add(parent.id);
+    current = parent;
+  }
+
+  return reversed.reverse();
 }

@@ -132,8 +132,12 @@
  * @property {number} order
  * @property {string} imageUrl
  * @property {string|null} videoUrl
+ * @property {string|null} [cutoutImageUrl] Découpe WebP/PNG avec canal alpha pour le rendu empilé
+ *   (Chantier C / Lot 2). Absent ou `null` = étage plein cadre, jamais empilé de façon transparente.
+ * @property {string|null} [stackOverLevelId] Identifiant de l'étage immédiatement inférieur sur
+ *   lequel cet étage s'empile (Chantier C / Lot 2). Absent ou `null` = étage de base.
  * @property {LevelVariant[]} [variants] Variantes visuelles de l'étage (amendement J-1). Absent = aucune variante.
- * @property {string|null} [activeVariantId] Identifiant de la variante actuellement projetée dans `imageUrl` / `videoUrl`.
+ * @property {string|null} [activeVariantId] Identifiant de la variante actuellement projetée dans `imageUrl` / `videoUrl` / `cutoutImageUrl`.
  * @property {AnimatedOverlay[]} animatedOverlays
  * @property {number} pxPerCell
  * @property {number} widthCells

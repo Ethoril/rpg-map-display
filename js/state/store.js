@@ -454,7 +454,11 @@ export function restoreFromSnapshot(snapshotData, options = {}) {
   const targetTokenId = snapshotData.selectedTokenId || null;
   if (campaign && targetTokenId && campaign.tokens.some((t) => t.id === targetTokenId)) {
     const token = campaign.tokens.find((t) => t.id === targetTokenId);
-    const level = campaign.levels.find((l) => l.id === activeLevelId) || null;
+    // D6-B : calculer la zone atteignable sur l'étage PROPRE du pion (un pion d'étage inférieur
+    // visible en vue empilée obéit aux murs de SON étage, jamais à ceux de l'étage actif).
+    const level = activeLevelId && token
+      ? (campaign.levels.find((l) => l.id === token.levelId) || null)
+      : null;
     if (token) setSelectionState(token, level, getTurnSpent(token.id));
   } else {
     clearSelectionState();
@@ -621,8 +625,12 @@ export function setSelection(tokenId) {
     throw new Error(`Pion inconnu : "${tokenId}"`);
   }
 
-  const activeLevel = campaign.levels.find((l) => l.id === activeLevelId) || null;
-  setSelectionState(token, activeLevel, getTurnSpent(token.id));
+  // D6-B : la portée se calcule sur l'étage PROPRE du pion (avec ses murs, portes et terrain),
+  // tout en exigeant qu'un étage actif existe dans le store.
+  const tokenLevel = activeLevelId
+    ? (campaign.levels.find((l) => l.id === token.levelId) || null)
+    : null;
+  setSelectionState(token, tokenLevel, getTurnSpent(token.id));
 
   notifySubscribers();
 }
@@ -722,10 +730,12 @@ export function moveTokenToCell(tokenId, cell, moveData = null) {
   assertValidCampaign(candidate, `Déplacement du pion "${tokenId}"`);
   replaceCampaign(candidate);
 
-  // Si le pion est actuellement sélectionné, mettre à jour les cases atteignables
+  // Si le pion est actuellement sélectionné, mettre à jour les cases atteignables sur SON étage.
   if (getSelectedTokenId() === tokenId) {
-    const activeLevel = campaign.levels.find((l) => l.id === activeLevelId) || null;
-    setSelectionState(token, activeLevel, getTurnSpent(token.id));
+    const tokenLevel = activeLevelId
+      ? (campaign.levels.find((l) => l.id === token.levelId) || null)
+      : null;
+    setSelectionState(token, tokenLevel, getTurnSpent(token.id));
   }
 
   notifySubscribers();
@@ -1132,6 +1142,13 @@ export function removeLevel(levelId) {
     candidate.levels.findIndex((l) => l.id === levelId),
     1
   );
+  // Chantier C (Lot 2) : un étage qui s'empilait au-dessus de l'étage retiré perd son lien
+  // d'empilement plutôt que de laisser une référence pendante qui ferait échouer la validation.
+  for (const lvl of candidate.levels) {
+    if (lvl.stackOverLevelId === levelId) {
+      delete lvl.stackOverLevelId;
+    }
+  }
   // G-7 : une zone attachée est sur l'étage de son pion, quelle que soit la trace qu'elle porte.
   syncAttachedTemplateLevels(candidate);
   candidate.tokens = candidate.tokens.filter((t) => t.levelId !== levelId);
@@ -1263,10 +1280,14 @@ export function setLevelVariant(levelId, variantId) {
 
   const nextImageUrl = variant.imageUrl;
   const nextVideoUrl = variant.videoUrl ?? null;
+  const hasCutoutField =
+    currentLevel.cutoutImageUrl !== undefined || variant.cutoutImageUrl !== undefined;
+  const nextCutoutUrl = variant.cutoutImageUrl ?? null;
   if (
     currentLevel.activeVariantId === variant.id &&
     currentLevel.imageUrl === nextImageUrl &&
-    (currentLevel.videoUrl ?? null) === nextVideoUrl
+    (currentLevel.videoUrl ?? null) === nextVideoUrl &&
+    (!hasCutoutField || (currentLevel.cutoutImageUrl ?? null) === nextCutoutUrl)
   ) {
     return false;
   }
@@ -1276,6 +1297,9 @@ export function setLevelVariant(levelId, variantId) {
   target.activeVariantId = variant.id;
   target.imageUrl = nextImageUrl;
   target.videoUrl = nextVideoUrl;
+  if (hasCutoutField) {
+    target.cutoutImageUrl = nextCutoutUrl;
+  }
 
   assertValidCampaign(candidate, `Changement de variante de l'étage "${levelId}"`);
   replaceCampaign(candidate);
@@ -1347,11 +1371,17 @@ export function replaceLevelMap(levelId, patch) {
       ...gridUpdates,
     },
   };
-  // Remplacer la carte d'un étage (UX-13) invalide les variantes de l'ancienne image, sauf si le
-  // patch fournit explicitement ses propres variantes.
+  // Remplacer la carte d'un étage (UX-13) invalide les variantes et la découpe de l'ancienne image,
+  // sauf si le patch les fournit explicitement.
   if (patch.variants === undefined) {
     delete candidate.levels[idx].variants;
     delete candidate.levels[idx].activeVariantId;
+  }
+  if (patch.cutoutImageUrl === undefined) {
+    delete candidate.levels[idx].cutoutImageUrl;
+  }
+  if (patch.stackOverLevelId === undefined) {
+    delete candidate.levels[idx].stackOverLevelId;
   }
 
   assertValidCampaign(candidate, `Remplacement de la carte de l'étage "${levelId}"`);

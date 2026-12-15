@@ -4,7 +4,12 @@ import { initStage, renderLayerStack } from '../render/stage.js';
 import { Camera } from '../render/camera.js';
 import { FrameLoop } from '../render/frame.js';
 import { FrameProbe } from '../render/probe.js';
-import { BackgroundLayer, thumbUrlForLevel } from '../render/layers/background.js';
+import {
+  BackgroundLayer,
+  thumbUrlForLevel,
+  drawImageAligned,
+  isPointInCutoutImage,
+} from '../render/layers/background.js';
 import { VideoBackdrop } from '../render/videoBackdrop.js';
 import { GridLayer } from '../render/layers/gridLayer.js';
 import { LightLayer } from '../render/layers/light.js';
@@ -31,8 +36,12 @@ import { isPlayerManipulableToken } from '../input/tokenHit.js';
 import { withTemplatePreview } from '../input/templateHit.js';
 import { mountPlayerVersionBadge } from '../ui/versionBadge.js';
 import { mountImageShareOverlay } from '../ui/player/imageShareOverlay.js';
-import { VISION_REQUEST_EVENT } from '../core/constants.js';
-import { isLinkedToken } from '../core/schema.js';
+import {
+  VISION_REQUEST_EVENT,
+  STACK_BELOW_DESATURATION_ALPHA,
+  STACK_BELOW_VEIL_ALPHA,
+} from '../core/constants.js';
+import { isLinkedToken, resolveLevelStack } from '../core/schema.js';
 import {
   createNetworkStatus,
   connectSession,
@@ -372,6 +381,161 @@ export async function bootstrapPlayerApp(options = {}) {
   let currentPing = null;
   const tokensLayer = new TokensLayer({ invalidate: requestRender, resolveUrl: resoudreUrl });
   const fogLayer = new FogLayer();
+  // Chantier C (Lot 2) : couches par étage pour la pile empilée + tampon hors écran unique à la
+  // taille du viewport (budget mémoire borné sur Galaxy Tab S9 FE).
+  /** @type {Map<string, BackgroundLayer>} */
+  const cutoutBackgroundLayers = new Map();
+  /** @type {Map<string, LightLayer>} */
+  const stackLightLayers = new Map();
+  /** @type {Map<string, FogLayer>} */
+  const stackFogLayers = new Map();
+  /** @type {HTMLCanvasElement|null} */
+  let stackScratchCanvas = null;
+  /** @type {CanvasRenderingContext2D|null} */
+  let stackScratchCtx = null;
+
+  /** @param {string} levelId */
+  function getCutoutLayer(levelId) {
+    let layer = cutoutBackgroundLayers.get(levelId);
+    if (!layer) {
+      layer = new BackgroundLayer({ invalidate: requestRender, resolveUrl: resoudreUrl });
+      cutoutBackgroundLayers.set(levelId, layer);
+    }
+    return layer;
+  }
+
+  function clearAllBackgroundFailures() {
+    backgroundLayer.clearFailures();
+    for (const layer of cutoutBackgroundLayers.values()) {
+      layer.clearFailures();
+    }
+  }
+
+  /** @param {string} levelId @param {boolean} isTop */
+  function getLightLayerForFloor(levelId, isTop) {
+    if (isTop) return lightLayer;
+    let layer = stackLightLayers.get(levelId);
+    if (!layer) {
+      layer = new LightLayer();
+      stackLightLayers.set(levelId, layer);
+    }
+    return layer;
+  }
+
+  /** @param {string} levelId @param {boolean} isTop */
+  function getFogLayerForFloor(levelId, isTop) {
+    if (isTop) return fogLayer;
+    let layer = stackFogLayers.get(levelId);
+    if (!layer) {
+      layer = new FogLayer();
+      stackFogLayers.set(levelId, layer);
+    }
+    return layer;
+  }
+
+  function ensureStackScratch() {
+    if (typeof document === 'undefined') return null;
+    const w = Math.max(1, stage.canvas.width);
+    const h = Math.max(1, stage.canvas.height);
+    if (!stackScratchCanvas) {
+      stackScratchCanvas = document.createElement('canvas');
+      stackScratchCanvas.width = w;
+      stackScratchCanvas.height = h;
+      stackScratchCtx = stackScratchCanvas.getContext('2d');
+    } else if (stackScratchCanvas.width !== w || stackScratchCanvas.height !== h) {
+      stackScratchCanvas.width = w;
+      stackScratchCanvas.height = h;
+      stackScratchCtx = stackScratchCanvas.getContext('2d');
+    }
+    return stackScratchCanvas && stackScratchCtx
+      ? { canvas: stackScratchCanvas, ctx: stackScratchCtx }
+      : null;
+  }
+
+  /**
+   * Résout la pile d'étages effectivement empilée pour l'étage actif (Chantier C / Lot 2).
+   *
+   * @param {import('../core/types.js').Campaign|null|undefined} campaign
+   * @param {import('../core/types.js').Level|null|undefined} activeLevel
+   * @returns {import('../core/types.js').Level[]}
+   */
+  function getEffectiveStack(campaign, activeLevel) {
+    if (!campaign || !activeLevel) return [];
+    const resolved = resolveLevelStack(campaign, activeLevel.id);
+    if (resolved.length <= 1) return resolved;
+    if (activeLevel.videoUrl) return [activeLevel];
+    for (let i = 1; i < resolved.length; i++) {
+      const layer = cutoutBackgroundLayers.get(resolved[i].id);
+      if (
+        layer &&
+        layer.currentUrl === resolved[i].cutoutImageUrl &&
+        layer.status === 'error' &&
+        !layer.getReadyImage()
+      ) {
+        return [activeLevel];
+      }
+    }
+    return resolved;
+  }
+
+  /**
+   * Teste si `mapPos` est recouvert par un pixel opaque d'une découpe d'étage supérieur (D6-B).
+   *
+   * @param {number} floorIndex
+   * @param {{ x: number, y: number }} mapPos
+   * @param {import('../core/types.js').Level[]} stack
+   * @param {{ width: number, height: number }} mapExtent
+   * @returns {boolean}
+   */
+  function isPointOccludedAbove(floorIndex, mapPos, stack, mapExtent) {
+    for (let u = floorIndex + 1; u < stack.length; u++) {
+      const cutoutImg = cutoutBackgroundLayers.get(stack[u].id)?.getReadyImage() ?? null;
+      if (cutoutImg && isPointInCutoutImage(cutoutImg, mapPos, mapExtent.width, mapExtent.height)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Teste si un pion d'étage inférieur est entièrement occulté par un étage empilé supérieur (D6-B).
+   *
+   * @param {number} floorIndex
+   * @param {import('../core/types.js').Token} token
+   * @param {import('../grid/GridAdapter.js').GridAdapter} floorGrid
+   * @param {import('../core/types.js').Level[]} stack
+   * @param {{ width: number, height: number }} mapExtent
+   * @returns {boolean}
+   */
+  function isTokenOccludedAbove(floorIndex, token, floorGrid, stack, mapExtent) {
+    if (floorIndex >= stack.length - 1) return false;
+    const cells = floorGrid.cellsOccupied(token.cell, token.sizeCells || 1);
+    return cells.every((c) => isPointOccludedAbove(floorIndex, floorGrid.cellCenter(c), stack, mapExtent));
+  }
+
+  /**
+   * Applique le léger voile / désaturation d'altitude sur les étages `< actif` (décision D7-A).
+   *
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {number} width
+   * @param {number} height
+   * @param {boolean} videoSuppressed
+   */
+  function applyAltitudeVeil(ctx, width, height, videoSuppressed) {
+    if (width <= 0 || height <= 0) return;
+    ctx.save();
+    if (!videoSuppressed) {
+      ctx.globalCompositeOperation = 'saturation';
+      ctx.fillStyle = `rgba(128, 128, 128, ${STACK_BELOW_DESATURATION_ALPHA})`;
+      ctx.fillRect(0, 0, width, height);
+    }
+    // Noir pur pour préserver exactement #000000 dans les zones non explorées de l'étage inférieur
+    // (aucune silhouette fantôme entre fog L0 et fog L1 sur écran sombre / TV OLED).
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.fillStyle = `rgba(0, 0, 0, ${STACK_BELOW_VEIL_ALPHA})`;
+    ctx.fillRect(0, 0, width, height);
+    ctx.restore();
+  }
   // Passive, comme côté MJ : aucun timer ni rAF ne vient entretenir la tablette au repos.
   const frameProbe = new FrameProbe();
   /** @type {Record<string, number>} */
@@ -466,7 +630,9 @@ export async function bootstrapPlayerApp(options = {}) {
       // `vision.update` successifs alors que les décompressions précédentes sont encore actives.
       if (store.getSessionVision(level.id) !== png) return;
       playerVisibleCanvasMap.set(level.id, { png, canvas });
-      if (store.getActiveLevelId() === level.id) refreshTokenVisibility();
+      const snap = store.getRenderSnapshot();
+      const visibleStack = getEffectiveStack(snap.campaign, snap.activeLevel);
+      if (visibleStack.some((l) => l.id === level.id)) refreshTokenVisibility();
       requestRender();
     }).finally(() => {
       if (decodagesEnCours.get(cleVisible) === png) decodagesEnCours.delete(cleVisible);
@@ -483,7 +649,35 @@ export async function bootstrapPlayerApp(options = {}) {
 
   /** @param {import('../core/types.js').Token} token @param {import('../core/types.js').Level} level */
   function isTokenVisible(token, level) {
-    return visibleALaTable(token, level, currentVisionAlpha(level), ombresALaTable(store.getRenderSnapshot().campaign, level));
+    const snap = store.getRenderSnapshot();
+    if (!visibleALaTable(token, level, currentVisionAlpha(level), ombresALaTable(snap.campaign, level))) {
+      return false;
+    }
+    const stack = getEffectiveStack(snap.campaign, snap.activeLevel);
+    const idx = stack.findIndex((l) => l.id === level.id);
+    if (idx >= 0 && idx < stack.length - 1) {
+      const floorGrid = gridFor(level);
+      if (isTokenOccludedAbove(idx, token, floorGrid, stack, floorGrid.mapExtent())) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /**
+   * Indique si `token` appartient à la pile affichée, est dans la vision courante de son propre
+   * étage et n'est pas occulté par une découpe d'étage supérieur (D6-B).
+   *
+   * @param {import('../core/types.js').Token|null|undefined} token
+   * @returns {boolean}
+   */
+  function isTokenVisibleInActiveStack(token) {
+    if (!token) return false;
+    const snap = store.getRenderSnapshot();
+    const stack = getEffectiveStack(snap.campaign, snap.activeLevel);
+    const floor = stack.find((l) => l.id === token.levelId);
+    if (!floor) return false;
+    return isTokenVisible(token, floor);
   }
 
   const urlParams = new URLSearchParams(window.location.search);
@@ -614,29 +808,32 @@ export async function bootstrapPlayerApp(options = {}) {
       (typeof performance !== 'undefined' ? performance.now() : Date.now()) - lStart;
     fitActiveLevel(state.activeLevel);
     const activeLevel = state.activeLevel;
+    const stack = getEffectiveStack(state.campaign, activeLevel);
+    const baseLevel = stack[0] ?? activeLevel;
     // ⛔ **Avant** le retour anticipé. La frame a déjà fait `clearRect` : sortir ici sans
     // couper la vidéo laisserait le fond animé de l'étage précédent seul à l'écran, en
     // lecture, sans grille ni pions. Pas un vide — pire : une carte orpheline.
-    videoBackdrop.sync(activeLevel);
-    if (!activeLevel) {
+    videoBackdrop.sync(baseLevel);
+    if (!activeLevel || !baseLevel) {
       undoStepButton.hidden = true;
       return;
     }
 
-    const grid = gridFor(activeLevel);
+    const currentActiveLevel = activeLevel;
+    const activeGrid = gridFor(currentActiveLevel);
     const plan = movePlanning.getPlan();
     const campaignTokens = state.campaign?.tokens ?? [];
-    const maskAlpha = currentVisionAlpha(activeLevel);
-    const ombres = ombresALaTable(state.campaign, activeLevel);
-    const ranStartOf = ranStartResolver(campaignTokens, activeLevel);
     const selected = state.selectedToken;
-    const selectedIsVisible = visibleALaTable(selected, activeLevel, maskAlpha, ombres);
-    const visibleLocalPreview = plan?.steps.length && plan.levelId === activeLevel.id &&
+    const selectedLevel = selected
+      ? (stack.find((l) => l.id === selected.levelId) ?? null)
+      : null;
+    const selectedIsVisible = selected && selectedLevel ? isTokenVisible(selected, selectedLevel) : false;
+    const visibleLocalPreview = plan?.steps.length && selectedLevel && plan.levelId === selectedLevel.id &&
       selected?.id === plan.tokenId && selected.cell.a === plan.start.a && selected.cell.b === plan.start.b &&
       selectedIsVisible ? movePlanPreview(plan) : null;
     const confirmation = plan?.status === 'ready' ? visibleLocalPreview : null;
-    if (confirmation && plan) {
-      placeUndoButton(grid, plan.steps.at(-2) ?? plan.start, confirmation.destination);
+    if (confirmation && plan && selectedLevel) {
+      placeUndoButton(gridFor(selectedLevel), plan.steps.at(-2) ?? plan.start, confirmation.destination);
     } else {
       undoStepButton.hidden = true;
     }
@@ -644,11 +841,18 @@ export async function bootstrapPlayerApp(options = {}) {
     // odd-r de la rangée, qui n'a rien à voir avec la taille de la carte. Sur une carte
     // hexagonale à nombre de rangées IMPAIR, il rendait une demi-case de trop, et c'est le
     // DÉCOR lui-même qui s'en trouvait étiré, désaligné de la grille.
-    const etendue = grid.mapExtent();
-    void backgroundLayer.load(activeLevel.imageUrl, { contextKey: activeLevel.id });
+    const etendue = activeGrid.mapExtent();
+    void backgroundLayer.load(baseLevel.imageUrl, { contextKey: baseLevel.id });
     // Vignette d'abord (G-2, arbitré le 03/12/2026) : vue joueurs seule, floue tant que le fond
     // plein n'est pas peignable ; rien pour un fond animé, et un échec retombe sur le fond neutre.
-    backgroundLayer.loadPreview(thumbUrlForLevel(activeLevel));
+    backgroundLayer.loadPreview(thumbUrlForLevel(baseLevel));
+    for (let i = 1; i < stack.length; i++) {
+      const upper = stack[i];
+      void getCutoutLayer(upper.id).load(upper.cutoutImageUrl, {
+        contextKey: upper.id,
+        crossOrigin: 'anonymous',
+      });
+    }
 
     stage.context.save();
     stage.context.scale(stage.resolution, stage.resolution);
@@ -660,6 +864,7 @@ export async function bootstrapPlayerApp(options = {}) {
     let tokensAnimating = false;
     layerDurations.background = 0;
     layerDurations.grid = 0;
+    layerDurations.light = 0;
     layerDurations.portals = 0;
     layerDurations.links = 0;
     layerDurations.moveZone = 0;
@@ -667,19 +872,70 @@ export async function bootstrapPlayerApp(options = {}) {
     layerDurations.tokens = 0;
     layerDurations.fog = 0;
     layerDurations.feedback = 0;
+
+    const scratch = stack.length > 1 ? ensureStackScratch() : null;
+
+    /**
+     * Rend un étage de la pile dans `CANVAS_LAYER_ORDER` (vue joueurs).
+     *
+     * @param {import('../core/types.js').Level} floorLevel
+     * @param {number} floorIndex
+     */
+    function renderFloor(floorLevel, floorIndex) {
+      const isTop = floorIndex === stack.length - 1;
+      const isCutoutFloor = floorIndex > 0 && scratch !== null;
+      const floorGrid = floorLevel.id === currentActiveLevel.id ? activeGrid : gridFor(floorLevel);
+      const floorExtent = floorGrid.mapExtent();
+      const cutoutLayer = isCutoutFloor ? getCutoutLayer(floorLevel.id) : null;
+      const floorLightLayer = getLightLayerForFloor(floorLevel.id, isTop);
+      const floorFogLayer = getFogLayerForFloor(floorLevel.id, isTop);
+      const targetCtx = isCutoutFloor ? scratch.ctx : stage.context;
+      const floorMaskAlpha = currentVisionAlpha(floorLevel);
+      const floorOmbres = ombresALaTable(state.campaign, floorLevel);
+      const floorRanStartOf = ranStartResolver(campaignTokens, floorLevel);
+      const floorLocalPreview = visibleLocalPreview && visibleLocalPreview.levelId === floorLevel.id
+        ? visibleLocalPreview
+        : null;
+      /** @type {HTMLImageElement | ImageBitmap | null} */
+      let cutoutDrawable = null;
+
+      if (isCutoutFloor) {
+        scratch.ctx.save();
+        scratch.ctx.setTransform(1, 0, 0, 1, 0, 0);
+        scratch.ctx.clearRect(0, 0, scratch.canvas.width, scratch.canvas.height);
+        scratch.ctx.scale(stage.resolution, stage.resolution);
+        camera.applyToContext(scratch.ctx);
+      }
+
     renderLayerStack({
       background: () => {
         lStart = typeof performance !== 'undefined' ? performance.now() : Date.now();
-        backgroundLayer.render(stage.context, etendue.width, etendue.height, {
-          role: 'players',
-          suppressed: videoBackdrop.active,
-        });
-        layerDurations.background = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - lStart;
+        if (isCutoutFloor && cutoutLayer) {
+          cutoutLayer.render(targetCtx, floorExtent.width, floorExtent.height, {
+            role: 'players',
+            transparent: true,
+          });
+          cutoutDrawable = cutoutLayer.getPaintedImage();
+        } else {
+          backgroundLayer.render(targetCtx, floorExtent.width, floorExtent.height, {
+            role: 'players',
+            suppressed: videoBackdrop.active,
+          });
+        }
+        layerDurations.background += (typeof performance !== 'undefined' ? performance.now() : Date.now()) - lStart;
       },
       grid: () => {
+        if (isCutoutFloor && !cutoutDrawable) return;
         lStart = typeof performance !== 'undefined' ? performance.now() : Date.now();
-        gridLayer.render(stage.context, grid);
-        layerDurations.grid = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - lStart;
+        if (isCutoutFloor) {
+          targetCtx.save();
+          targetCtx.globalCompositeOperation = 'source-atop';
+          gridLayer.render(targetCtx, floorGrid);
+          targetCtx.restore();
+        } else {
+          gridLayer.render(targetCtx, floorGrid);
+        }
+        layerDurations.grid += (typeof performance !== 'undefined' ? performance.now() : Date.now()) - lStart;
       },
       // ⭐ Le champ lumineux se calcule **localement**, et ce n'est pas une entorse à
       // l'autorité du MJ. Un champ lumineux ne dépend d'aucun observateur : il se déduit des
@@ -691,201 +947,223 @@ export async function bootstrapPlayerApp(options = {}) {
       //
       // La vue joueurs n'a pas de mode : elle est toujours éclairée.
       light: () => {
+        if (isCutoutFloor && !cutoutDrawable) return;
         lStart = typeof performance !== 'undefined' ? performance.now() : Date.now();
-        lightLayer.update(grid, activeLevel, state.campaign?.tokens ?? [], {
+        floorLightLayer.update(floorGrid, floorLevel, campaignTokens, {
           extractSegments: extractBlockedSegments,
         });
-        lightLayer.render(stage.context, grid, activeLevel, {
+        const lightPainted = floorLightLayer.render(targetCtx, floorGrid, floorLevel, {
           role: 'players',
-          suppressed: videoBackdrop.active,
+          suppressed: isCutoutFloor ? false : videoBackdrop.active,
           // ⭐ Même masque que la couche de fog utilise plus bas — le stencil « vu sans
           // lumière » en a besoin pour savoir ce que la table VOIT (voir `light.js`).
-          visibleCanvas: getPlayerVisibleCanvas(activeLevel),
+          visibleCanvas: getPlayerVisibleCanvas(floorLevel),
           // ⭐ L'exploré aussi (décision du 03/10/2026) : de nuit, une zone révélée au pinceau ou
           // déjà vue montre son décor en gris sous son voile. Les pions, eux, suivent le visible.
-          exploredCanvas: getPlayerExploredCanvas(activeLevel),
+          exploredCanvas: getPlayerExploredCanvas(floorLevel),
         });
-        layerDurations.light = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - lStart;
+        if (isCutoutFloor && lightPainted && cutoutDrawable) {
+          targetCtx.save();
+          targetCtx.globalCompositeOperation = 'destination-in';
+          drawImageAligned(targetCtx, cutoutDrawable, floorExtent.width, floorExtent.height);
+          targetCtx.restore();
+        }
+        layerDurations.light += (typeof performance !== 'undefined' ? performance.now() : Date.now()) - lStart;
       },
       // Pas de battement côté joueurs : verrouiller est réservé au MJ (CdC §12 Q3), donc un
       // tap joueurs sur une porte verrouillée n'a rien à signaler qu'il puisse changer.
       portals: () => {
+        if (isCutoutFloor && !cutoutDrawable) return;
         lStart = typeof performance !== 'undefined' ? performance.now() : Date.now();
-        portalsLayer.render(stage.context, grid, activeLevel, { zoom: camera.zoom });
-        layerDurations.portals = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - lStart;
+        portalsLayer.render(targetCtx, floorGrid, floorLevel, { zoom: camera.zoom });
+        layerDurations.portals += (typeof performance !== 'undefined' ? performance.now() : Date.now()) - lStart;
       },
       links: () => {
+        if (isCutoutFloor && !cutoutDrawable) return;
         lStart = typeof performance !== 'undefined' ? performance.now() : Date.now();
-        linksLayer.render(stage.context, grid, activeLevel, state.campaign?.links ?? [], {
+        linksLayer.render(targetCtx, floorGrid, floorLevel, state.campaign?.links ?? [], {
           role: 'players',
           zoom: camera.zoom,
         });
-        layerDurations.links = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - lStart;
+        layerDurations.links += (typeof performance !== 'undefined' ? performance.now() : Date.now()) - lStart;
       },
       moveZone: () => {
+        if (isCutoutFloor && !cutoutDrawable) return;
         lStart = typeof performance !== 'undefined' ? performance.now() : Date.now();
-        moveZoneLayer.render(stage.context, grid, {
-          selectedToken: state.selectedToken,
-          reachableCells: plan ? plan.reachable : state.reachableCells,
-          walkLimit: walkLimitFor(plan, state.selectedToken, activeLevel),
-          bondCells: bondZoneForDisplay(plan, state.selectedToken, activeLevel),
-        }, camera.zoom);
-        layerDurations.moveZone = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - lStart;
+        if (state.selectedToken && state.selectedToken.levelId === floorLevel.id) {
+          const floorPlan = plan && plan.levelId === floorLevel.id ? plan : null;
+          moveZoneLayer.render(targetCtx, floorGrid, {
+            selectedToken: state.selectedToken,
+            reachableCells: floorPlan ? floorPlan.reachable : state.reachableCells,
+            walkLimit: walkLimitFor(floorPlan, state.selectedToken, floorLevel),
+            bondCells: bondZoneForDisplay(floorPlan, state.selectedToken, floorLevel),
+          }, camera.zoom);
+        }
+        layerDurations.moveZone += (typeof performance !== 'undefined' ? performance.now() : Date.now()) - lStart;
       },
       movePlan: () => {
+        if (isCutoutFloor && !cutoutDrawable) return;
         const previewOwnerIsVisible = /** @param {import('../core/types.js').MovePreview} preview */ (preview) => {
           const owner = campaignTokens.find((token) => token.id === preview.tokenId);
           return owner && owner.cell.a === preview.start.a && owner.cell.b === preview.start.b &&
-            visibleALaTable(owner, activeLevel, maskAlpha, ombres);
+            visibleALaTable(owner, floorLevel, floorMaskAlpha, floorOmbres);
         };
         const remotes = Object.fromEntries(Object.entries(movePlanning.getRemotePreviews()).filter(([, preview]) => {
-          return preview.levelId === activeLevel.id && previewOwnerIsVisible(preview);
+          return preview.levelId === floorLevel.id && previewOwnerIsVisible(preview);
         }));
-        movePlanLayer.render(stage.context, grid, activeLevel.id, visibleLocalPreview, remotes, camera.zoom, ranStartOf, !confirmation);
+        movePlanLayer.render(
+          targetCtx,
+          floorGrid,
+          floorLevel.id,
+          floorLocalPreview,
+          remotes,
+          camera.zoom,
+          floorRanStartOf,
+          !confirmation
+        );
       },
       // G-8 : les traits du MJ, sans aperçu ; le fog les recouvre, la table ne voit que le révélé.
       drawings: () => {
-        drawingsLayer.render(stage.context, grid, activeLevel, state.campaign?.drawings ?? []);
+        if (isCutoutFloor && !cutoutDrawable) return;
+        drawingsLayer.render(targetCtx, floorGrid, floorLevel, state.campaign?.drawings ?? []);
       },
       templates: () => {
+        if (isCutoutFloor && !cutoutDrawable) return;
         lStart = typeof performance !== 'undefined' ? performance.now() : Date.now();
-        // G-7 : une zone attachée ne se montre qu'avec son pion — même règle que `TokensLayer`
-        // (pion non caché, une case de l'emprise dans la vision publiée). Un cercle autour de rien
-        // trahirait un pion caché ou hors de vue.
-        // Porteur caché dans son nuage : le nuage se montre si la table en voit les abords.
-        const zonesEtage = ombres.size > 0
-          ? obscuringZones(state.campaign?.templates, campaignTokens, grid, activeLevel.id)
+        const zonesEtage = floorOmbres.size > 0
+          ? obscuringZones(state.campaign?.templates, campaignTokens, floorGrid, floorLevel.id)
           : [];
         const bordVu = (/** @type {string} */ id) => {
           const zone = zonesEtage.find((z) => z.id === id);
-          return Boolean(zone && maskAlpha) && obscuringZoneRim(/** @type {any} */ (zone), grid).some((c) => isCellVisibleInMask(
-            c, /** @type {Uint8Array} */ (maskAlpha), activeLevel.widthCells, activeLevel.heightCells,
-            activeLevel.grid?.type === 'hex' ? 'hex' : 'square', grid.maskLatticeShift()
+          return Boolean(zone && floorMaskAlpha) && obscuringZoneRim(/** @type {any} */ (zone), floorGrid).some((c) => isCellVisibleInMask(
+            c, /** @type {Uint8Array} */ (floorMaskAlpha), floorLevel.widthCells, floorLevel.heightCells,
+            floorLevel.grid?.type === 'hex' ? 'hex' : 'square', floorGrid.maskLatticeShift()
           ));
         };
         const posees = resolveAttachedTemplates(
-          state.campaign?.templates ?? [], campaignTokens, grid, Date.now(),
-          // G-7, lot 2 : une zone de ténèbres se dessine même quand son porteur est caché DEDANS
-          // (on voit le nuage, pas ce qu'il y a dedans) — mais jamais celle d'un pion que le MJ cache.
-          (token, template) => visibleALaTable(token, activeLevel, maskAlpha, ombres) ||
-            (Boolean(template.obscures) && ombres.has(token.id) && bordVu(template.id))
+          state.campaign?.templates ?? [], campaignTokens, floorGrid, Date.now(),
+          (token, template) => visibleALaTable(token, floorLevel, floorMaskAlpha, floorOmbres) ||
+            (Boolean(template.obscures) && floorOmbres.has(token.id) && bordVu(template.id))
         );
         templatesLayer.render(
-          stage.context, grid, activeLevel,
+          targetCtx, floorGrid, floorLevel,
           withTemplatePreview(posees, templateDragPreview), true, camera.zoom, null
         );
-        layerDurations.templates = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - lStart;
+        layerDurations.templates += (typeof performance !== 'undefined' ? performance.now() : Date.now()) - lStart;
       },
       tokens: () => {
+        if (isCutoutFloor && !cutoutDrawable) return;
         lStart = typeof performance !== 'undefined' ? performance.now() : Date.now();
-        const visibleCanvas = getPlayerVisibleCanvas(activeLevel);
+        const visibleCanvas = getPlayerVisibleCanvas(floorLevel);
         const result = tokensLayer.render(
-          stage.context,
-          grid,
-          state.campaign?.tokens ?? [],
+          targetCtx,
+          floorGrid,
+          campaignTokens,
           state.selectedTokenId,
           {
             role: 'players',
-            activeLevelId: activeLevel.id,
-            activeLevelWidthCells: activeLevel.widthCells,
-            activeLevelHeightCells: activeLevel.heightCells,
+            activeLevelId: floorLevel.id,
+            activeLevelWidthCells: floorLevel.widthCells,
+            activeLevelHeightCells: floorLevel.heightCells,
             visibleCanvas,
-            // ⛔ Aucun masque de vision publié pour cet étage ⇒ aucun pion dessiné.
-            //
-            // La couche ne peut pas déduire cette règle de l'absence de masque : un appelant qui
-            // n'en passe pas volontairement — rendu hors fog, contrôle par rôle — doit garder
-            // l'ancien comportement. Seule la vue joueurs sait qu'un masque était **attendu**.
-            //
-            // Le cas devient courant avec le sélecteur d'étage joueurs : sur un étage sans PJ, le
-            // MJ ne calcule aucune vision, et sans ce drapeau la table y verrait tous les PNJ.
-            visionPublished: store.getSessionVision(activeLevel.id) !== null,
-            obscured: ombres,
+            visionPublished: store.getSessionVision(floorLevel.id) !== null,
+            obscured: floorOmbres,
             now: Date.now(),
             zoom: camera.zoom,
             resolution: stage.resolution,
           }
         );
-        // `||=` et non `=`, par symétrie avec la vue MJ : les pions ne sont plus la seule
-        // couche susceptible de s'animer, et une affectation effacerait le drapeau d'une couche
-        // dessinée avant eux. Rien ne s'anime avant eux ici aujourd'hui — c'est justement pour
-        // que ce ne soit pas un piège demain.
-        tokensAnimating = result.animationActive;
+        tokensAnimating ||= result.animationActive;
         animationActive ||= result.animationActive;
-        layerDurations.tokens = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - lStart;
+        layerDurations.tokens += (typeof performance !== 'undefined' ? performance.now() : Date.now()) - lStart;
       },
       fog: () => {
         lStart = typeof performance !== 'undefined' ? performance.now() : Date.now();
-        fogLayer.render(
-          stage.context,
-          grid,
-          activeLevel,
-          state.campaign?.tokens ?? [],
-          {
-            role: 'players',
-            exploredCanvas: getPlayerExploredCanvas(activeLevel),
-            visibleCanvas: getPlayerVisibleCanvas(activeLevel),
+        if (!isCutoutFloor || cutoutDrawable) {
+          floorFogLayer.render(
+            targetCtx,
+            floorGrid,
+            floorLevel,
+            campaignTokens,
+            {
+              role: 'players',
+              exploredCanvas: getPlayerExploredCanvas(floorLevel),
+              visibleCanvas: getPlayerVisibleCanvas(floorLevel),
+              cutoutImage: isCutoutFloor ? cutoutDrawable : null,
+            }
+          );
+        }
+        if (isCutoutFloor) {
+          scratch.ctx.restore();
+          if (cutoutDrawable) {
+            if (isTop) {
+              applyAltitudeVeil(stage.context, etendue.width, etendue.height, videoBackdrop.active);
+            }
+            stage.context.save();
+            stage.context.setTransform(1, 0, 0, 1, 0, 0);
+            stage.context.drawImage(scratch.canvas, 0, 0);
+            stage.context.restore();
           }
-        );
-        layerDurations.fog = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - lStart;
+        }
+        layerDurations.fog += (typeof performance !== 'undefined' ? performance.now() : Date.now()) - lStart;
       },
       fx: () => {
-        const result = fxLayer.render(stage.context, grid, activeLevel, {
-          tokens: state.campaign?.tokens ?? [],
+        if (isCutoutFloor && !cutoutDrawable) return;
+        const result = fxLayer.render(targetCtx, floorGrid, floorLevel, {
+          tokens: campaignTokens,
           now: Date.now(),
           requestRender,
-          // H-4 : l'effet obéit à la vision RÉELLE, image par image. Même masque, même
-          // règle et même garde `visionPublished` que la couche des pions au-dessus : un
-          // étage sans vision publiée ne montre aucun pion, il ne doit montrer aucun effet.
           role: 'players',
-          visibleCanvas: getPlayerVisibleCanvas(activeLevel),
-          activeLevelWidthCells: activeLevel.widthCells,
-          activeLevelHeightCells: activeLevel.heightCells,
-          visionPublished: store.getSessionVision(activeLevel.id) !== null,
+          visibleCanvas: getPlayerVisibleCanvas(floorLevel),
+          activeLevelWidthCells: floorLevel.widthCells,
+          activeLevelHeightCells: floorLevel.heightCells,
+          visionPublished: store.getSessionVision(floorLevel.id) !== null,
         });
         animationActive ||= result.animationActive;
       },
       feedback: () => {
+        if (!isTop) return;
         lStart = typeof performance !== 'undefined' ? performance.now() : Date.now();
-        // ⛔ H-11 : calculer D'ABORD, accumuler ensuite. `||=` court-circuite, donc avec l'appel
-        // en opérande DROITE la fonction n'était pas appelée du tout dès qu'une couche
-        // précédente s'animait — et un refus de destination arrive précisément là, pendant que
-        // le pion refusé revient en animant. Le commentaire de la couche des pions annonçait le
-        // piège de l'affectation ; c'est la variante court-circuit qui a mordu.
-        //
-        // ⚠ Ce n'était pas qu'un retard : un retour de 5 cases dure 800 ms (`TOKEN_MOVE_STEP_MS`),
-        // plus que les 650 ms du retour, qui expirait donc sans avoir été dessiné une seule fois.
-        const refusDessine = moveZoneLayer.renderDestinationFeedback(stage.context, grid, {
+        // ⛔ H-11 : calculer D'ABORD, accumuler ensuite.
+        const refusDessine = moveZoneLayer.renderDestinationFeedback(stage.context, activeGrid, {
           now: Date.now(),
           zoom: camera.zoom,
         });
         animationActive ||= refusDessine;
         const turn = store.getTurn();
-        // Une préparation commence dès la sélection du pion (zone affichée) : aucun bouton de porte
-        // ni de liaison ne doit recouvrir une case atteignable juste derrière une porte ouverte ou
-        // au-dessus d'un escalier (CA1, CA11).
         const hasPreparation = Boolean(selected || plan);
         const insetTop = levelTabsMount?.offsetHeight ?? 0;
-        // ⛔ Au-dessus du brouillard (rang `feedback`), et jamais pendant une préparation ou une
-        // animation de déplacement (CA8, CA11). Ne réveille jamais `animationActive`.
         if (!hasPreparation && !tokensAnimating) {
-          const visibleTokens = campaignTokens.filter((token) => visibleALaTable(token, activeLevel, maskAlpha, ombres));
-          portalsLayer.renderButtons(stage.context, grid, activeLevel, visibleTokens, {
-            zoom: camera.zoom,
-            turn,
-          });
           const links = state.campaign?.links ?? [];
-          for (const token of visibleTokens) {
-            linksLayer.renderButton(stage.context, grid, activeLevel, links, token, {
+          for (let idx = 0; idx < stack.length; idx++) {
+            const lvl = stack[idx];
+            const lvlGrid = lvl.id === currentActiveLevel.id ? activeGrid : gridFor(lvl);
+            const lvlVisibleTokens = campaignTokens.filter(
+              (token) => token.levelId === lvl.id && isTokenVisible(token, lvl)
+            );
+            if (lvlVisibleTokens.length === 0) continue;
+            // Boutons de porte et de liaison des étages inférieurs visibles (D6-B) :
+            // on ne dessine pas un bouton sur une case occultée par une découpe supérieure.
+            const doorTokens = idx < stack.length - 1
+              ? lvlVisibleTokens.filter((token) => !isTokenOccludedAbove(idx, token, lvlGrid, stack, etendue))
+              : lvlVisibleTokens;
+            portalsLayer.renderButtons(stage.context, lvlGrid, lvl, doorTokens, {
               zoom: camera.zoom,
               turn,
-              camera,
-              insetTop,
             });
+            for (const token of doorTokens) {
+              linksLayer.renderButton(stage.context, lvlGrid, lvl, links, token, {
+                zoom: camera.zoom,
+                turn,
+                camera,
+                insetTop,
+              });
+            }
           }
         }
         // Pion monté sur une liaison : mention non tapable (CA4).
-        if (selected && selectedIsVisible && selected.mounted && isPlayerManipulableToken(selected, turn)) {
-          linksLayer.renderPrompt(stage.context, grid, activeLevel, state.campaign?.links ?? [], {
+        if (selected && selectedLevel && selectedIsVisible && selected.mounted && isPlayerManipulableToken(selected, turn)) {
+          linksLayer.renderPrompt(stage.context, gridFor(selectedLevel), selectedLevel, state.campaign?.links ?? [], {
             zoom: camera.zoom,
             promptAtCell: selected.cell,
             mounted: isLinkedToken(selected) ? 'linked' : 'local',
@@ -893,18 +1171,26 @@ export async function bootstrapPlayerApp(options = {}) {
             insetTop,
           });
         }
-        if (confirmation) {
+        if (confirmation && selectedLevel) {
           const strip = selectionStripMount?.getBoundingClientRect();
-          movePlanLayer.renderConfirmation(stage.context, grid, confirmation, camera, ranStartOf(confirmation), {
-            top: levelTabsMount?.offsetHeight ?? 0,
-            selectionStrip: strip?.width ? strip : undefined,
-          });
+          movePlanLayer.renderConfirmation(
+            stage.context,
+            gridFor(selectedLevel),
+            confirmation,
+            camera,
+            ranStartResolver(campaignTokens, selectedLevel)(confirmation),
+            {
+              top: levelTabsMount?.offsetHeight ?? 0,
+              selectionStrip: strip?.width ? strip : undefined,
+            }
+          );
         }
-        layerDurations.feedback = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - lStart;
+        layerDurations.feedback += (typeof performance !== 'undefined' ? performance.now() : Date.now()) - lStart;
       },
       pings: () => {
+        if (!isTop) return;
         const strip = currentPing?.fromGm ? selectionStripMount?.getBoundingClientRect() : null;
-        const result = pingsLayer.render(stage.context, grid, activeLevel, {
+        const result = pingsLayer.render(stage.context, activeGrid, currentActiveLevel, {
           ping: currentPing,
           now: Date.now(),
           zoom: camera.zoom,
@@ -914,6 +1200,11 @@ export async function bootstrapPlayerApp(options = {}) {
         if (currentPing && !result.animationActive) currentPing = null;
       },
     });
+    }
+
+    for (let i = 0; i < stack.length; i++) {
+      renderFloor(stack[i], i);
+    }
 
     stage.context.restore();
     if (animationActive) requestRender();
@@ -1080,12 +1371,24 @@ export async function bootstrapPlayerApp(options = {}) {
   const turnStrip = turnStripMount
     ? createTurnStrip(turnStripMount, {
         resolveUrl: resoudreUrl,
-        getFrise: () =>
-          turnOrderForDisplay({
+        getFrise: () => {
+          const snap = store.getRenderSnapshot();
+          const stack = getEffectiveStack(snap.campaign, snap.activeLevel);
+          const mapExtent = snap.activeLevel ? gridFor(snap.activeLevel).mapExtent() : null;
+          return turnOrderForDisplay({
             frise: store.getTurnOrder(),
             tokens: turnStripTokens(),
             displayedLevelId: store.getActiveLevelId(),
-          }),
+            isTokenDisplayed: stack.length > 1 && mapExtent
+              ? (token) => {
+                  const idx = stack.findIndex((l) => l.id === token.levelId);
+                  if (idx < 0) return false;
+                  if (idx === stack.length - 1) return true;
+                  return !isTokenOccludedAbove(idx, token, gridFor(stack[idx]), stack, mapExtent);
+                }
+              : undefined,
+          });
+        },
         getTokens: turnStripTokens,
         getTopInset: () => levelTabsMount?.offsetHeight ?? 0,
       })
@@ -1104,9 +1407,11 @@ export async function bootstrapPlayerApp(options = {}) {
   undoStepButton.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5 4 10l5 5M4 10h10a5 5 0 0 1 0 10h-3"/></svg>';
   canvas.parentElement?.appendChild(undoStepButton);
   undoStepButton.onclick = () => {
-    const { selectedToken, activeLevel } = store.getState();
-    if (selectedToken && activeLevel && isTokenVisible(selectedToken, activeLevel)) {
-      movePlanning.undoLastStep(selectedToken, activeLevel);
+    const { campaign, selectedToken, activeLevel } = store.getState();
+    const stack = getEffectiveStack(campaign, activeLevel);
+    const tokenLevel = selectedToken ? (stack.find((l) => l.id === selectedToken.levelId) ?? null) : null;
+    if (selectedToken && tokenLevel && isTokenVisible(selectedToken, tokenLevel)) {
+      movePlanning.undoLastStep(selectedToken, tokenLevel);
     }
   };
 
@@ -1154,10 +1459,9 @@ export async function bootstrapPlayerApp(options = {}) {
     const { tokenId, selectedTokenId } = inspection;
     const state = store.getState();
     const token = state.campaign?.tokens.find((t) => t.id === tokenId) ?? null;
-    // Sorti de la vue, caché, retiré, étage changé : l'encart se ferme pour de bon. Il ne se
-    // rouvrira pas tout seul quand le pion réapparaîtra.
+    // Sorti de la vue, caché, retiré, étage changé ou occulté sous un plancher : l'encart se ferme pour de bon.
     if (state.selectedTokenId !== selectedTokenId || !token || !state.activeLevel ||
-        !isTokenVisible(token, state.activeLevel)) {
+        !isTokenVisibleInActiveStack(token)) {
       inspection = null;
       return null;
     }
@@ -1169,9 +1473,9 @@ export async function bootstrapPlayerApp(options = {}) {
         getSelectedToken: () => store.getSelectedToken(),
         getInspectedToken: inspectedToken,
         getInspectionDistance: (from, to) => {
-          const level = store.getActiveLevel();
-          return level && from.levelId === level.id && to.levelId === level.id
-            ? distanceBetweenFootprints(level, from, to) : null;
+          if (from.levelId !== to.levelId) return null;
+          const level = store.getRenderSnapshot().campaign?.levels.find((l) => l.id === from.levelId) ?? null;
+          return level ? distanceBetweenFootprints(level, from, to) : null;
         },
         // État ABSOLU publié, comme le bouton du MJ : `token.mounted` est rejouable. La zone se
         // recalcule d'elle-même, `setTokenMounted` appelant `rafraichirZoneAtteignable`.
@@ -1198,7 +1502,7 @@ export async function bootstrapPlayerApp(options = {}) {
   refreshTokenVisibility = () => {
     const { selectedToken, activeLevel } = store.getState();
     if (selectedToken && (!isPlayerManipulableToken(selectedToken, store.getTurn()) || !activeLevel ||
-        !isTokenVisible(selectedToken, activeLevel))) {
+        !isTokenVisibleInActiveStack(selectedToken))) {
       movePlanning.cancel();
       store.selectToken(null);
     }
@@ -1307,13 +1611,17 @@ export async function bootstrapPlayerApp(options = {}) {
   let lastTurnSignature = '';
   const unsubscribeStore = store.subscribe((change) => {
     const moveState = store.getState();
-    movePlanning.clearIfLevelDiffers(moveState.activeLevelId || '');
+    const visibleStack = getEffectiveStack(moveState.campaign, moveState.activeLevel);
+    movePlanning.clearIfLevelOutside(visibleStack.map((l) => l.id));
     const turn = store.getTurn();
     const turnSignature = turn ? `${turn.tokenId}:${turn.spentCells}` : '';
     const turnChanged = turnSignature !== lastTurnSignature;
     lastTurnSignature = turnSignature;
+    const selectedLevel = moveState.selectedToken
+      ? (visibleStack.find((l) => l.id === moveState.selectedToken?.levelId) ?? null)
+      : moveState.activeLevel;
     if (!change?.session || turnChanged) {
-      movePlanning.reconcile(moveState.selectedToken, moveState.activeLevel, true);
+      movePlanning.reconcile(moveState.selectedToken, selectedLevel, true);
     }
     refreshTokenVisibility();
     syncTurnUndoButton();
@@ -1392,7 +1700,7 @@ export async function bootstrapPlayerApp(options = {}) {
       // Recette G-7/G-8 du 09/12/2026 + J-1 : une scène rechargée ou une bascule de variante
       // retente un fond précédemment en échec — sur geste MJ explicite, jamais par frame.
       if (event.type === 'scene.load' || event.type === 'level.add' || event.type === 'level.variant') {
-        backgroundLayer.clearFailures();
+        clearAllBackgroundFailures();
       }
       // C3 (D-10) : le MJ a refusé le coup de la table — la case était prise. Le pion vient de
       // revenir ; le même retour transitoire qu'un refus local dit pourquoi.
@@ -1558,6 +1866,12 @@ export async function bootstrapPlayerApp(options = {}) {
       requestRender();
     },
     isTokenVisible,
+    getVisibleStack: () => {
+      const snap = store.getRenderSnapshot();
+      return getEffectiveStack(snap.campaign, snap.activeLevel);
+    },
+    isPointOccludedAbove,
+    isTokenOccludedAbove,
     getInsetTop: () => levelTabsMount?.offsetHeight ?? 0,
     onInspectToken: (token) => {
       inspection = token ? { tokenId: token.id, selectedTokenId: store.getSelectedToken()?.id ?? null } : null;

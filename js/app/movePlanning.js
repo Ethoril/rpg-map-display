@@ -180,6 +180,16 @@ export class MovePlanningController {
     if (this.plan && this.plan.levelId !== levelId) this.cancel();
   }
 
+  /**
+   * Annule la préparation si son étage ne figure plus parmi les étages visibles (vue empilée D6-B).
+   * @param {Iterable<string>} allowedLevelIds
+   */
+  clearIfLevelOutside(allowedLevelIds) {
+    if (!this.plan) return;
+    const allowed = allowedLevelIds instanceof Set ? allowedLevelIds : new Set(allowedLevelIds);
+    if (!allowed.has(this.plan.levelId)) this.cancel();
+  }
+
   /** Revalide une préparation après une notification d'état (étage, pion ou règles).
    * @param {Token|null} token @param {Level|null} level @param {boolean} [playerRules]
    */
