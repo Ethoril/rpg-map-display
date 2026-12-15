@@ -255,6 +255,26 @@
     .fabrique-tete .surtitre { margin: 0; }
     .fabrique-tete .surtitre.edition { color: var(--gm-laiton); }
     .pions-biblio { padding: 18px 24px 40px; display: flex; flex-direction: column; gap: 14px; }
+    /* Publication (I-8) */
+    #atelier-publication { grid-template-columns: minmax(0, 1fr); }
+    .publication { padding: 18px 24px 40px; display: flex; flex-direction: column; gap: 14px; max-width: 960px; }
+    .publication-jauge { display: flex; align-items: center; gap: 12px; font-size: 13px; }
+    .publication-jauge[hidden], .publication-confirmation[hidden] { display: none; }
+    .jauge { flex: 0 0 240px; height: 10px; border: 1px solid var(--gm-trait); border-radius: 5px; overflow: hidden; }
+    .jauge-plein { height: 100%; width: 0; background: var(--gm-laiton); }
+    .jauge-plein.depasse { background: #c0563f; }
+    .publication-confirmation { border: 1px solid #c0563f; border-radius: 6px; padding: 12px 16px; }
+    .publication-confirmation ul { max-height: 200px; overflow: auto; margin: 6px 0 10px; font-size: 13px; }
+    .publication-actions { display: flex; gap: 8px; }
+    .pack-publication { border: 1px solid var(--gm-trait); border-radius: 6px; padding: 10px 14px; }
+    .pack-tete { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .pack-tete h3 { margin: 0; font-size: 15px; }
+    .pack-tete .ecart { color: var(--gm-texte-2); font-size: 13px; }
+    .pack-publication details { margin: 6px 0 0 4px; }
+    .pack-publication summary { cursor: pointer; font-size: 13px; }
+    .pack-publication label { display: flex; gap: 8px; align-items: center; font-size: 13px; padding: 2px 0 2px 22px; }
+    .pack-publication summary label { display: inline-flex; padding: 0; }
+    .pack-publication .poids { color: var(--gm-texte-2); margin-left: auto; font-variant-numeric: tabular-nums; }
     #tokens-liste { display: flex; flex-direction: column; gap: 14px; }
     .pions-grille { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px; }
     .pions-dossier > summary { font-weight: 650; }
@@ -375,6 +395,7 @@
       <button type="button" role="tab" id="onglet-cartes" data-atelier="cartes" aria-controls="atelier-cartes" aria-selected="true">Cartes</button>
       <button type="button" role="tab" id="onglet-liaisons" data-atelier="liaisons" aria-controls="atelier-liaisons" aria-selected="false">Liaisons</button>
       <button type="button" role="tab" id="onglet-pions" data-atelier="pions" aria-controls="atelier-pions" aria-selected="false">Pions</button>
+      <button type="button" role="tab" id="onglet-publication" data-atelier="publication" aria-controls="atelier-publication" aria-selected="false">Publication</button>
     </nav>
     <div class="prep-ressort"></div>
     <span class="prep-local" title="Il écrit dans le dépôt de cette machine. Fermer la fenêtre noire lancée par outil-cartes.cmd arrête l'outil.">serveur local</span>
@@ -495,6 +516,33 @@
           dans le dépôt, persistante d'une séance et d'une machine à l'autre après commit.
         </p>
         <div id="tokens-liste"></div>
+      </div>
+    </div>
+
+    <!-- ── Publication (I-8) ───────────────────────────────────────────────────────────────── -->
+    <div class="atelier" id="atelier-publication" role="tabpanel" aria-labelledby="onglet-publication" hidden>
+      <div class="publication colonne">
+        <p class="surtitre">Cartes en ligne</p>
+        <p class="aide">
+          Une carte cochée est dans le stockage en ligne (bucket R2) et apparaît dans la
+          bibliothèque de la carte ; décochée, elle reste seulement sur ce poste. « Appliquer »
+          envoie les cartes cochées, met à jour le catalogue du pack, puis retire les décochées
+          après confirmation. Rien n'est jamais supprimé de ce poste, et une carte recochée revient
+          à la même adresse. Packs déclarés dans <code>maps/packs-locaux.json</code>.
+        </p>
+        <div id="publication-jauge" class="publication-jauge" hidden>
+          <div class="jauge"><div class="jauge-plein" id="publication-jauge-plein"></div></div>
+          <span id="publication-jauge-texte"></span>
+        </div>
+        <div id="publication-confirmation" class="publication-confirmation" role="alertdialog" aria-labelledby="publication-confirmation-titre" hidden>
+          <p id="publication-confirmation-titre"></p>
+          <ul id="publication-confirmation-liste"></ul>
+          <div class="publication-actions">
+            <button id="btn-publication-confirmer" class="gm-btn--danger">Retirer et appliquer</button>
+            <button id="btn-publication-annuler" class="gm-btn--ghost">Annuler</button>
+          </div>
+        </div>
+        <div id="publication-packs"><p class="aide">Chargement de l'état du bucket…</p></div>
       </div>
     </div>
   </main>

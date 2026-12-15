@@ -277,6 +277,11 @@ rpg-map-display/                  racine du dépôt — les deux postes de déve
 │   ├─ prepare-pions.mjs          [I-7] CLI Node : pack de pions HORS DÉPÔT depuis le dossier de
 │                                      travail maps/tokens/ (chemins opaques, vignettes) ; --envoyer
 │                                      lance rclone, refusé s'il manque une image demandée (CA23)
+│   ├─ publication-packs.mjs      [I-8] choisir les cartes en ligne : état d'un pack (préparé sur le
+│                                      poste, présent dans le bucket), plan d'envoi et de retrait,
+│                                      catalogue publié réduit aux cartes en ligne, application par
+│                                      rclone (retrait refusé sans confirmation). Importé par
+│                                      prepare-server.mjs
 │   ├─ resample.mjs               [1a] rééchantillonnage d'image (Node)
 │   ├─ extract-poster.mjs         [W]  première image d'un fond animé, encodée en WebP par la
 │                                      chaîne de resample.mjs ; importé par prepare-maps
@@ -310,6 +315,8 @@ rpg-map-display/                  racine du dépôt — les deux postes de déve
 │   ├─ catalog-sources.json       [L1] registre des packs de cartes : le dépôt et les packs
 │                                      externes (QUESTIONS-EN-ATTENTE I) ; champ `pions` [I-7] : pack
 │                                      de pions sur R2 (identifiant du hachage, dossier du bucket)
+│   ├─ packs-locaux.json          [I-8] HORS DE GIT, sur le poste : chemins des manifestes de packs
+│                                      que l'onglet « Publication » de l'outil de cartes propose
 │   └─ tokens/catalog.json        [I-7] seul fichier versionné de maps/tokens/ : les images y sont
 │                                      un dossier de travail hors de git, servies depuis R2
 ├─ assets/
@@ -350,6 +357,8 @@ rpg-map-display/                  racine du dépôt — les deux postes de déve
 │   ├─ preparePack.test.mjs       [L4] préparation de pack : refus sans échelle, chemins opaques, scène relative
 │   ├─ pionsR2.test.mjs           [I-7] pions sur R2 : chemin opaque, jeton au chargement, repli sans jeton, registre
 │   ├─ preparePions.test.mjs      [I-7] pack de pions : chemins opaques de la carte, vignettes, passes incrémentales
+│   ├─ publicationPacks.test.mjs  [I-8] cartes en ligne : plan, ordre envoi → catalogue → retrait, retrait sans confirmation refusé
+│   ├─ preparePublication.spec.mjs [I-8] onglet « Publication » de l'outil : cases, jauge, confirmation du retrait
 │   ├─ drawings.test.mjs         [G-8] dessin du MJ : simplification, schéma, store, drawing.*, aller-retour Firestore, gomme
 │   ├─ drawings.spec.mjs         [G-8] e2e MJ + tablette : publié au relâcher, caché par le fog, gomme, Tout effacer, F5
 │   ├─ marqueursOmbre.test.mjs    [O0] sept marqueurs de L'Ombre du Seigneur Démon (afflictions du livre de base p. 41-42) : ids, libellés, catégories, icônes et exemples du contrat §5

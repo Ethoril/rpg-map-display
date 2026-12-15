@@ -13,7 +13,7 @@
 // navigateur n'a pas le droit de lancer un processus, mais rien n'oblige le mainteneur à
 // ouvrir un terminal pour autant. Ce script ouvre donc lui-même la page.
 //
-//   node scripts/prepare-server.mjs [--port 4180] [--no-open]
+//   node scripts/prepare-server.mjs [--port 4180] [--no-open] [--packs <packs-locaux.json>]
 
 import http from 'node:http';
 import fs from 'node:fs';
@@ -41,6 +41,16 @@ import {
   upsertTokenEntry,
   removeTokenEntry,
 } from '../js/import/tokenCatalog.js';
+import {
+  lirePacksLocaux,
+  fichiersEnLigne,
+  poidsBucket,
+  cartesDuPack,
+  planPublication,
+  appliquerPlan,
+  rcloneReel,
+  LIMITE_GRATUITE_OCTETS,
+} from './publication-packs.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..');
@@ -70,6 +80,9 @@ function arg(name, fallback) {
 }
 
 const port = Number(arg('port', '4180'));
+/** Packs du poste (I-8) : fichier hors de git, propre à chaque machine. */
+const cheminPacksLocaux = path.resolve(arg('packs', path.join(mapsDir, 'packs-locaux.json')));
+const cheminRegistre = path.join(mapsDir, 'catalog-sources.json');
 const ouvrirNavigateur = !process.argv.includes('--no-open');
 
 /**
@@ -667,6 +680,69 @@ async function apiPublish(body) {
 }
 
 /**
+ * GET /api/publication — packs du poste, cartes préparées, présence dans le bucket (I-8).
+ *
+ * Un pack dont le bucket ne répond pas est rapporté dans `erreurs` : la page le dit au lieu
+ * d'afficher toutes ses cartes comme hors ligne, ce qui inviterait à tout renvoyer.
+ */
+async function apiPublication() {
+  const { packs, erreurs } = lirePacksLocaux(cheminPacksLocaux, cheminRegistre);
+  const sortie = [];
+  for (const pack of packs) {
+    try {
+      const enLigne = await fichiersEnLigne(rcloneReel, pack.dossier);
+      sortie.push({ id: pack.id, name: pack.name, cartes: cartesDuPack(pack, enLigne) });
+    } catch (err) {
+      erreurs.push(`« ${pack.name} » : ${err instanceof Error ? err.message : err}`);
+    }
+  }
+  /** @type {number | null} */
+  let bucketOctets = null;
+  if (packs.length > 0) {
+    try {
+      bucketOctets = await poidsBucket(rcloneReel);
+    } catch (err) {
+      erreurs.push(err instanceof Error ? err.message : String(err));
+    }
+  }
+  return {
+    fichier: cheminPacksLocaux,
+    packs: sortie,
+    erreurs,
+    bucketOctets,
+    limiteOctets: LIMITE_GRATUITE_OCTETS,
+  };
+}
+
+/**
+ * État frais d'un pack et plan vers la sélection voulue. Relu à chaque appel : une page restée
+ * ouverte ne peut pas faire retirer une carte sur la foi d'un état périmé.
+ *
+ * @param {any} body
+ */
+async function planDuPack(body) {
+  const packId = String(body?.packId ?? '');
+  const voulues = Array.isArray(body?.voulues) ? body.voulues.map(String) : null;
+  if (!voulues) throw new Error('Sélection manquante');
+  const pack = lirePacksLocaux(cheminPacksLocaux, cheminRegistre).packs.find((p) => p.id === packId);
+  if (!pack) throw new Error(`Pack inconnu du poste : ${packId}`);
+  const cartes = cartesDuPack(pack, await fichiersEnLigne(rcloneReel, pack.dossier));
+  return { pack, cartes, plan: planPublication(cartes, voulues) };
+}
+
+/**
+ * POST /api/publication/appliquer — envoie, publie le catalogue réduit, retire (I-8).
+ * ⛔ Un retrait sans `confirmeRetrait: true` est refusé avant toute action.
+ *
+ * @param {any} body
+ */
+async function apiPublicationAppliquer(body) {
+  const { pack, plan } = await planDuPack(body);
+  const bilan = await appliquerPlan({ pack, plan, confirmeRetrait: body?.confirmeRetrait === true, rclone: rcloneReel });
+  return { ...bilan, plan };
+}
+
+/**
  * ⛔ Garde des requêtes venues d'AILLEURS que la page de l'outil (audit du 22/09, F3).
  *
  * L'API écrit et supprime des fichiers du dépôt. Or n'importe quelle page ouverte dans le même
@@ -727,6 +803,15 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === 'POST' && route === '/api/publish') {
       return sendJson(res, 200, await apiPublish(await readJsonBody(req)));
+    }
+    if (req.method === 'GET' && route === '/api/publication') {
+      return sendJson(res, 200, await apiPublication());
+    }
+    if (req.method === 'POST' && route === '/api/publication/plan') {
+      return sendJson(res, 200, (await planDuPack(await readJsonBody(req))).plan);
+    }
+    if (req.method === 'POST' && route === '/api/publication/appliquer') {
+      return sendJson(res, 200, await apiPublicationAppliquer(await readJsonBody(req)));
     }
     if (req.method === 'GET' && route === '/api/tokens') {
       return sendJson(res, 200, apiTokens());

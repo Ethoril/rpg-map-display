@@ -66,3 +66,6 @@ bridge/
 # Seul le catalogue des pions pré-réglés reste versionné.
 maps/tokens/*
 !maps/tokens/catalog.json
+
+# Packs de cartes du poste (I-8, 15/12/2026) : chemins locaux des manifestes, propres à chaque machine.
+maps/packs-locaux.json

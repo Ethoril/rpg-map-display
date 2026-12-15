@@ -2107,6 +2107,25 @@ amendement doit passer par le mainteneur, pas de dépôt à dépôt.
 >     légères obligatoires, et la limite de débit (100 requêtes en 10 s par IP, MJ et tablette sur la
 >     même IP) à vérifier contre ce cas-là.
 >
+> - **I-8 Choisir les cartes en ligne (ajouté et ✅ TRANCHÉ le 15/12/2026)** : le bucket n'a pas de
+>   plafond (au-delà de 10 Go gratuits, ~0,015 $/Go/mois, payés par le mainteneur), mais le mainteneur
+>   choisit **à la volée** quelles cartes y vont ; le reste dort sur son poste (pas de copie Google
+>   Drive pour l'instant). Arbitrage : **onglet « Publication » de l'outil de cartes local** (pas la
+>   carte en ligne : aucune écriture ouverte dans le Worker). Ce qui en découle :
+>   - L'état du bucket **est** la sélection : la case est cochée si la carte y est. Aucun fichier
+>     d'état à tenir, donc rien qui dérive entre le Mac et le poste Windows.
+>   - Les packs du poste sont déclarés dans `maps/packs-locaux.json` (hors de git : des chemins du
+>     poste) qui liste les manifestes de `prepare-pack.mjs` ; seul un pack inscrit au registre
+>     (`maps/catalog-sources.json`, même `id`) est publiable, son dossier du bucket en vient.
+>   - « Appliquer » : envoi des cartes cochées, puis le `catalog.json` du pack réduit aux cartes en
+>     ligne, puis retrait des décochées. ⛔ Un retrait exige une confirmation qui liste les cartes et
+>     le poids libéré. ⛔ Rien n'est jamais supprimé sur le poste. rclone reste la seule voie
+>     d'écriture (remote `r2` du poste), aucune clé dans le dépôt.
+>   - Les chemins opaques étant stables (I-5), recocher une carte la remet à la même adresse : une
+>     campagne qui l'utilisait la retrouve. Entre-temps, le MJ lit « retirée du stockage » au lieu
+>     d'un cadre vide (rien ne change dans son dos).
+>   - Cadrage : fichier du projet `cadrages/selecteur-cartes-r2-2026-12-15.md` (8 critères).
+>
 > **Précisions de la relecture, retenues avec ces arbitrages :**
 > - La **liste des packs vit dans le dépôt** (`maps/catalog-sources.json` ou équivalent), pas dans
 >   un `packs.json` distant modifiable sans commit : ce qui n'est pas poussé n'existe pas, et la

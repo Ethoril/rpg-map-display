@@ -55,7 +55,7 @@ function dire(texte) {
 
 const ateliers = /** @type {HTMLElement} */ (document.getElementById('prep-ateliers'));
 /** @type {Set<string>} */
-const NOMS_ATELIERS = new Set(['cartes', 'liaisons', 'pions']);
+const NOMS_ATELIERS = new Set(['cartes', 'liaisons', 'pions', 'publication']);
 
 /**
  * Affiche un atelier. Le nom va dans l'adresse (`#pions`) pour qu'un rechargement rouvre le
@@ -77,6 +77,11 @@ function ouvrirAtelier(nom) {
   if (nom === 'liaisons') {
     if (vueACadrer) resetMapView();
     else drawMapCanvas();
+  }
+  // Le bucket n'est interrogé qu'à la première ouverture : rclone prend quelques secondes.
+  if (nom === 'publication' && !publicationChargee) {
+    publicationChargee = true;
+    void chargerPublication();
   }
 }
 
@@ -1104,6 +1109,250 @@ tokenMakerMount.querySelector('#btn-reset-token')?.addEventListener('click', () 
   champDossier.value = '';
   modeFabrique(null);
 });
+
+// --- Publication (QUESTIONS-EN-ATTENTE I-8) -------------------------------------------
+//
+// L'état du bucket EST la sélection : une case part cochée si la carte est en ligne. La page ne
+// calcule que l'écart affiché ; le serveur relit le bucket et refait le plan avant d'agir.
+
+const publicationPacks = /** @type {HTMLElement} */ (document.getElementById('publication-packs'));
+const publicationJauge = /** @type {HTMLElement} */ (document.getElementById('publication-jauge'));
+const publicationJaugePlein = /** @type {HTMLElement} */ (document.getElementById('publication-jauge-plein'));
+const publicationJaugeTexte = /** @type {HTMLElement} */ (document.getElementById('publication-jauge-texte'));
+const publicationConfirmation = /** @type {HTMLElement} */ (document.getElementById('publication-confirmation'));
+const publicationConfirmationTitre = /** @type {HTMLElement} */ (document.getElementById('publication-confirmation-titre'));
+const publicationConfirmationListe = /** @type {HTMLElement} */ (document.getElementById('publication-confirmation-liste'));
+const btnPublicationConfirmer = /** @type {HTMLButtonElement} */ (document.getElementById('btn-publication-confirmer'));
+const btnPublicationAnnuler = /** @type {HTMLButtonElement} */ (document.getElementById('btn-publication-annuler'));
+
+let publicationChargee = false;
+/** @type {{ id: string, name: string, cartes: { id: string, name: string, folder: string|null, octets: number, enLigne: boolean }[] }[]} */
+let packsPublication = [];
+/** @type {Map<string, Set<string>>} sélection voulue, par pack */
+const selectionPublication = new Map();
+/** Poids du bucket tel que rclone l'a rapporté, ou `null` s'il n'a pas répondu. */
+let bucketOctets = /** @type {number|null} */ (null);
+let limiteOctets = 10 * 1000 ** 3;
+/** @type {(() => void)|null} action en attente de confirmation de retrait */
+let confirmationEnAttente = null;
+
+/** @param {number} octets */
+function go(octets) {
+  return octets >= 1e9 ? `${(octets / 1e9).toFixed(2)} Go` : `${(octets / 1e6).toFixed(1)} Mo`;
+}
+
+/**
+ * Écart entre l'état en ligne et la sélection d'un pack.
+ *
+ * @param {typeof packsPublication[number]} pack
+ */
+function ecartPublication(pack) {
+  const voulues = selectionPublication.get(pack.id) ?? new Set();
+  const envois = pack.cartes.filter((c) => voulues.has(c.id) && !c.enLigne);
+  const retraits = pack.cartes.filter((c) => !voulues.has(c.id) && c.enLigne);
+  const somme = (/** @type {typeof envois} */ l) => l.reduce((t, c) => t + c.octets, 0);
+  return { envois, retraits, octetsEnvoyes: somme(envois), octetsRetires: somme(retraits) };
+}
+
+function afficherJauge() {
+  if (bucketOctets === null) {
+    publicationJauge.hidden = true;
+    return;
+  }
+  let apres = bucketOctets;
+  for (const pack of packsPublication) {
+    const e = ecartPublication(pack);
+    apres += e.octetsEnvoyes - e.octetsRetires;
+  }
+  publicationJauge.hidden = false;
+  publicationJaugePlein.style.width = `${Math.min(100, (apres / limiteOctets) * 100)}%`;
+  publicationJaugePlein.classList.toggle('depasse', apres > limiteOctets);
+  publicationJaugeTexte.textContent =
+    `En ligne : ${go(bucketOctets)}` +
+    (apres !== bucketOctets ? ` → ${go(apres)} après application` : '') +
+    ` sur ${go(limiteOctets)} gratuits` +
+    (apres > limiteOctets ? ' (au-delà : stockage payant, environ 0,015 $ par Go et par mois)' : '');
+}
+
+/**
+ * Case d'une carte ou d'un dossier.
+ *
+ * @param {string} texte
+ * @param {number} octets
+ * @param {boolean} coche
+ * @param {(coche: boolean) => void} quandChange
+ */
+function caseAcocher(texte, octets, coche, quandChange) {
+  const label = document.createElement('label');
+  const input = document.createElement('input');
+  input.type = 'checkbox';
+  input.checked = coche;
+  input.addEventListener('change', () => quandChange(input.checked));
+  const nom = document.createElement('span');
+  nom.textContent = texte;
+  const poids = document.createElement('span');
+  poids.className = 'poids';
+  poids.textContent = go(octets);
+  label.append(input, nom, poids);
+  return { label, input };
+}
+
+/** @param {typeof packsPublication[number]} pack */
+function blocPack(pack) {
+  const voulues = /** @type {Set<string>} */ (selectionPublication.get(pack.id));
+  const bloc = document.createElement('section');
+  bloc.className = 'pack-publication';
+  bloc.dataset.pack = pack.id;
+
+  const tete = document.createElement('div');
+  tete.className = 'pack-tete';
+  const titre = document.createElement('h3');
+  const ecart = document.createElement('span');
+  ecart.className = 'ecart';
+  const btn = document.createElement('button');
+  btn.className = 'gm-btn--primary gm-btn--sm';
+  btn.textContent = 'Appliquer';
+  tete.append(titre, ecart, btn);
+  bloc.append(tete);
+
+  /** @type {{ input: HTMLInputElement, ids: string[] }[]} */
+  const casesDossiers = [];
+  /** @type {Map<string, HTMLInputElement>} */
+  const casesCartes = new Map();
+
+  const rafraichir = () => {
+    const enLigne = pack.cartes.filter((c) => voulues.has(c.id)).length;
+    titre.textContent = `${pack.name} — ${enLigne} / ${pack.cartes.length} carte(s) cochée(s)`;
+    const e = ecartPublication(pack);
+    const morceaux = [];
+    if (e.envois.length) morceaux.push(`+${e.envois.length} à envoyer (${go(e.octetsEnvoyes)})`);
+    if (e.retraits.length) morceaux.push(`−${e.retraits.length} à retirer (${go(e.octetsRetires)})`);
+    ecart.textContent = morceaux.length ? morceaux.join(', ') : 'à jour';
+    btn.disabled = morceaux.length === 0;
+    for (const [id, input] of casesCartes) input.checked = voulues.has(id);
+    for (const d of casesDossiers) {
+      const n = d.ids.filter((id) => voulues.has(id)).length;
+      d.input.checked = n === d.ids.length;
+      d.input.indeterminate = n > 0 && n < d.ids.length;
+    }
+    afficherJauge();
+  };
+
+  /** @type {Map<string, typeof pack.cartes>} */
+  const parDossier = new Map();
+  for (const c of pack.cartes) {
+    const cle = c.folder ?? '';
+    if (!parDossier.has(cle)) parDossier.set(cle, []);
+    /** @type {typeof pack.cartes} */ (parDossier.get(cle)).push(c);
+  }
+  for (const [dossier, cartes] of [...parDossier].sort(([a], [b]) => a.localeCompare(b, 'fr'))) {
+    const details = document.createElement('details');
+    const resume = document.createElement('summary');
+    const ids = cartes.map((c) => c.id);
+    const caseDossier = caseAcocher(
+      `${dossier || 'Sans dossier'} (${cartes.length})`,
+      cartes.reduce((t, c) => t + c.octets, 0),
+      false,
+      (coche) => {
+        for (const id of ids) {
+          if (coche) voulues.add(id);
+          else voulues.delete(id);
+        }
+        rafraichir();
+      }
+    );
+    caseDossier.label.addEventListener('click', (e) => e.stopPropagation());
+    resume.append(caseDossier.label);
+    details.append(resume);
+    casesDossiers.push({ input: caseDossier.input, ids });
+    for (const c of cartes) {
+      const caseCarte = caseAcocher(c.name, c.octets, voulues.has(c.id), (coche) => {
+        if (coche) voulues.add(c.id);
+        else voulues.delete(c.id);
+        rafraichir();
+      });
+      caseCarte.input.dataset.carte = c.id;
+      casesCartes.set(c.id, caseCarte.input);
+      details.append(caseCarte.label);
+    }
+    bloc.append(details);
+  }
+
+  btn.addEventListener('click', () => {
+    const e = ecartPublication(pack);
+    const appliquer = (/** @type {boolean} */ confirmeRetrait) =>
+      pendant(btn, async () => {
+        dire(`Application en cours pour « ${pack.name} »…`);
+        const r = await api('/api/publication/appliquer', {
+          packId: pack.id,
+          voulues: [...voulues],
+          confirmeRetrait,
+        });
+        dire(`✓ « ${pack.name} » : ${r.envoyees} carte(s) envoyée(s), ${r.retirees} retirée(s). Catalogue en ligne à jour.`);
+        await chargerPublication();
+      });
+    if (e.retraits.length === 0) {
+      void appliquer(false);
+      return;
+    }
+    publicationConfirmationTitre.textContent =
+      `Retirer ${e.retraits.length} carte(s) du stockage en ligne « ${pack.name} » (${go(e.octetsRetires)} libérés) ? ` +
+      'Elles restent sur ce poste et pourront être recochées.';
+    publicationConfirmationListe.replaceChildren(
+      ...e.retraits.map((c) => {
+        const li = document.createElement('li');
+        li.textContent = `${c.folder ? `${c.folder} / ` : ''}${c.name}`;
+        return li;
+      })
+    );
+    publicationConfirmation.hidden = false;
+    confirmationEnAttente = () => void appliquer(true);
+  });
+
+  rafraichir();
+  return bloc;
+}
+
+btnPublicationConfirmer.addEventListener('click', () => {
+  publicationConfirmation.hidden = true;
+  const action = confirmationEnAttente;
+  confirmationEnAttente = null;
+  action?.();
+});
+btnPublicationAnnuler.addEventListener('click', () => {
+  publicationConfirmation.hidden = true;
+  confirmationEnAttente = null;
+  dire('Retrait annulé : rien n’a été envoyé ni retiré.');
+});
+
+async function chargerPublication() {
+  publicationConfirmation.hidden = true;
+  confirmationEnAttente = null;
+  try {
+    const r = await api('/api/publication');
+    packsPublication = r.packs;
+    bucketOctets = r.bucketOctets;
+    limiteOctets = r.limiteOctets;
+    selectionPublication.clear();
+    for (const pack of packsPublication) {
+      selectionPublication.set(pack.id, new Set(pack.cartes.filter((c) => c.enLigne).map((c) => c.id)));
+    }
+    publicationPacks.replaceChildren(...packsPublication.map(blocPack));
+    if (packsPublication.length === 0) {
+      const p = document.createElement('p');
+      p.className = 'aide';
+      p.textContent =
+        `Aucun pack déclaré sur ce poste. Créer ${r.fichier} avec ` +
+        '{ "manifestes": ["<chemin du manifeste de prepare-pack.mjs>"] }, puis recharger la page.';
+      publicationPacks.append(p);
+    }
+    afficherJauge();
+    if (r.erreurs.length > 0) dire(`⚠ Publication :\n${r.erreurs.join('\n')}`);
+  } catch (err) {
+    publicationPacks.replaceChildren();
+    dire(`✗ État du bucket illisible : ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
 
 /** Démarrage : sans API, la page le dit au lieu d'échouer en silence. */
 (async () => {

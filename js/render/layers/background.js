@@ -600,7 +600,9 @@ export class BackgroundLayer {
       ctx.font = '16px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('Carte indisponible — réessayez le chargement', width / 2, height / 2);
+      // « Retirée du stockage » : I-8, une carte de pack décochée dans l'outil de cartes. Recochée,
+      // elle revient à la même adresse et ce même geste la recharge.
+      ctx.fillText('Carte indisponible (hors ligne, ou retirée du stockage en ligne) — réessayez le chargement', width / 2, height / 2);
     }
     ctx.restore();
   }
