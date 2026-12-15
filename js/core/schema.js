@@ -1786,10 +1786,9 @@ export function ambianceKeyOf(variant) {
 }
 
 /**
- * ⭐ **Règle de combinaison habillage + ambiance — provisoire, isolée ici exprès.** Le mainteneur
- * n'a pas encore tranché ce que devient un habillage (pluie, hiver…) quand on change d'ambiance.
- * En attendant, le comportement le plus simple et réversible : l'étage prend sa propre variante de
- * cette ambiance, qui remplace l'habillage ; un étage qui n'a pas cette ambiance garde la sienne.
+ * ⭐ **Règle de combinaison habillage + ambiance — tranchée le 15/12/2026 (J-10), isolée ici.**
+ * Choisir une ambiance met chaque étage dans sa propre variante de ce moment : l'habillage (pluie,
+ * hiver…) est retiré, le MJ le remet s'il le veut. Un étage qui n'a pas cette ambiance garde la sienne.
  *
  * @param {Level} level
  * @param {string} ambianceKey

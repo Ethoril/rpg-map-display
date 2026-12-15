@@ -1284,8 +1284,8 @@ réécrit par `saveSnapshot` à chaque mutation.
 >   plus que les habillages de l'étage affiché. Aucune UI côté joueurs ;
 > - **réseau inchangé** : un `level.variant` par étage concerné, aucun nouvel événement, contrat
 >   de liaison inchangé ;
-> - ⚠ **règle provisoire** (combinaison habillage + ambiance non encore tranchée) : choisir une
->   ambiance remplace l'habillage par la variante de ce moment ; choisir un habillage ne touche que
+> - **combinaison habillage + ambiance** (tranchée le 15/12/2026, J-10) : choisir une ambiance
+>   remplace l'habillage par la variante de ce moment ; choisir un habillage ne touche que
 >   l'étage affiché. Règle isolée dans `variantForAmbiance` (`js/core/schema.js`).
 
 ### Règles

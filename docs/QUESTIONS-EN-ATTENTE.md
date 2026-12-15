@@ -2188,3 +2188,6 @@ amendement doit passer par le mainteneur, pas de dépôt à dépôt.
 > - **J-9 — Jour/nuit** : **ambiance commune, décor par étage** — le moment (jour / nuit, animé)
 >   devient un réglage unique appliqué à toute la pile ; les autres variantes (hiver, inondation…)
 >   restent propres à chaque étage.
+> - **J-10 — Habillage puis ambiance** (ex. pluie puis nuit) : **la nuit remplace la pluie**.
+>   Choisir une ambiance met chaque étage dans sa version jour ou nuit ; l'habillage est retiré,
+>   le MJ le remet s'il le veut. Simple et prévisible.
