@@ -455,3 +455,78 @@ test('vrai SDK : le MJ retrouve les échecs RTDB et Firestore, et seule une écr
     for (const context of contexts) await context.close();
   }
 });
+
+test('vrai SDK : variantes, ambiance, superposition, toits et empilement survivent à l’aller-retour MJ → tablette (J-9, J-11, J-13)', async ({ browser }) => {
+  test.skip(!process.env.FIRESTORE_EMULATOR_HOST || !process.env.FIREBASE_DATABASE_EMULATOR_HOST, 'Émulateurs Firebase requis');
+  const sid = `auditvariantes${Date.now()}`;
+  const tile = (/** @type {string} */ n) => `maps/generated/${n}.webp`;
+  const base = createLevel({ id: 'rdc', name: 'Rez-de-chaussée', pxPerCell: 100, widthCells: 10, heightCells: 8, imageUrl: tile('rdc-jour') });
+  Object.assign(base, {
+    activeVariantId: 'rdc-jour',
+    cutoutImageUrl: tile('tuile-jour'),
+    variants: [
+      { id: 'rdc-jour', label: 'Jour', imageUrl: tile('rdc-jour'), videoUrl: null, moment: 'day', cutoutImageUrl: tile('tuile-jour'), roofImageUrl: tile('toits-jour') },
+      { id: 'night', label: 'Nuit', imageUrl: tile('rdc-nuit'), videoUrl: null, moment: 'night', cutoutImageUrl: tile('tuile-nuit'), roofImageUrl: tile('toits-nuit') },
+      { id: 'winter', label: 'Winter', imageUrl: tile('hiver'), videoUrl: null, overlayImageUrl: tile('tuile-jour'), overlayNightImageUrl: tile('tuile-nuit'), roofImageUrl: tile('hiver') },
+      { id: 'toits-winter', label: 'Winter — toits fermés', imageUrl: tile('hiver'), videoUrl: null, roofImageUrl: tile('hiver') },
+    ],
+  });
+  const etage = (/** @type {string} */ id, /** @type {string} */ sous) =>
+    Object.assign(createLevel({ id, name: id, pxPerCell: 100, widthCells: 10, heightCells: 8, imageUrl: tile(id) }), {
+      cutoutImageUrl: tile(`${id}-tuile`),
+      stackOverLevelId: sous,
+    });
+  const snapshot = {
+    campaign: createCampaign({ campaignId: sid, levels: [base, etage('e2', 'rdc'), etage('e3', 'e2')], tokens: [] }),
+    activeLevelId: 'rdc',
+  };
+  /** @type {import('@playwright/test').BrowserContext[]} */
+  const contexts = [];
+  try {
+    const gm = await openEmulatedPage(browser, sid, contexts, 'gm');
+    await gm.evaluate(async ({ initial, sessionId }) => {
+      const store = await import('../js/state/store.js');
+      store.restoreFromSnapshot(initial, { sessionId });
+      await /** @type {any} */ (window).__RPG_APP__.transport.saveSnapshot(initial);
+    }, { initial: snapshot, sessionId: sid });
+    await gm.waitForTimeout(800);
+    const live = await openEmulatedPage(browser, sid, contexts, 'players');
+    await live.waitForTimeout(800);
+    // La séquence du mainteneur : Winter sur le RDC, puis la table au 3e.
+    await gm.selectOption('#gm-variant-select', 'winter');
+    await gm.selectOption('#gm-level-select', 'e3');
+    await gm.click('#gm-level-show');
+    await gm.waitForTimeout(1500);
+    const lire = (/** @type {import('@playwright/test').Page} */ page) =>
+      page.evaluate(async () => {
+        const store = await import('../js/state/store.js');
+        const { roofImageUrlFor } = await import('../js/core/schema.js');
+        const c = store.getCampaign();
+        const rdc = c?.levels.find((l) => l.id === 'rdc');
+        const w = rdc?.variants?.find((v) => v.id === 'winter');
+        return {
+          actif: store.getActiveLevel()?.id,
+          varianteRdc: rdc?.activeVariantId,
+          toit: roofImageUrlFor(rdc),
+          superposition: [w?.overlayImageUrl, w?.overlayNightImageUrl],
+          moments: rdc?.variants?.map((v) => v.moment ?? null),
+          // La découpe de la base suit sa variante active (un habillage n'en a pas) : seuls les étages empilés comptent.
+          pile: c?.levels.map((l) => [l.id, l.stackOverLevelId ?? null, l.stackOverLevelId ? Boolean(l.cutoutImageUrl) : null]),
+        };
+      });
+    const attendu = {
+      actif: 'e3',
+      varianteRdc: 'winter',
+      toit: tile('hiver'),
+      superposition: [tile('tuile-jour'), tile('tuile-nuit')],
+      moments: ['day', 'night', null, null],
+      pile: [['rdc', null, null], ['e2', 'rdc', true], ['e3', 'e2', true]],
+    };
+    await expect.poll(() => lire(live), { timeout: 10000 }).toEqual(attendu);
+    // Une tablette qui rejoint après coup relit tout depuis Firestore.
+    const fresh = await openEmulatedPage(browser, sid, contexts, 'players');
+    await expect.poll(() => lire(fresh), { timeout: 10000 }).toEqual(attendu);
+  } finally {
+    for (const context of contexts) await context.close();
+  }
+});
