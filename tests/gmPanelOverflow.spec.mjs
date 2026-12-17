@@ -199,3 +199,74 @@ for (const largeur of [1024, 1440]) {
     await context.close();
   });
 }
+
+// J-9 / J-11 : barre du haut chargée au maximum — plusieurs étages, ambiances et habillages à
+// libellés longs. Constaté le 17/12/2026 à 1400 px : « Supprimer l'étage » recouvrait
+// « Ambiance », « Nuit » recouvrait « Repères ». Aucun contrôle ne doit en chevaucher un autre,
+// ni voir son texte sortir de sa boîte.
+const NIVEAUX_VARIANTES = ['rdc', 'etage'].map((id, i) => ({
+  ...niveau,
+  id,
+  name: i === 0 ? 'Rez-de-chaussée' : 'Intérieur — Étage 2',
+  activeVariantId: `${id}-jour`,
+  variants: [
+    { id: `${id}-jour`, label: 'Original (Day)', imageUrl: niveau.imageUrl, videoUrl: null, moment: 'day' },
+    { id: `${id}-nuit`, label: 'Night', imageUrl: niveau.imageUrl, videoUrl: null, moment: 'night' },
+    { id: `${id}-hiver`, label: 'Night (animé) — toits fermés', imageUrl: niveau.imageUrl, videoUrl: null },
+  ],
+}));
+
+for (const largeur of [1024, 1280, 1400, 1440, 1600]) {
+  test(`barre du haut : aucun chevauchement avec étages, ambiance et variante, ${largeur} px`, async ({ browser }) => {
+    const context = await browser.newContext({ viewport: { width: largeur, height: 900 } });
+    const page = await context.newPage();
+    await installBrowserTransport(page, `V${largeur}B`.slice(0, 5), {
+      ...SNAPSHOT,
+      campaign: { ...SNAPSHOT.campaign, levels: NIVEAUX_VARIANTES },
+      activeLevelId: 'rdc',
+    });
+    await page.goto('/gm.html');
+    await waitForApp(page);
+    await page.click('#gm-mode-play');
+    for (const id of ['#gm-level-select', '#gm-ambiance-select', '#gm-variant-select', '#gm-level-delete']) {
+      await expect(page.locator(id), `${id} visible`).toBeVisible();
+    }
+    const fautes = await page.evaluate(() => {
+      const topbar = /** @type {HTMLElement} */ (document.getElementById('gm-topbar'));
+      const feuilles = [...topbar.querySelectorAll('button, select, input, label, span, strong, a')].filter((el) => {
+        const r = el.getBoundingClientRect();
+        if (r.width === 0 || r.height === 0) return false;
+        // Feuille de contrôle : aucun descendant de la même liste (on garde le bouton, pas son <span>).
+        return !el.parentElement?.closest('button, label, a') && getComputedStyle(el).visibility !== 'hidden';
+      });
+      const nom = (/** @type {Element} */ el) =>
+        `${el.tagName.toLowerCase()}${el.id ? `#${el.id}` : ''}«${(el.textContent ?? '').trim().slice(0, 18)}»`;
+      /** @type {string[]} */
+      const res = [];
+      for (const el of feuilles) {
+        const s = getComputedStyle(el);
+        if (s.textOverflow !== 'ellipsis' && el.tagName !== 'SELECT' && el.scrollWidth > el.clientWidth + 1 && el.clientWidth > 0) {
+          res.push(`${nom(el)} : texte de ${el.scrollWidth} px dans ${el.clientWidth} px`);
+        }
+      }
+      for (let i = 0; i < feuilles.length; i++) {
+        for (let j = i + 1; j < feuilles.length; j++) {
+          if (feuilles[i].contains(feuilles[j]) || feuilles[j].contains(feuilles[i])) continue;
+          const a = feuilles[i].getBoundingClientRect();
+          const b = feuilles[j].getBoundingClientRect();
+          const x = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+          const y = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+          if (x > 1 && y > 1) res.push(`${nom(feuilles[i])} chevauche ${nom(feuilles[j])} (${Math.round(x)} px)`);
+        }
+      }
+      const r = topbar.getBoundingClientRect();
+      for (const el of feuilles) {
+        const e = el.getBoundingClientRect();
+        if (e.right > r.right + 1 || e.left < r.left - 1) res.push(`${nom(el)} sort de la barre`);
+      }
+      return res;
+    });
+    expect(fautes, fautes.join('\n')).toEqual([]);
+    await context.close();
+  });
+}

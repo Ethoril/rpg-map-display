@@ -60,7 +60,8 @@ html, body {
 #gm-app {
   display: grid;
   grid-template-columns: var(--gm-rail) minmax(0, 1fr) var(--gm-inspecteur);
-  grid-template-rows: var(--gm-haut) minmax(0, 1fr);
+  /* La barre du haut passe sur deux lignes plutôt que de laisser ses contrôles se chevaucher. */
+  grid-template-rows: minmax(var(--gm-haut), auto) minmax(0, 1fr);
   width: 100%;
   height: 100%;
   overflow: hidden;
@@ -71,9 +72,10 @@ html, body {
   grid-row: 1;
   min-width: 0;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
-  padding: 0 10px 0 14px;
+  gap: 4px 12px;
+  padding: 4px 10px 4px 14px;
   background: var(--gm-panneau);
   border-bottom: 1px solid var(--gm-trait);
   z-index: 10;
@@ -285,7 +287,12 @@ html, body {
   flex-shrink: 1;
 }
 
+#gm-ambient-toggle {
+  flex-shrink: 0;
+}
+
 #gm-baked-warning {
+  min-width: 0;
   max-width: 180px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -639,6 +646,7 @@ details.gm-disclosure > .gm-disclosure-body {
 }
 
 #gm-level-select,
+#gm-ambiance-select,
 #gm-variant-select {
   flex: 0 1 160px;
   min-width: 56px;
@@ -663,6 +671,14 @@ details.gm-disclosure > .gm-disclosure-body {
   font-size: 12px;
 }
 
+/* Sous 1500 px, les libellés « Étage », « Ambiance », « Variante » cèdent la place : chaque
+   sélecteur garde son aria-label et son title. */
+@media (max-width: 1499px) {
+  #gm-level-bar .gm-h--inline {
+    display: none;
+  }
+}
+
 /* À 1024 px (garde tests/gmPanelOverflow), multi-étages + variantes doivent tenir ensemble sans déborder. */
 @media (max-width: 1220px) {
   #gm-topbar {
@@ -675,11 +691,8 @@ details.gm-disclosure > .gm-disclosure-body {
     gap: 5px;
   }
 
-  #gm-level-bar .gm-h--inline {
-    display: none;
-  }
-
   #gm-level-select,
+  #gm-ambiance-select,
   #gm-variant-select {
     flex: 1 1 88px;
     min-width: 52px;
