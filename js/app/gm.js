@@ -7,6 +7,7 @@ import {
   BackgroundLayer,
   drawImageAligned,
   isPointInCutoutImage,
+  stackImageRequests,
 } from '../render/layers/background.js';
 import { VideoBackdrop } from '../render/videoBackdrop.js';
 import { GridLayer } from '../render/layers/gridLayer.js';
@@ -166,7 +167,8 @@ export async function bootstrapGMApp(options = {}) {
     const mask = roofMaskUrlFor(base);
     if (!url || !mask) return false;
     void roofLayer.load(url, { contextKey: base.id });
-    void roofMaskLayer.load(mask, { contextKey: base.id, crossOrigin: 'anonymous' });
+    // O3 : l'emprise ne sert qu'au test d'occlusion — son masque se prépare hors fil.
+    void roofMaskLayer.load(mask, { contextKey: base.id, crossOrigin: 'anonymous', alphaMask: true });
     return (
       roofLayer.status !== 'error' &&
       roofMaskLayer.status !== 'error' &&
@@ -1073,6 +1075,11 @@ export async function bootstrapGMApp(options = {}) {
   let lightPlaceCounter = 0;
   /** @type {string|null} */
   let lastActiveLevelId = null;
+  // O4 : campagne et étage pour lesquels la pile a été demandée au préchargement.
+  /** @type {import('../core/types.js').Campaign|null|undefined} */
+  let prefetchedCampaign = null;
+  /** @type {string|null} */
+  let prefetchedLevelId = null;
   let restoredCamera = false;
   // Sonde du chantier N. Les deux variables ci-dessous sont hissées hors de `renderAll` pour que
   // la mesure n'alloue rien par frame (brief N §5.2) : un objet littéral et huit fermetures créés
@@ -1197,7 +1204,16 @@ export async function bootstrapGMApp(options = {}) {
       void getCutoutLayer(upper.id).load(upper.cutoutImageUrl, {
         contextKey: upper.id,
         crossOrigin: 'anonymous',
+        alphaMask: true,
       });
+    }
+    // O4 : toute la pile courante se précharge — à l'ouverture, à chaque changement de variante
+    // ou de pile —, **après** les images affichées, qui passent donc devant. Seulement quand la
+    // campagne ou l'étage ont changé : la liste ne se recalcule pas à chaque image d'un zoom.
+    if (state.campaign !== prefetchedCampaign || currentActiveLevel.id !== prefetchedLevelId) {
+      prefetchedCampaign = state.campaign;
+      prefetchedLevelId = currentActiveLevel.id;
+      void backgroundLayer.prefetch(stackImageRequests(state.campaign, currentActiveLevel.id));
     }
 
     stage.context.save();
@@ -1212,6 +1228,10 @@ export async function bootstrapGMApp(options = {}) {
     let animationActive = false;
     layerDurations.background = 0;
     layerDurations.grid = 0;
+    // ⛔ Remise à zéro à chaque image, comme les autres couches : `light` s'additionne étage par
+    // étage (`+=`), et sans cette ligne la colonne « Lumière » de la sonde cumulait toutes les
+    // images depuis l'ouverture (audit du 17/12/2026, C8 : 124,8 ms affichés pour ≤ 6 ms réels).
+    layerDurations.light = 0;
     layerDurations.walls = 0;
     layerDurations.portals = 0;
     layerDurations.links = 0;

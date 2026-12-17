@@ -216,13 +216,19 @@ test.describe('U-05 — remplacement de scène synchronisé', () => {
     const sessionId = `scene-fond-${Date.now()}`;
     let requetesJoueurs = 0;
     const player = await context.newPage();
+    const png1px = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      'base64'
+    );
     await player.route('**/maps/minimal.webp', (route) => {
+      // Seules comptent les requêtes de l'élément <img> : la doublure relit ensuite les octets par
+      // `fetch` (O2, lot 1 du 17/12/2026), ce qui n'est pas un nouvel essai du fond.
+      if (route.request().resourceType() !== 'image') {
+        return route.fulfill({ status: 200, contentType: 'image/png', body: png1px });
+      }
       requetesJoueurs++;
       if (requetesJoueurs === 1) return route.abort('failed');
-      return route.fulfill({ status: 200, contentType: 'image/png', body: Buffer.from(
-        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
-        'base64'
-      ) });
+      return route.fulfill({ status: 200, contentType: 'image/png', body: png1px });
     });
     await installBrowserTransport(player, sessionId, EMPTY_SNAPSHOT);
     await player.goto(`/player.html?session=${sessionId}`);

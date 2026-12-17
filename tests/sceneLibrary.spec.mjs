@@ -709,6 +709,11 @@ test('G-3 — « Ajouter étage » donne le même bilan', async ({ page }) => {
 test('E-1 — « Charger » de nouveau une carte dont le fond a échoué retente le fond', async ({ page }) => {
   let requetesFond = 0;
   await page.route('**/maps/minimal.webp', (route) => {
+    // Seules comptent les requêtes de l'élément <img> : la doublure relit ensuite les octets par
+    // `fetch` (O2, lot 1 du 17/12/2026), ce qui n'est pas un nouvel essai du fond.
+    if (route.request().resourceType() !== 'image') {
+      return route.fulfill({ status: 200, contentType: 'image/png', body: PNG_1PX });
+    }
     requetesFond++;
     if (requetesFond === 1) return route.abort('failed');
     return route.fulfill({ status: 200, contentType: 'image/png', body: PNG_1PX });

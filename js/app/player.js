@@ -9,6 +9,7 @@ import {
   thumbUrlForLevel,
   drawImageAligned,
   isPointInCutoutImage,
+  stackImageRequests,
 } from '../render/layers/background.js';
 import { VideoBackdrop } from '../render/videoBackdrop.js';
 import { GridLayer } from '../render/layers/gridLayer.js';
@@ -362,7 +363,8 @@ export async function bootstrapPlayerApp(options = {}) {
     const mask = roofMaskUrlFor(base);
     if (!url || !mask) return false;
     void roofLayer.load(url, { contextKey: base.id });
-    void roofMaskLayer.load(mask, { contextKey: base.id, crossOrigin: 'anonymous' });
+    // O3 : l'emprise ne sert qu'au test d'occlusion — son masque se prépare hors fil.
+    void roofMaskLayer.load(mask, { contextKey: base.id, crossOrigin: 'anonymous', alphaMask: true });
     return (
       roofLayer.status !== 'error' &&
       roofMaskLayer.status !== 'error' &&
@@ -794,6 +796,11 @@ export async function bootstrapPlayerApp(options = {}) {
 
   /** @type {string|null} */
   let lastActiveLevelId = null;
+  // O4 : campagne et étage pour lesquels la pile a été demandée au préchargement.
+  /** @type {import('../core/types.js').Campaign|null|undefined} */
+  let prefetchedCampaign = null;
+  /** @type {string|null} */
+  let prefetchedLevelId = null;
   // La table a-t-elle CHOISI sa caméra — restaurée d'un F5, ou déplacée au doigt depuis le
   // dernier cadrage automatique ? Un redimensionnement ne recadre que si elle ne l'a pas fait
   // (audit du 22/09, B10) : le passage en plein écran au premier geste déclenche un `resize`,
@@ -895,7 +902,16 @@ export async function bootstrapPlayerApp(options = {}) {
       void getCutoutLayer(upper.id).load(upper.cutoutImageUrl, {
         contextKey: upper.id,
         crossOrigin: 'anonymous',
+        alphaMask: true,
       });
+    }
+    // O4 : toute la pile courante se précharge — à l'ouverture, à chaque changement de variante
+    // ou de pile —, **après** les images affichées. Rien ne bascule : seule la vue de la table
+    // choisit son étage. Voir le bloc jumeau dans `gm.js`.
+    if (state.campaign !== prefetchedCampaign || currentActiveLevel.id !== prefetchedLevelId) {
+      prefetchedCampaign = state.campaign;
+      prefetchedLevelId = currentActiveLevel.id;
+      void backgroundLayer.prefetch(stackImageRequests(state.campaign, currentActiveLevel.id));
     }
 
     stage.context.save();

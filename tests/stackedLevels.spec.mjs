@@ -369,6 +369,55 @@ function makeStackedSnapshot(opts = {}) {
 }
 
 /**
+ * Pile à trois étages avec toits (J-13) : RDC habillé (jour / hiver / toit absent), étage 1 et
+ * étage 2 découpés, un PNJ du RDC sous le toit de l'annexe et un PJ à l'étage 2.
+ * @param {string} activeLevelId
+ */
+function makeToitsSnapshot(activeLevelId) {
+  const snap = makeStackedSnapshot({ activeLevelId });
+  const [l0, l1] = /** @type {any[]} */ (snap.campaign.levels);
+  l0.activeVariantId = 'jour';
+  l0.variants = [
+    {
+      id: 'jour', label: 'Jour', imageUrl: 'maps/generated/stack-l0.png', videoUrl: null, moment: 'day',
+      cutoutImageUrl: 'maps/generated/stack-l0-emprise.png', roofImageUrl: 'maps/generated/stack-l0-toits.png',
+    },
+    { id: 'hiver', label: 'Hiver', imageUrl: 'maps/generated/stack-l0-toits-hiver.png', videoUrl: null, roofImageUrl: 'maps/generated/stack-l0-toits-hiver.png' },
+    { id: 'casse', label: 'Toit absent', imageUrl: 'maps/generated/stack-l0.png', videoUrl: null, roofImageUrl: 'maps/generated/stack-l0-toits-404.png' },
+  ];
+  // Une porte du RDC dans l'annexe (sous le toit) et une dans la cour.
+  l0.portals = [
+    { id: 'porte-annexe', a: { cellX: 8, cellY: 2 }, b: { cellX: 9, cellY: 2 }, state: 'closed', freestanding: false },
+    { id: 'porte-cour', a: { cellX: 7, cellY: 5 }, b: { cellX: 7, cellY: 6 }, state: 'closed', freestanding: false },
+  ];
+  /** @type {any[]} */ (snap.campaign.levels).push({
+    ...l1,
+    id: 'etage-l2',
+    name: 'Étage 2 (découpé)',
+    order: 2,
+    cutoutImageUrl: 'maps/generated/stack-l2-cutout.png',
+    stackOverLevelId: 'etage-l1',
+    activeVariantId: undefined,
+    variants: undefined,
+    walls: [],
+  });
+  /** @type {any[]} */ (snap.campaign.tokens).push({
+    ...snap.campaign.tokens.find((/** @type {any} */ t) => t.id === 'pnj-sous-plancher'),
+    id: 'pnj-annexe',
+    cell: { a: 8, b: 1 },
+    label: 'Annexe',
+  });
+  // Un PJ à l'étage 2, pour que l'étage soit vu.
+  /** @type {any[]} */ (snap.campaign.tokens).push({
+    ...snap.campaign.tokens.find((/** @type {any} */ t) => t.id === 'pj-etage'),
+    id: 'pj-etage2',
+    levelId: 'etage-l2',
+    cell: { a: 3, b: 5 },
+  });
+  return snap;
+}
+
+/**
  * Convertit le centre d'une case (cellX + 0.5, cellY + 0.5) en coordonnées viewport CSS + pixels canvas.
  * @param {import('@playwright/test').Page} page
  * @param {number} a
@@ -1001,46 +1050,7 @@ test.describe('Lot 2 — Multi-étages empilés (Chantier C, D6-B & D7-A)', () =
   test('J-13 toits : au 2e étage, la base passe en vue toits, l’étage intermédiaire disparaît, les pions sous un toit sont cachés et insaisissables, le toit suit l’habillage, un 404 rend la pile entière', async ({
     browser,
   }) => {
-    const snap = makeStackedSnapshot({ activeLevelId: 'etage-l2' });
-    const [l0, l1] = /** @type {any[]} */ (snap.campaign.levels);
-    l0.activeVariantId = 'jour';
-    l0.variants = [
-      {
-        id: 'jour', label: 'Jour', imageUrl: 'maps/generated/stack-l0.png', videoUrl: null, moment: 'day',
-        cutoutImageUrl: 'maps/generated/stack-l0-emprise.png', roofImageUrl: 'maps/generated/stack-l0-toits.png',
-      },
-      { id: 'hiver', label: 'Hiver', imageUrl: 'maps/generated/stack-l0-toits-hiver.png', videoUrl: null, roofImageUrl: 'maps/generated/stack-l0-toits-hiver.png' },
-      { id: 'casse', label: 'Toit absent', imageUrl: 'maps/generated/stack-l0.png', videoUrl: null, roofImageUrl: 'maps/generated/stack-l0-toits-404.png' },
-    ];
-    // Une porte du RDC dans l'annexe (sous le toit) et une dans la cour.
-    l0.portals = [
-      { id: 'porte-annexe', a: { cellX: 8, cellY: 2 }, b: { cellX: 9, cellY: 2 }, state: 'closed', freestanding: false },
-      { id: 'porte-cour', a: { cellX: 7, cellY: 5 }, b: { cellX: 7, cellY: 6 }, state: 'closed', freestanding: false },
-    ];
-    snap.campaign.levels.push({
-      ...l1,
-      id: 'etage-l2',
-      name: 'Étage 2 (découpé)',
-      order: 2,
-      cutoutImageUrl: 'maps/generated/stack-l2-cutout.png',
-      stackOverLevelId: 'etage-l1',
-      activeVariantId: undefined,
-      variants: undefined,
-      walls: [],
-    });
-    /** @type {any[]} */ (snap.campaign.tokens).push({
-      ...snap.campaign.tokens.find((/** @type {any} */ t) => t.id === 'pnj-sous-plancher'),
-      id: 'pnj-annexe',
-      cell: { a: 8, b: 1 },
-      label: 'Annexe',
-    });
-    // Un PJ à l'étage 2, pour que l'étage soit vu.
-    /** @type {any[]} */ (snap.campaign.tokens).push({
-      ...snap.campaign.tokens.find((/** @type {any} */ t) => t.id === 'pj-etage'),
-      id: 'pj-etage2',
-      levelId: 'etage-l2',
-      cell: { a: 3, b: 5 },
-    });
+    const snap = makeToitsSnapshot('etage-l2');
 
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     await installerRoutesEmpilees(context);
@@ -1191,6 +1201,268 @@ test.describe('Lot 2 — Multi-étages empilés (Chantier C, D6-B & D7-A)', () =
       }, { timeout: 10000 })
       .toBe(true);
 
+    expect(erreurs).toEqual([]);
+    await context.close();
+  });
+
+  // ── Lot 1 des lenteurs de rendu (audit du 17/12/2026) : O2, O3, O4 ─────────────────────────
+
+  test('O3 masque alpha hors fil : identique au chemin synchrone (±1 px de bord), sans jamais tracer l’image pleine taille sur le fil principal', async ({
+    browser,
+  }) => {
+    // Fixture dédiée, plus grande que le masque (512 px) pour que la réduction compte : une ellipse
+    // et un rectangle opaques, et une rampe d'alpha qui franchit le seuil d'occlusion. Rouge nul
+    // partout : un masque lu sur le mauvais canal serait vide.
+    const W = 1500;
+    const H = 1000;
+    const png = makeRgbaPng(W, H, (x, y) => {
+      const ellipse = ((x - 500) / 350) ** 2 + ((y - 500) / 300) ** 2 <= 1;
+      const rectangle = x >= 950 && x < 1400 && y >= 100 && y < 400;
+      if (ellipse || rectangle) return [0, 120, 200, 255];
+      if (x >= 950 && x < 1450 && y >= 550 && y < 900) return [0, 120, 200, Math.round(((x - 950) / 500) * 255)];
+      return [0, 0, 0, 0];
+    });
+    const context = await browser.newContext();
+    await context.route('**/maps/generated/o3-masque.png', (route) => route.fulfill({ body: png, contentType: 'image/png' }));
+    const page = await context.newPage();
+    await page.goto('/');
+    const r = await page.evaluate(async () => {
+      const bg = await import('../js/render/layers/background.js');
+      const { STACK_CUTOUT_ALPHA_THRESHOLD: seuil } = await import('../js/core/constants.js');
+      const url = 'maps/generated/o3-masque.png';
+      const charger = () =>
+        new Promise((ok, ko) => {
+          const img = new Image();
+          img.crossOrigin = 'anonymous';
+          img.onload = () => ok(img);
+          img.onerror = ko;
+          img.src = url;
+        });
+      const a = /** @type {HTMLImageElement} */ (await charger());
+      const b = /** @type {HTMLImageElement} */ (await charger());
+      const synchrone = bg.extractCutoutAlphaMask(a);
+
+      // Espions : ce que la préparation hors fil trace et décode sur le fil principal.
+      /** @type {string[]} */
+      const traces = [];
+      /** @type {string[]} */
+      const decodages = [];
+      const drawImage = CanvasRenderingContext2D.prototype.drawImage;
+      const createImageBitmapNatif = window.createImageBitmap;
+      /** @this {CanvasRenderingContext2D} @param {any} source @param {any[]} reste */
+      CanvasRenderingContext2D.prototype.drawImage = function (source, ...reste) {
+        traces.push(source instanceof HTMLImageElement ? 'img' : `${source?.constructor?.name}:${source?.width}x${source?.height}`);
+        return /** @type {any} */ (drawImage).call(this, source, ...reste);
+      };
+      /** @param {any} source @param {any[]} reste */
+      const espion = (source, ...reste) => {
+        decodages.push(source instanceof HTMLImageElement ? 'img' : source instanceof Blob ? 'blob' : String(source?.constructor?.name));
+        return /** @type {any} */ (createImageBitmapNatif)(source, ...reste);
+      };
+      window.createImageBitmap = /** @type {any} */ (espion);
+      let horsFil;
+      try {
+        horsFil = await bg.prepareCutoutAlphaMask(b, url);
+      } finally {
+        CanvasRenderingContext2D.prototype.drawImage = drawImage;
+        window.createImageBitmap = createImageBitmapNatif;
+      }
+      if (!synchrone || !horsFil) return { synchrone: Boolean(synchrone), horsFil: Boolean(horsFil) };
+
+      // Comparaison au seuil d'occlusion : un écart n'est toléré que sur un bord (un voisin à 1 px
+      // du masque synchrone a déjà la valeur du masque hors fil).
+      const { width, height } = synchrone;
+      const dedans = (/** @type {Uint8Array} */ m, /** @type {number} */ x, /** @type {number} */ y) => m[y * width + x] >= seuil;
+      let ecarts = 0;
+      let horsBord = 0;
+      let opaques = 0;
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          const h = dedans(horsFil.alpha, x, y);
+          if (h) opaques++;
+          if (h === dedans(synchrone.alpha, x, y)) continue;
+          ecarts++;
+          let bord = false;
+          for (let dy = -1; dy <= 1 && !bord; dy++) {
+            for (let dx = -1; dx <= 1 && !bord; dx++) {
+              const nx = x + dx;
+              const ny = y + dy;
+              if (nx >= 0 && ny >= 0 && nx < width && ny < height && dedans(synchrone.alpha, nx, ny) === h) bord = true;
+            }
+          }
+          if (!bord) horsBord++;
+        }
+      }
+      return {
+        synchrone: true,
+        horsFil: true,
+        tailles: [synchrone.width, synchrone.height, horsFil.width, horsFil.height],
+        ecarts,
+        horsBord,
+        opaques,
+        total: width * height,
+        traces,
+        decodages,
+        // Le masque préparé est celui que lit désormais le test d'occlusion de cette image.
+        servi: bg.extractCutoutAlphaMask(b) === horsFil,
+      };
+    });
+
+    expect(r.synchrone && r.horsFil, JSON.stringify(r)).toBe(true);
+    console.log(`O3 : ${r.ecarts} écarts au seuil sur ${r.total} pixels de masque, ${r.horsBord} hors bord`);
+    expect(r.tailles).toEqual([512, 341, 512, 341]);
+    // Hors fil : les octets décodés et réduits par `createImageBitmap(blob)`, seule la petite image
+    // tracée — jamais l'élément <img> pleine taille.
+    expect(r.decodages).toEqual(['blob']);
+    expect(r.traces).toEqual(['ImageBitmap:512x341']);
+    expect(r.servi).toBe(true);
+    // Le même masque, au bord près.
+    expect(r.horsBord, `${r.ecarts} écarts, dont hors bord`).toBe(0);
+    expect(Number(r.opaques) / Number(r.total)).toBeGreaterThan(0.25);
+    expect(Number(r.ecarts) / Number(r.total)).toBeLessThan(0.02);
+    await context.close();
+  });
+
+  test('O4 + O3 + O2 premier changement d’étage : aucune image demandée, pion sous un toit caché dès la première image même sans masque hors fil, doublures jamais tirées de l’élément <img>', async ({
+    browser,
+  }) => {
+    const snap = makeToitsSnapshot('ext-l0');
+    // Un PJ du RDC dans la cour, à côté de l'annexe : le PNJ sous son toit est dans sa vision.
+    // Seul le toit le cache donc — pas le brouillard.
+    /** @type {any[]} */ (snap.campaign.tokens).push({
+      ...snap.campaign.tokens.find((/** @type {any} */ t) => t.id === 'pj-cour'),
+      id: 'pj-voisin-annexe',
+      cell: { a: 7, b: 1 },
+    });
+
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    await installerRoutesEmpilees(context);
+    // ⛔ Le masque hors fil de l'emprise ne sera JAMAIS prêt : ses octets relus par `fetch` sont
+    // refusés. L'élément <img>, lui, se charge. C'est le cas que le chemin synchrone doit couvrir.
+    await context.route('**/maps/generated/stack-l0-emprise.png', (route) =>
+      route.request().resourceType() === 'fetch' ? route.abort() : route.fallback()
+    );
+    // O2 en vrai navigateur : la source de chaque `createImageBitmap`.
+    await context.addInitScript(() => {
+      const natif = window.createImageBitmap;
+      /** @type {string[]} */
+      const sources = [];
+      /** @type {any} */ (window).__sourcesBitmap = sources;
+      /** @param {any} source @param {any[]} reste */
+      const espion = (source, ...reste) => {
+        sources.push(source instanceof HTMLImageElement ? 'img' : source instanceof Blob ? 'blob' : String(source?.constructor?.name));
+        return /** @type {any} */ (natif)(source, ...reste);
+      };
+      window.createImageBitmap = /** @type {any} */ (espion);
+    });
+    const sessionId = `stack-o4-${Date.now()}`;
+    const gm = await context.newPage();
+    const player = await context.newPage();
+    /** @type {string[]} */
+    const erreurs = [];
+    /** @type {Map<import('@playwright/test').Page, { url: string, type: string, fin: string }[]>} */
+    const requetes = new Map();
+    for (const [page, nom] of /** @type {[import('@playwright/test').Page, string][]} */ ([[gm, 'gm'], [player, 'player']])) {
+      page.on('pageerror', (e) => erreurs.push(`${nom}: ${e.message}`));
+      /** @type {{ url: string, type: string, fin: string }[]} */
+      const journal = [];
+      requetes.set(page, journal);
+      page.on('request', (q) => {
+        if (q.url().includes('/maps/generated/')) journal.push({ url: q.url().split('/').pop() ?? '', type: q.resourceType(), fin: '' });
+      });
+      const finir = (/** @type {import('@playwright/test').Request} */ q, /** @type {string} */ fin) => {
+        const e = journal.find((j) => j.fin === '' && q.url().endsWith(`/${j.url}`) && j.type === q.resourceType());
+        if (e) e.fin = fin;
+      };
+      page.on('requestfinished', (q) => finir(q, 'ok'));
+      page.on('requestfailed', (q) => finir(q, 'echec'));
+    }
+    await installBrowserTransport(gm, sessionId, snap);
+    await installBrowserTransport(player, sessionId, snap);
+    await Promise.all([gm.goto(`/gm.html?session=${sessionId}`), player.goto(`/player.html?session=${sessionId}`)]);
+    await Promise.all([waitForApp(gm), waitForApp(player)]);
+
+    // 1. Au RDC, la pile entière se précharge : toits, emprise, découpes des étages 1 et 2.
+    const pile = ['stack-l0-toits.png', 'stack-l0-emprise.png', 'stack-l1-cutout-day.png', 'stack-l2-cutout.png'];
+    for (const page of [gm, player]) {
+      await expect
+        .poll(() => {
+          const journal = requetes.get(page) ?? [];
+          return pile.filter((u) => journal.some((j) => j.url === u && j.type === 'image' && j.fin === 'ok'));
+        }, { timeout: 10000 })
+        .toEqual(pile);
+      // Le masque hors fil de l'emprise a bien été tenté, et refusé.
+      await expect
+        .poll(() => (requetes.get(page) ?? []).some((j) => j.url === 'stack-l0-emprise.png' && j.type === 'fetch' && j.fin === 'echec'), { timeout: 10000 })
+        .toBe(true);
+    }
+
+    // 2. Chaque image peinte après la bascule est relevée : pixels cyan du PNJ sous le toit de
+    //    l'annexe, et couleur de l'annexe.
+    for (const page of [gm, player]) {
+      await page.evaluate(() => {
+        const w = /** @type {any} */ (window);
+        const app = w.__RPG_APP__;
+        const canvas = /** @type {HTMLCanvasElement} */ (document.getElementById('board'));
+        const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));
+        w.__apresBascule = [];
+        w.__basculee = false;
+        app.frameLoop.addListener(() => {
+          if (!w.__basculee) return;
+          const rect = canvas.getBoundingClientRect();
+          const k = canvas.width / Math.max(1, rect.width);
+          const tl = app.camera.mapToScreen({ x: 805, y: 105 });
+          const br = app.camera.mapToScreen({ x: 895, y: 195 });
+          const x0 = Math.max(0, Math.round(tl.screenX * k));
+          const y0 = Math.max(0, Math.round(tl.screenY * k));
+          const d = ctx.getImageData(x0, y0, Math.max(1, Math.round(br.screenX * k) - x0), Math.max(1, Math.round(br.screenY * k) - y0)).data;
+          let cyan = 0;
+          for (let i = 0; i < d.length; i += 4) if (d[i + 1] > 130 && d[i + 2] > 130 && d[i] < 100) cyan++;
+          const p = app.camera.mapToScreen({ x: 950, y: 250 });
+          const [r, g, b] = ctx.getImageData(Math.round(p.screenX * k), Math.round(p.screenY * k), 1, 1).data;
+          w.__apresBascule.push({ cyan, annexe: [r, g, b] });
+        });
+      });
+    }
+    for (const page of [gm, player]) {
+      const journal = requetes.get(page) ?? [];
+      journal.length = 0;
+    }
+
+    // 3. Premier passage au 2e étage, des deux côtés.
+    for (const page of [gm, player]) {
+      await page.evaluate(async () => {
+        const store = await import('../js/state/store.js');
+        /** @type {any} */ (window).__basculee = true;
+        store.selectLevel('etage-l2');
+      });
+    }
+    const vueToits = async (/** @type {import('@playwright/test').Page} */ page) => {
+      await flushFrame(page);
+      const p = await readCellPixel(page, 9.5, 2.5);
+      const q = await readCellPixel(page, 3.5, 2.5);
+      return { annexeToit: p.r > 150 && p.g > 150 && p.b < 110, etage2Violet: q.b > q.g && q.r > q.g + 40 };
+    };
+    for (const page of [gm, player]) {
+      await expect.poll(() => vueToits(page), { timeout: 10000 }).toEqual({ annexeToit: true, etage2Violet: true });
+    }
+
+    for (const [page, nom] of /** @type {[import('@playwright/test').Page, string][]} */ ([[gm, 'MJ'], [player, 'joueurs']])) {
+      // O4 : rien n'a été demandé au réseau pour peindre le 2e étage.
+      const images = (requetes.get(page) ?? []).filter((j) => j.type === 'image');
+      expect(images, `${nom} : images demandées au changement d’étage`).toEqual([]);
+      // O3 : sous le toit, le PNJ n'apparaît sur AUCUNE image, dès la première — le masque hors fil
+      // n'existe pas, c'est le chemin synchrone qui le cache.
+      const releves = await page.evaluate(() => /** @type {any} */ (window).__apresBascule);
+      expect(releves.length, `${nom} : images relevées`).toBeGreaterThan(0);
+      const premiere = releves[0].annexe;
+      expect(premiere[1] > premiere[0] + 40, `${nom} : la première image est déjà en vue toits, pas la cour (${premiere})`).toBe(false);
+      expect(releves.map((/** @type {any} */ x) => x.cyan), `${nom} : pixels du PNJ sous le toit, image par image`).toEqual(releves.map(() => 0));
+      // O2 : aucune doublure n'a été tirée d'un élément <img>.
+      const sources = await page.evaluate(() => /** @type {any} */ (window).__sourcesBitmap);
+      expect(sources, `${nom} : sources de createImageBitmap`).not.toContain('img');
+      expect(sources, `${nom} : sources de createImageBitmap`).toContain('blob');
+    }
     expect(erreurs).toEqual([]);
     await context.close();
   });

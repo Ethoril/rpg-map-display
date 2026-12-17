@@ -1,12 +1,23 @@
 // @ts-check
-import { poserSourceAvecJeton, RESOLVEUR_NEUTRE } from '../../core/accesPacks.js';
+import { fetchAvecJeton, poserSourceAvecJeton, RESOLVEUR_NEUTRE } from '../../core/accesPacks.js';
 import {
   STACK_CUTOUT_ALPHA_THRESHOLD,
   STACK_CUTOUT_MASK_MAX_DIM,
 } from '../../core/constants.js';
+import {
+  overlayImageUrlFor,
+  resolveLevelStack,
+  roofImageUrlFor,
+  roofMaskUrlFor,
+} from '../../core/schema.js';
 
 /** @typedef {import('../../core/accesPacks.js').ResolveurUrl} ResolveurUrl */
 /** @typedef {HTMLImageElement | ImageBitmap} DrawableImage */
+/**
+ * Image à précharger pour la pile courante (O4) : `crossOrigin` comme le chargement affiché qui la
+ * demandera, `alphaMask` quand son canal alpha sert au test d'occlusion (découpes, emprise des toits).
+ * @typedef {{ url: string, crossOrigin?: string, alphaMask?: boolean }} PrefetchRequest
+ */
 
 const BACKGROUND_CACHE_LIMIT = 8;
 const THUMBNAIL_MAX_DIM = 1024;
@@ -47,12 +58,74 @@ const TOUJOURS_CHAUDE = Infinity;
  *   decodePending: boolean,
  *   decodeUnusable: boolean,
  *   error: Error|null,
- *   promise: Promise<HTMLImageElement>
+ *   promise: Promise<HTMLImageElement>,
+ *   url?: string,
+ *   resolveUrl?: ResolveurUrl,
+ *   crossOrigin?: string,
+ *   adopted?: boolean,
+ *   thumbnailPending?: boolean,
+ *   thumbnailDeferred?: boolean,
+ *   alphaMaskWanted?: boolean
  * }} CacheEntry
+ *
+ * `url` et `resolveUrl` : de quoi relire les octets de l'image hors du fil principal (O2, O3).
+ * `adopted` : une couche affichée a demandé l'image ; faux tant qu'elle n'est que préchargée (O4).
+ * `thumbnailDeferred` : image préchargée puis affichée, dont la doublure attend son premier décodage.
+ * `alphaMaskWanted` : son masque alpha se prépare hors fil dès le chargement (O3).
  */
 
 /** @type {Map<string, CacheEntry>} */
 const imageCache = new Map();
+
+/**
+ * Images préchargées pour la pile courante (O4, audit du 17/12/2026), **hors** du LRU.
+ *
+ * ⛔ Hors du LRU exprès. Y entrer aurait deux effets, tous deux visibles : les doublures étant
+ * limitées aux `THUMBNAIL_KEEP` entrées les plus récentes, les images préchargées prendraient leurs
+ * places à celles qu'on affiche — après chaque pause de plus de 4 s, la carte affichée repasserait
+ * par le fond neutre au lieu de la doublure ; et huit entrées au plus, ce sont des images affichées
+ * évincées par des images qu'on n'affiche pas. Une entrée préchargée n'entre donc dans le LRU que
+ * quand une couche la demande (`load`), comme si elle venait d'arriver du réseau, et c'est alors
+ * qu'elle reçoit sa doublure. Le magasin ne garde que la pile courante : il est élagué à chaque
+ * changement de pile ou de variante.
+ *
+ * @type {Map<string, CacheEntry>}
+ */
+const prefetchStore = new Map();
+let prefetchSignature = '';
+let prefetchGeneration = 0;
+/** @type {Promise<void>} */
+let prefetchRun = Promise.resolve();
+
+/**
+ * Dimensions d'une image ramenée dans un carré de `maxDim`, proportions gardées, jamais agrandie.
+ *
+ * @param {number} srcW
+ * @param {number} srcH
+ * @param {number} maxDim
+ * @returns {{ width: number, height: number }}
+ */
+function fitWithin(srcW, srcH, maxDim) {
+  if (Math.max(srcW, srcH) <= maxDim) return { width: srcW, height: srcH };
+  return srcW >= srcH
+    ? { width: maxDim, height: Math.max(1, Math.round((srcH / srcW) * maxDim)) }
+    : { width: Math.max(1, Math.round((srcW / srcH) * maxDim)), height: maxDim };
+}
+
+/**
+ * Octets d'une image, relus par `fetch` — servis par le cache HTTP quand le serveur le permet. Le
+ * jeton des packs passe par le même résolveur que l'image, avec son nouvel essai sur 401 (lot L3).
+ *
+ * @param {string} url URL nue
+ * @param {ResolveurUrl} resolveUrl
+ * @returns {Promise<Blob>}
+ */
+async function fetchImageBytes(url, resolveUrl) {
+  if (typeof fetch !== 'function') throw new Error('fetch indisponible');
+  const response = await fetchAvecJeton(url, resolveUrl);
+  if (!response.ok) throw new Error(`Octets de l’image refusés (HTTP ${response.status})`);
+  return response.blob();
+}
 
 /** @param {CacheEntry|null|undefined} entry */
 function releaseThumbnail(entry) {
@@ -95,34 +168,289 @@ function asError(value) {
  * Génère de manière asynchrone une doublure basse résolution (ImageBitmap <= 1024px)
  * stockée à côté de l'entrée de cache partagée.
  *
- * @param {HTMLImageElement} image
+ * ⭐ **Depuis les octets, jamais depuis l'élément `<img>`** (O2, audit du 17/12/2026, C5).
+ * `createImageBitmap(img, { resize })` décode l'image pleine taille **sur le fil principal**, dans
+ * `onload` : 219 ms par image de 30 Mpx sur le PC du mainteneur, ×4 à ×6 sur la tablette — un gel à
+ * chaque étage chargé. `createImageBitmap(blob, { resize })` décode hors du fil principal.
+ * Repli sur l'élément si les octets sont illisibles (pack sans CORS, jeton refusé, erreur réseau) :
+ * c'est le chemin d'avant, lent mais juste.
+ *
  * @param {CacheEntry} entry
  */
-function createThumbnailAsync(image, entry) {
+function createThumbnailAsync(entry) {
+  const image = entry.image;
+  if (!image || entry.thumbnail || entry.thumbnailPending) return;
   if (typeof createImageBitmap !== 'function') return;
   const srcW = image.naturalWidth || image.width || 0;
   const srcH = image.naturalHeight || image.height || 0;
   if (srcW <= 0 || srcH <= 0) return;
 
-  let resizeW = srcW;
-  let resizeH = srcH;
-  if (Math.max(srcW, srcH) > THUMBNAIL_MAX_DIM) {
-    if (srcW >= srcH) {
-      resizeW = THUMBNAIL_MAX_DIM;
-      resizeH = Math.round((srcH / srcW) * THUMBNAIL_MAX_DIM);
-    } else {
-      resizeH = THUMBNAIL_MAX_DIM;
-      resizeW = Math.round((srcW / srcH) * THUMBNAIL_MAX_DIM);
-    }
-  }
-
-  createImageBitmap(image, { resizeWidth: resizeW, resizeHeight: resizeH })
+  const size = fitWithin(srcW, srcH, THUMBNAIL_MAX_DIM);
+  const resize = { resizeWidth: size.width, resizeHeight: size.height };
+  entry.thumbnailPending = true;
+  const fromBytes = entry.url
+    ? fetchImageBytes(entry.url, entry.resolveUrl ?? RESOLVEUR_NEUTRE).then((blob) =>
+        createImageBitmap(blob, resize)
+      )
+    : Promise.reject(new Error('URL de l’image inconnue'));
+  fromBytes
+    .catch(() => createImageBitmap(image, resize))
     .then((bitmap) => {
       entry.thumbnail = bitmap;
     })
     .catch(() => {
       entry.thumbnail = null;
+    })
+    .finally(() => {
+      entry.thumbnailPending = false;
     });
+}
+
+/**
+ * Masques alpha en cours de préparation hors du fil principal, par image (O3).
+ * @type {WeakMap<object, Promise<{ width: number, height: number, alpha: Uint8Array }|null>>}
+ */
+const alphaMaskJobs = new WeakMap();
+/**
+ * File des préparations de masque : **une à la fois**. Chacune décode une image pleine taille hors
+ * du fil principal (~119 Mo transitoires pour 30 Mpx) ; trois de front au préchargement d'une pile,
+ * c'est la mémoire de la tablette qu'on mettrait en jeu, pour rien — elles ne pressent pas.
+ * @type {Promise<unknown>}
+ */
+let alphaMaskQueue = Promise.resolve();
+
+/**
+ * Taille du masque alpha compact d'une image (`<= STACK_CUTOUT_MASK_MAX_DIM`), ou `null`.
+ *
+ * @param {any} image
+ * @returns {{ width: number, height: number }|null}
+ */
+function alphaMaskSize(image) {
+  const srcW = image.naturalWidth || image.width || 0;
+  const srcH = image.naturalHeight || image.height || 0;
+  if (srcW <= 0 || srcH <= 0) return null;
+  return fitWithin(srcW, srcH, STACK_CUTOUT_MASK_MAX_DIM);
+}
+
+/**
+ * Prépare **hors du fil principal** le masque alpha d'une découpe ou d'une emprise de toits (O3,
+ * audit du 17/12/2026, C3) et le range dans le cache que lit `extractCutoutAlphaMask`.
+ *
+ * Le chemin synchrone tire l'image pleine taille sur une toile `willReadFrequently` — une toile
+ * logicielle, donc un décodage logiciel de 30 Mpx **dans l'image d'animation** (177 et 234 ms au
+ * premier passage à l'étage 2 côté MJ). Ici, les octets sont décodés et réduits à ≤ 512 px par
+ * `createImageBitmap(blob, { resize })`, hors fil ; seule la petite image est lue.
+ *
+ * ⛔ **Tant que ce masque n'est pas prêt, rien ne change** : `extractCutoutAlphaMask` garde son
+ * chemin synchrone. Jamais « non occulté » par défaut — un pion sous un toit apparaîtrait une
+ * image sur la TV. Un échec (pack sans CORS, réseau) laisse simplement ce chemin-là en place.
+ *
+ * @param {HTMLImageElement} image image chargée : la clé du cache des masques
+ * @param {string} url URL nue de l'image
+ * @param {ResolveurUrl} [resolveUrl]
+ * @returns {Promise<{ width: number, height: number, alpha: Uint8Array }|null>}
+ */
+export function prepareCutoutAlphaMask(image, url, resolveUrl = RESOLVEUR_NEUTRE) {
+  if (!image || typeof image !== 'object' || !url) return Promise.resolve(null);
+  if (cutoutAlphaMaskCache.has(image)) return Promise.resolve(cutoutAlphaMaskCache.get(image) ?? null);
+  const enCours = alphaMaskJobs.get(image);
+  if (enCours) return enCours;
+  if (typeof createImageBitmap !== 'function' || typeof document === 'undefined') {
+    return Promise.resolve(null);
+  }
+  const size = alphaMaskSize(image);
+  if (!size) return Promise.resolve(null);
+
+  const job = alphaMaskQueue.then(async () => {
+    try {
+      if (cutoutAlphaMaskCache.has(image)) return cutoutAlphaMaskCache.get(image) ?? null;
+      const blob = await fetchImageBytes(url, resolveUrl);
+      const bitmap = await createImageBitmap(blob, {
+        resizeWidth: size.width,
+        resizeHeight: size.height,
+      });
+      /** @type {Uint8Array} */
+      let alpha;
+      try {
+        const canvas = document.createElement('canvas');
+        canvas.width = size.width;
+        canvas.height = size.height;
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        if (!ctx) throw new Error('Contexte 2D indisponible');
+        ctx.drawImage(bitmap, 0, 0);
+        const data = ctx.getImageData(0, 0, size.width, size.height).data;
+        alpha = new Uint8Array(size.width * size.height);
+        for (let i = 0; i < alpha.length; i++) alpha[i] = data[i * 4 + 3];
+      } finally {
+        bitmap.close();
+      }
+      // Le chemin synchrone a pu passer entre-temps : sa réponse, déjà utilisée, reste la bonne.
+      if (!cutoutAlphaMaskCache.has(image)) {
+        cutoutAlphaMaskCache.set(image, { width: size.width, height: size.height, alpha });
+      }
+      return cutoutAlphaMaskCache.get(image) ?? null;
+    } catch (err) {
+      // Pas de masque hors fil : le chemin synchrone reste en place, rien d'autre ne change.
+      console.warn('[background] Masque alpha hors fil impossible, chemin synchrone conservé :', err);
+      return null;
+    } finally {
+      alphaMaskJobs.delete(image);
+    }
+  });
+  alphaMaskJobs.set(image, job);
+  alphaMaskQueue = job;
+  return job;
+}
+
+/**
+ * Lance la préparation hors fil du masque d'une entrée qui le demande, dès que l'image est là (O3).
+ * @param {CacheEntry} entry
+ */
+function requestAlphaMask(entry) {
+  if (!entry.alphaMaskWanted || entry.status !== 'ready' || !entry.image || !entry.url) return;
+  void prepareCutoutAlphaMask(entry.image, entry.url, entry.resolveUrl ?? RESOLVEUR_NEUTRE);
+}
+
+/**
+ * Crée une entrée et lance le chargement de son image. `adopted` : demandée par une couche
+ * affichée — elle reçoit alors sa place dans le LRU et sa doublure dès le chargement. Une entrée
+ * préchargée (O4) les recevra quand une couche la demandera.
+ *
+ * @param {string} url URL nue
+ * @param {{
+ *   imageFactory: () => HTMLImageElement,
+ *   resolveUrl: ResolveurUrl,
+ *   crossOrigin?: string,
+ *   adopted: boolean
+ * }} options
+ * @returns {CacheEntry}
+ */
+function startEntry(url, options) {
+  const image = options.imageFactory();
+  if (options.crossOrigin) {
+    image.crossOrigin = options.crossOrigin;
+  }
+  /** @type {CacheEntry} */
+  const entry = {
+    status: 'loading',
+    image: null,
+    thumbnail: null,
+    decodedAt: JAMAIS_DECODEE,
+    decodePending: false,
+    decodeUnusable: false,
+    error: null,
+    promise: Promise.resolve(image),
+    url,
+    resolveUrl: options.resolveUrl,
+    crossOrigin: options.crossOrigin,
+    adopted: options.adopted,
+    thumbnailPending: false,
+    alphaMaskWanted: false,
+  };
+  entry.promise = new Promise((resolve, reject) => {
+    image.onload = () => {
+      entry.status = 'ready';
+      entry.image = image;
+      // ⛔ `decodedAt` reste à 0, donc l'image est FROIDE au premier rendu, et c'est le point.
+      // `onload` dit que l'image est *chargée*, pas que ses pixels sont *décodés* — c'est le
+      // mensonge dont tout le défaut découle. La mesure du chantier N l'a chiffré : la première
+      // frame qui peint réellement la carte coûtait 484 ms, autant qu'une frame post-inactivité.
+      // Déclarer l'image chaude ici conserverait ce gel-là intact.
+      if (entry.adopted) {
+        remember(url, entry);
+        createThumbnailAsync(entry);
+      }
+      requestAlphaMask(entry);
+      resolve(image);
+    };
+    /** @type {{ reessayer: () => boolean }|null} */
+    let acces = null;
+    image.onerror = (event) => {
+      // Lot L3 : une source à jeton refusée repart une fois avec un jeton frais.
+      if (acces?.reessayer()) return;
+      const error = asError(event);
+      entry.status = 'error';
+      entry.error = error;
+      if (entry.adopted) remember(url, entry);
+      reject(error);
+    };
+    // ⛔ L'URL nue reste la clé du cache et `currentUrl` : seule la source donnée à l'image
+    // porte le jeton (lot L3).
+    acces = poserSourceAvecJeton(url, options.resolveUrl, (src) => {
+      image.src = src;
+    });
+  });
+  // Évite un rejet non observé entre la création et l'abonnement de l'appelant.
+  entry.promise.catch(() => {});
+  return entry;
+}
+
+/**
+ * Entrée préchargée utilisable pour `url` (O4), ou `null`. Une image chargée sans CORS ne sert pas
+ * une couche qui doit en lire les pixels.
+ *
+ * @param {string} url
+ * @param {string|undefined} crossOrigin
+ * @returns {CacheEntry|null}
+ */
+function takePrefetched(url, crossOrigin) {
+  const entry = prefetchStore.get(url);
+  if (!entry || entry.status === 'error') return null;
+  if (crossOrigin && entry.crossOrigin !== crossOrigin) return null;
+  return entry;
+}
+
+/**
+ * Images de **toute la pile** d'un étage (O4) : les étages au-dessus comme au-dessous de lui,
+ * c'est-à-dire tous ceux qui reposent sur la même base. Pour chacun, ce que `renderAll` chargerait
+ * s'il était l'étage actif : l'image de la base, sa superposition (J-11), ses toits et l'emprise
+ * de ses bâtiments (J-13) dès qu'un étage s'y empile, et la découpe de chaque étage empilé.
+ * Mêmes `crossOrigin` que les chargements affichés, qui partageront donc les mêmes images.
+ *
+ * @param {import('../../core/types.js').Campaign|null|undefined} campaign
+ * @param {string|null|undefined} levelId
+ * @returns {PrefetchRequest[]}
+ */
+export function stackImageRequests(campaign, levelId) {
+  if (!campaign || !Array.isArray(campaign.levels) || !levelId) return [];
+  const base = resolveLevelStack(campaign, levelId)[0];
+  if (!base) return [];
+  const stacks = [...campaign.levels]
+    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+    .map((level) => resolveLevelStack(campaign, level.id))
+    .filter((stack) => stack[0]?.id === base.id);
+
+  /** @type {Map<string, PrefetchRequest>} */
+  const byUrl = new Map();
+  /**
+   * @param {string|null|undefined} url
+   * @param {string|undefined} crossOrigin
+   * @param {boolean} alphaMask
+   */
+  const add = (url, crossOrigin, alphaMask) => {
+    const clean = typeof url === 'string' ? url.trim() : '';
+    if (!clean) return;
+    const prev = byUrl.get(clean);
+    /** @type {PrefetchRequest} */
+    const request = { url: clean };
+    const origin = prev?.crossOrigin || crossOrigin;
+    if (origin) request.crossOrigin = origin;
+    if (prev?.alphaMask || alphaMask) request.alphaMask = true;
+    byUrl.set(clean, request);
+  };
+
+  add(base.imageUrl, undefined, false);
+  add(overlayImageUrlFor(base, campaign), 'anonymous', false);
+  const roof = roofImageUrlFor(base);
+  const roofMask = roofMaskUrlFor(base);
+  if (roof && roofMask && stacks.some((stack) => stack.length > 1)) {
+    add(roof, undefined, false);
+    add(roofMask, 'anonymous', true);
+  }
+  for (const stack of stacks) {
+    for (let i = 1; i < stack.length; i++) add(stack[i].cutoutImageUrl, 'anonymous', true);
+  }
+  return [...byUrl.values()];
 }
 
 /**
@@ -225,23 +553,14 @@ export function extractCutoutAlphaMask(image, canvasFactory) {
     return cutoutAlphaMaskCache.get(image) ?? null;
   }
 
-  const srcW = image.naturalWidth || image.width || 0;
-  const srcH = image.naturalHeight || image.height || 0;
-  if (srcW <= 0 || srcH <= 0) {
+  // Chemin synchrone : celui d'avant l'audit, gardé tant que le masque préparé hors fil
+  // (`prepareCutoutAlphaMask`, O3) n'est pas là. Mêmes dimensions que lui.
+  const size = alphaMaskSize(image);
+  if (!size) {
     return null;
   }
-
-  let maskW = srcW;
-  let maskH = srcH;
-  if (Math.max(srcW, srcH) > STACK_CUTOUT_MASK_MAX_DIM) {
-    if (srcW >= srcH) {
-      maskW = STACK_CUTOUT_MASK_MAX_DIM;
-      maskH = Math.max(1, Math.round((srcH / srcW) * STACK_CUTOUT_MASK_MAX_DIM));
-    } else {
-      maskH = STACK_CUTOUT_MASK_MAX_DIM;
-      maskW = Math.max(1, Math.round((srcW / srcH) * STACK_CUTOUT_MASK_MAX_DIM));
-    }
-  }
+  const maskW = size.width;
+  const maskH = size.height;
 
   let canvas = null;
   if (typeof canvasFactory === 'function') {
@@ -401,12 +720,14 @@ export class BackgroundLayer {
 
   /**
    * @param {string|null|undefined} imageUrl
-   * @param {{ retry?: boolean, contextKey?: string|null, crossOrigin?: string }} [options]
+   * @param {{ retry?: boolean, contextKey?: string|null, crossOrigin?: string, alphaMask?: boolean }} [options]
    *   `contextKey` (ex. `level.id`) : tant que la clé ne change pas, la dernière image prête est
    *   conservée comme fond transitoire pendant le chargement/décodage d'une nouvelle variante ou
    *   en cas d'erreur réseau, évitant tout flash ou écran noir.
    *   `crossOrigin` (ex. `'anonymous'` pour les découpes alpha) : permet la lecture du canal alpha
    *   sur les packs externes servis avec CORS (Worker R2).
+   *   `alphaMask` : le canal alpha sert au test d'occlusion (découpes, emprise des toits) — son
+   *   masque compact se prépare hors du fil principal dès le chargement (O3).
    * @returns {Promise<void>}
    */
   load(imageUrl, options = {}) {
@@ -473,57 +794,34 @@ export class BackgroundLayer {
       return this.pending;
     }
     if (!entry || entry.status === 'error') {
-      const image = this.imageFactory();
-      if (options.crossOrigin) {
-        image.crossOrigin = options.crossOrigin;
-      }
-      /** @type {CacheEntry} */
-      const nextEntry = {
-        status: 'loading',
-        image: null,
-        thumbnail: null,
-        decodedAt: JAMAIS_DECODEE,
-        decodePending: false,
-        decodeUnusable: false,
-        error: null,
-        promise: Promise.resolve(image),
-      };
-      nextEntry.promise = new Promise((resolve, reject) => {
-        image.onload = () => {
-          nextEntry.status = 'ready';
-          nextEntry.image = image;
-          // ⛔ `decodedAt` reste à 0, donc l'image est FROIDE au premier rendu, et c'est le point.
-          // `onload` dit que l'image est *chargée*, pas que ses pixels sont *décodés* — c'est le
-          // mensonge dont tout le défaut découle. La mesure du chantier N l'a chiffré : la première
-          // frame qui peint réellement la carte coûtait 484 ms, autant qu'une frame post-inactivité.
-          // Déclarer l'image chaude ici conserverait ce gel-là intact.
-          remember(url, nextEntry);
-          createThumbnailAsync(image, nextEntry);
-          resolve(image);
-        };
-        /** @type {{ reessayer: () => boolean }|null} */
-        let acces = null;
-        image.onerror = (event) => {
-          // Lot L3 : une source à jeton refusée repart une fois avec un jeton frais.
-          if (acces?.reessayer()) return;
-          const error = asError(event);
-          nextEntry.status = 'error';
-          nextEntry.error = error;
-          remember(url, nextEntry);
-          reject(error);
-        };
-        // ⛔ L'URL nue reste la clé du cache et `currentUrl` : seule la source donnée à l'image
-        // porte le jeton (lot L3).
-        acces = poserSourceAvecJeton(url, this.resolveUrl, (src) => {
-          image.src = src;
+      // O4 : une image préchargée pour la pile courante entre ici sans nouvelle requête, comme si
+      // elle venait d'arriver du réseau — place dans le LRU, puis doublure. Un `retry` repart du
+      // réseau, toujours.
+      const prefetched = options.retry ? null : takePrefetched(url, options.crossOrigin);
+      if (prefetched) {
+        entry = prefetched;
+        entry.adopted = true;
+        remember(url, entry);
+        // Déjà chargée : sa doublure attend la fin de son premier décodage (voir `render`), pour
+        // ne pas décoder deux fois de front la même image pleine taille hors fil — la mémoire de
+        // la tablette, au moment précis du changement d'étage. Encore en chargement : `onload`
+        // la fabriquera, comme pour toute image affichée.
+        if (entry.status === 'ready') entry.thumbnailDeferred = true;
+      } else {
+        entry = startEntry(url, {
+          imageFactory: this.imageFactory,
+          resolveUrl: this.resolveUrl,
+          crossOrigin: options.crossOrigin,
+          adopted: true,
         });
-      });
-      // Évite un rejet non observé entre la création et l'abonnement ci-dessous.
-      nextEntry.promise.catch(() => {});
-      entry = nextEntry;
-      remember(url, entry);
+        remember(url, entry);
+      }
     } else {
       remember(url, entry);
+    }
+    if (options.alphaMask) {
+      entry.alphaMaskWanted = true;
+      requestAlphaMask(entry);
     }
 
     if (entry.status === 'ready' && entry.image) {
@@ -575,6 +873,77 @@ export class BackgroundLayer {
   retry() {
     if (!this.currentUrl) return Promise.resolve();
     return this.load(this.currentUrl, { retry: true });
+  }
+
+  /**
+   * Précharge les images de la pile courante (O4, audit du 17/12/2026, C7) : au premier passage à
+   * un étage, ses images sont déjà là et les masques d'occlusion déjà prêts (O3), au lieu d'être
+   * téléchargées puis décodées dans l'image même du changement d'étage.
+   *
+   * ⭐ Ne touche à rien de ce que la couche affiche : ni son image, ni son état, ni le LRU partagé
+   * (voir `prefetchStore`). Rien ne se déplace, aucune vue ne bascule, rien ne part sur le canal de
+   * séance — des `GET` d'images, comme l'affichage en fera.
+   *
+   * Une seule liste à la fois, chargée **une image après l'autre** pour ne pas disputer le réseau aux
+   * images affichées. Redemander la même liste ne refait rien ; une liste nouvelle (autre pile,
+   * autre variante) abandonne la précédente et élague ce qui ne sert plus.
+   *
+   * @param {PrefetchRequest[]} requests
+   * @returns {Promise<void>} résolue quand la liste est chargée, ou abandonnée
+   */
+  prefetch(requests) {
+    const signature = requests
+      .map((r) => `${r.url} ${r.crossOrigin ?? ''} ${r.alphaMask ? 'masque' : ''}`)
+      .join('\n');
+    if (signature === prefetchSignature) return prefetchRun;
+    prefetchSignature = signature;
+    const generation = ++prefetchGeneration;
+    const wanted = new Set(requests.map((r) => r.url.trim()));
+    for (const url of [...prefetchStore.keys()]) {
+      if (!wanted.has(url)) prefetchStore.delete(url);
+    }
+    prefetchRun = (async () => {
+      for (const request of requests) {
+        if (generation !== prefetchGeneration) return;
+        await this._prefetchOne(request);
+      }
+    })();
+    return prefetchRun;
+  }
+
+  /**
+   * @param {PrefetchRequest} request
+   * @returns {Promise<void>}
+   * @private
+   */
+  async _prefetchOne(request) {
+    const url = request.url.trim();
+    if (!url) return;
+    const cached = imageCache.get(url);
+    // Déjà en échec à l'affichage : c'est le geste « Charger » du MJ qui retente, pas le préchargement.
+    if (cached?.status === 'error') return;
+    let entry = cached ?? takePrefetched(url, request.crossOrigin);
+    if (!entry) {
+      entry = startEntry(url, {
+        imageFactory: this.imageFactory,
+        resolveUrl: this.resolveUrl,
+        crossOrigin: request.crossOrigin,
+        adopted: false,
+      });
+    }
+    // Gardée aussi quand elle est déjà affichée : si le LRU l'évince, elle reste à portée de la pile.
+    prefetchStore.set(url, entry);
+    if (request.alphaMask) {
+      entry.alphaMaskWanted = true;
+      requestAlphaMask(entry);
+    }
+    try {
+      await entry.promise;
+    } catch {
+      // L'échec reste inscrit sur l'entrée, qu'on retire : l'affichage repartira du réseau et
+      // c'est lui qui le signalera, par son propre chemin d'erreur, comme avant le préchargement.
+      if (prefetchStore.get(url) === entry) prefetchStore.delete(url);
+    }
   }
 
   /**
@@ -875,6 +1244,11 @@ export class BackgroundLayer {
             const settle = () => {
               entry.decodedAt = this.clock();
               entry.decodePending = false;
+              // O4 : la doublure d'une image préchargée, une fois son premier décodage fini.
+              if (entry.thumbnailDeferred) {
+                entry.thumbnailDeferred = false;
+                createThumbnailAsync(entry);
+              }
               this.invalidate();
             };
             if (typeof image.decode === 'function') {

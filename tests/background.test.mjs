@@ -2,7 +2,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BackgroundLayer, thumbUrlForLevel } from '../js/render/layers/background.js';
+import { BackgroundLayer, stackImageRequests, thumbUrlForLevel } from '../js/render/layers/background.js';
 
 /**
  * Contexte Canvas réduit à ce que `render` en fait, et qui **retient la source** de chaque
@@ -259,7 +259,11 @@ test('BackgroundLayer — le chemin froid peint la DOUBLURE, pas la carte pleine
   // peint ». C'est le seul comportement que l'utilisateur verra, il doit être gardé.
   const doublure = { doublure: true, close() {} };
   const original = /** @type {any} */ (globalThis).createImageBitmap;
+  const originalFetch = globalThis.fetch;
   /** @type {any} */ (globalThis).createImageBitmap = async () => doublure;
+  // Octets servis sur-le-champ (O2) : sans ce leurre, le `fetch` de Node échoue sur une URL
+  // relative, en un temps qu'on ne maîtrise pas, et le test dépendrait du repli.
+  globalThis.fetch = /** @type {any} */ (async () => ({ ok: true, status: 200, blob: async () => ({}) }));
   try {
     const { layer, img } = await monter('/avec-doublure.jpg');
     await laisserFilerLesPromesses();
@@ -275,7 +279,191 @@ test('BackgroundLayer — le chemin froid peint la DOUBLURE, pas la carte pleine
     assert.deepEqual(ctx.sources, [img], 'et la carte nette une fois le décodage résolu');
   } finally {
     /** @type {any} */ (globalThis).createImageBitmap = original;
+    globalThis.fetch = originalFetch;
   }
+});
+
+// ── O2 (audit du 17/12/2026, C5) : la doublure ne décode plus l'image sur le fil principal ────
+//
+// `createImageBitmap(<img>, { resize })` décode l'image pleine taille DANS `onload`, sur le fil
+// principal : 219 ms par image de 30 Mpx sur PC. Depuis les octets, le décodage se fait hors fil.
+
+/**
+ * Installe des leurres de `fetch` et `createImageBitmap` qui notent ce qu'ils reçoivent.
+ * @param {{ fetchEchoue?: boolean, statut?: number }} [options]
+ */
+function espionnerDoublure(options = {}) {
+  const octets = { octets: true };
+  const doublure = { doublure: true, close() {} };
+  /** @type {string[]} */
+  const urlsLues = [];
+  /** @type {{ source: any, options: any }[]} */
+  const appels = [];
+  const original = /** @type {any} */ (globalThis).createImageBitmap;
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = /** @type {any} */ (async (/** @type {string} */ url) => {
+    urlsLues.push(url);
+    if (options.fetchEchoue) throw new TypeError('Failed to fetch (CORS)');
+    const statut = options.statut ?? 200;
+    return { ok: statut >= 200 && statut < 300, status: statut, blob: async () => octets };
+  });
+  /** @type {any} */ (globalThis).createImageBitmap = async (/** @type {any} */ source, /** @type {any} */ opts) => {
+    appels.push({ source, options: opts });
+    return doublure;
+  };
+  return {
+    octets,
+    doublure,
+    urlsLues,
+    appels,
+    restaurer() {
+      /** @type {any} */ (globalThis).createImageBitmap = original;
+      globalThis.fetch = originalFetch;
+    },
+  };
+}
+
+test('O2 — la doublure se fabrique depuis les octets, jamais depuis l’élément <img>', async () => {
+  const espion = espionnerDoublure();
+  try {
+    const { layer, img } = await monter('/o2-depuis-les-octets.jpg');
+    await laisserFilerLesPromesses();
+
+    assert.deepEqual(espion.urlsLues, ['/o2-depuis-les-octets.jpg'], 'les octets de la même URL sont relus');
+    assert.equal(espion.appels.length, 1, 'une seule doublure');
+    assert.notEqual(espion.appels[0].source, img, 'jamais l’élément <img> : ce serait un décodage sur le fil principal');
+    assert.equal(espion.appels[0].source, espion.octets, 'les octets');
+    assert.deepEqual(espion.appels[0].options, { resizeWidth: 1024, resizeHeight: 1024 });
+
+    // Et c'est bien elle que le chemin froid peint.
+    const ctx = createMockCtx();
+    layer.render(/** @type {any} */ (ctx), 1000, 1000);
+    assert.deepEqual(ctx.sources, [espion.doublure]);
+  } finally {
+    espion.restaurer();
+  }
+});
+
+test('O2 — octets illisibles (CORS, refus) : repli sur le chemin d’avant, la doublure existe quand même', async () => {
+  for (const options of [{ fetchEchoue: true }, { statut: 403 }]) {
+    const espion = espionnerDoublure(options);
+    try {
+      const { layer, img } = await monter(`/o2-repli-${options.statut ?? 'cors'}.jpg`);
+      await laisserFilerLesPromesses();
+
+      assert.equal(espion.appels.length, 1, JSON.stringify(options));
+      assert.equal(espion.appels[0].source, img, 'repli : l’élément, comme avant');
+      const ctx = createMockCtx();
+      layer.render(/** @type {any} */ (ctx), 1000, 1000);
+      assert.deepEqual(ctx.sources, [espion.doublure], 'le chemin froid a toujours sa doublure');
+    } finally {
+      espion.restaurer();
+    }
+  }
+});
+
+// ── O4 (audit du 17/12/2026, C7) : préchargement de la pile ─────────────────────────────────
+
+test('O4 — une image préchargée sert l’affichage sans nouvelle requête, et ne prend pas les doublures des images affichées', async () => {
+  const espion = espionnerDoublure();
+  /** @type {any[]} */
+  const images = [];
+  const layer = new BackgroundLayer({
+    imageFactory: () => {
+      const img = createMockImage();
+      images.push(img);
+      return /** @type {any} */ (img);
+    },
+    clock: () => 10_000,
+  });
+  /** @param {string} url */
+  const image = (url) => images.find((i) => i.src === url);
+  try {
+    // Deux cartes affichées, chacune avec sa doublure (le budget est de deux).
+    for (const url of ['/o4-affichee-a.jpg', '/o4-affichee-b.jpg']) {
+      const chargement = layer.load(url);
+      image(url).onload();
+      await chargement;
+    }
+    await laisserFilerLesPromesses();
+    const doublures = espion.appels.length;
+    assert.equal(doublures, 2);
+
+    // Préchargement de trois étages qu'on n'affiche pas.
+    const fin = layer.prefetch([
+      { url: '/o4-etage-1.jpg' },
+      { url: '/o4-etage-2.jpg', crossOrigin: 'anonymous' },
+      { url: '/o4-etage-3.jpg', crossOrigin: 'anonymous' },
+    ]);
+    for (const url of ['/o4-etage-1.jpg', '/o4-etage-2.jpg', '/o4-etage-3.jpg']) {
+      while (!image(url)) await laisserFilerLesPromesses();
+      image(url).onload();
+    }
+    await fin;
+    await laisserFilerLesPromesses();
+    assert.equal(espion.appels.length, doublures, 'aucune doublure pour une image qu’on n’affiche pas');
+    assert.equal(images.length, 5);
+
+    // Les images affichées gardent leur doublure : une pause de plus de 4 s repeindra la doublure,
+    // pas le fond neutre. (On repasse par `load` pour relire l'état sans rien recharger.)
+    const autre = new BackgroundLayer({ imageFactory: () => { throw new Error('aucune image ne doit être créée'); }, clock: () => 10_000 });
+    for (const url of ['/o4-affichee-a.jpg', '/o4-affichee-b.jpg']) {
+      await autre.load(url);
+      const ctx = createMockCtx();
+      autre.render(/** @type {any} */ (ctx), 1000, 1000);
+      assert.deepEqual(ctx.sources, [espion.doublure], `${url} : doublure conservée`);
+    }
+
+    // L'affichage d'un étage préchargé : aucune image créée, prête sur-le-champ.
+    const etage = new BackgroundLayer({ imageFactory: () => { throw new Error('aucune requête au changement d’étage'); }, clock: () => 10_000 });
+    await etage.load('/o4-etage-2.jpg', { crossOrigin: 'anonymous' });
+    assert.equal(etage.status, 'ready');
+    assert.equal(etage.image, image('/o4-etage-2.jpg'));
+    await laisserFilerLesPromesses();
+    // Sa doublure attend la fin du premier décodage : jamais deux décodages pleine taille de front.
+    assert.equal(espion.appels.length, doublures, 'pas de doublure pendant le premier décodage');
+    etage.render(/** @type {any} */ (createMockCtx()), 1000, 1000);
+    assert.equal(image('/o4-etage-2.jpg').decodeCalls, 1);
+    image('/o4-etage-2.jpg').resolveDecode();
+    await laisserFilerLesPromesses();
+    assert.equal(espion.appels.length, doublures + 1, 'puis elle se fabrique, une fois');
+    assert.equal(espion.appels.at(-1)?.source, espion.octets, 'depuis les octets');
+  } finally {
+    espion.restaurer();
+  }
+});
+
+test('O4 — stackImageRequests : toute la pile de l’étage, au-dessus comme au-dessous, et rien d’autre', () => {
+  const grid = { type: 'square', offsetX: 0, offsetY: 0 };
+  const geo = { pxPerCell: 100, widthCells: 10, heightCells: 8, grid };
+  const campaign = /** @type {any} */ ({
+    levels: [
+      {
+        id: 'rdc', order: 0, ...geo, imageUrl: 'p/rdc-hiver.webp', activeVariantId: 'hiver',
+        variants: [
+          { id: 'jour', imageUrl: 'p/rdc.webp', cutoutImageUrl: 'p/rdc-emprise.webp', roofImageUrl: 'p/toits.webp' },
+          { id: 'hiver', imageUrl: 'p/rdc-hiver.webp', overlayImageUrl: 'p/rdc-dedans.webp', roofImageUrl: 'p/toits-hiver.webp' },
+        ],
+      },
+      { id: 'e1', order: 1, ...geo, imageUrl: 'p/e1-plein.webp', cutoutImageUrl: 'p/e1.webp', stackOverLevelId: 'rdc' },
+      { id: 'e2', order: 2, ...geo, imageUrl: 'p/e2-plein.webp', cutoutImageUrl: 'p/e2.webp', stackOverLevelId: 'e1' },
+      { id: 'cave', order: -1, ...geo, imageUrl: 'p/cave.webp' },
+    ],
+  });
+  const attendu = [
+    { url: 'p/rdc-hiver.webp' },
+    { url: 'p/rdc-dedans.webp', crossOrigin: 'anonymous' },
+    { url: 'p/toits-hiver.webp' },
+    { url: 'p/rdc-emprise.webp', crossOrigin: 'anonymous', alphaMask: true },
+    { url: 'p/e1.webp', crossOrigin: 'anonymous', alphaMask: true },
+    { url: 'p/e2.webp', crossOrigin: 'anonymous', alphaMask: true },
+  ];
+  // La même liste, que la table soit au RDC ou au 2e : c'est la pile qui compte, pas l'étage.
+  assert.deepEqual(stackImageRequests(campaign, 'rdc'), attendu);
+  assert.deepEqual(stackImageRequests(campaign, 'e2'), attendu);
+  // Une autre pile (la cave, seule) ne charge que la sienne.
+  assert.deepEqual(stackImageRequests(campaign, 'cave'), [{ url: 'p/cave.webp' }]);
+  assert.deepEqual(stackImageRequests(null, 'rdc'), []);
 });
 
 test('BackgroundLayer — au-delà de deux doublures, les plus anciennes sont fermées', async () => {
@@ -284,6 +472,8 @@ test('BackgroundLayer — au-delà de deux doublures, les plus anciennes sont fe
   /** @type {{ nom: string, ferme: boolean }[]} */
   const doublures = [];
   const original = /** @type {any} */ (globalThis).createImageBitmap;
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = /** @type {any} */ (async () => ({ ok: true, status: 200, blob: async () => ({}) }));
 
   try {
     for (let i = 0; i < 4; i++) {
@@ -305,6 +495,7 @@ test('BackgroundLayer — au-delà de deux doublures, les plus anciennes sont fe
     );
   } finally {
     /** @type {any} */ (globalThis).createImageBitmap = original;
+    globalThis.fetch = originalFetch;
   }
 });
 

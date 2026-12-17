@@ -138,3 +138,66 @@ test('la sonde de latence documentée s\'exécute et relève un déplacement', a
   expect(erreurs).toEqual([]);
   await context.close();
 });
+
+/**
+ * O1 (audit du 17/12/2026, C8) : la colonne « Lumière » de la sonde côté MJ est la durée de CETTE
+ * image, pas la somme depuis l'ouverture. Elle s'additionne étage par étage (`+=`) et n'était
+ * jamais remise à zéro : 124,8 ms affichés pour ≤ 6 ms réels.
+ *
+ * Pour que l'écart soit certain et non une affaire de résolution d'horloge, le rendu de la lumière
+ * est rallongé de 3 ms par image : une durée de lumière ne peut alors jamais dépasser la durée
+ * totale de l'image qui la contient — sauf si elle cumule.
+ */
+test('O1 sonde MJ : la durée de la lumière est celle de l’image, jamais un cumul', async ({ browser }) => {
+  const context = await browser.newContext();
+  const sessionId = `sonde-lumiere-${Date.now()}`;
+  const snapshot = {
+    campaign: {
+      schemaVersion: 2, campaignId: 'c-sonde-lumiere', name: 'Sonde lumière',
+      levels: [{
+        id: 'rdc', name: 'RDC', order: 0, imageUrl: 'maps/minimal.webp', videoUrl: null,
+        animatedOverlays: [], pxPerCell: 100, widthCells: 8, heightCells: 6,
+        grid: { type: 'square', offsetX: 0, offsetY: 0, color: '#000000', opacity: 0.25, visible: true },
+        terrainCost: null, walls: [], portals: [], lights: [], ambient: { level: 1, baked: false },
+      }],
+      links: [], tokens: [], templates: [], settings: {},
+    },
+    activeLevelId: 'rdc', selectedTokenId: null, activeHandout: null,
+  };
+  const mj = await context.newPage();
+  /** @type {string[]} */
+  const erreurs = [];
+  mj.on('pageerror', (e) => erreurs.push(e.message));
+  await installBrowserTransport(mj, sessionId, snapshot);
+  await mj.goto('/gm.html');
+  await waitForApp(mj);
+
+  const releves = await mj.evaluate(async () => {
+    const { LightLayer } = await import('../js/render/layers/light.js');
+    const rendre = LightLayer.prototype.render;
+    /** @this {any} @param {any[]} args */
+    LightLayer.prototype.render = function (...args) {
+      const fin = performance.now() + 3;
+      while (performance.now() < fin) { /* image volontairement lente */ }
+      return rendre.apply(this, /** @type {any} */ (args));
+    };
+    const app = /** @type {any} */ (window).__RPG_APP__;
+    const depart = app.frameProbe.frameCount;
+    for (let i = 0; i < 6; i++) {
+      app.frameLoop.requestFrame();
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    }
+    LightLayer.prototype.render = rendre;
+    return app.frameProbe.records
+      .filter((/** @type {any} */ r) => r.frameCount > depart)
+      .map((/** @type {any} */ r) => ({ light: r.layers.light, total: r.total }));
+  });
+
+  expect(releves.length).toBeGreaterThanOrEqual(5);
+  for (const r of releves) {
+    expect(r.light, `lumière ${r.light} ms`).toBeGreaterThanOrEqual(2.9);
+    expect(r.light, `lumière ${r.light} ms pour une image de ${r.total} ms`).toBeLessThanOrEqual(r.total);
+  }
+  expect(erreurs).toEqual([]);
+  await context.close();
+});
