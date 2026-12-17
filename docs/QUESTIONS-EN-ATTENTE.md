@@ -2229,3 +2229,12 @@ amendement doit passer par le mainteneur, pas de dépôt à dépôt.
 > 5. `extractCutoutAlphaMask` n'est **pas** un suspect du zoom : le masque est extrait une fois au
 >    premier tap puis mis en cache (`background.js` ~222) — à confirmer par la mesure seulement
 >    si le premier tap après un changement d'étage gèle.
+
+> ## ✅ TRANCHÉ le 17/12/2026 — J-12 : vision des pions des étages supérieurs
+>
+> Constat : la vue joueurs empile l'étage actif et ceux du dessous seulement ; depuis le RDC, la
+> vision d'un pion de l'étage 2 ou 3 n'apparaît pas (l'inverse fonctionne). Cas de table : un PJ
+> dehors et un PJ au 3ᵉ. **Décision du mainteneur : garder comme c'est** (un étage affiché à la
+> fois, avec ceux du dessous ; le MJ bascule avec « Emmener la table », chaque étage garde son
+> exploré). Afficher automatiquement l'étage occupé, ou superposer la vision des étages du dessus,
+> a été jugé « très compliqué à gérer et source d'erreurs ». La vision plongeante reste au Lot 5.
