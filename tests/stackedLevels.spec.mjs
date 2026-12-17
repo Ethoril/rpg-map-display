@@ -954,6 +954,11 @@ test.describe('Lot 2 — Multi-étages empilés (Chantier C, D6-B & D7-A)', () =
       { id: 'hiver', label: 'Hiver', imageUrl: 'maps/generated/stack-l0-toits-hiver.png', videoUrl: null, roofImageUrl: 'maps/generated/stack-l0-toits-hiver.png' },
       { id: 'casse', label: 'Toit absent', imageUrl: 'maps/generated/stack-l0.png', videoUrl: null, roofImageUrl: 'maps/generated/stack-l0-toits-404.png' },
     ];
+    // Une porte du RDC dans l'annexe (sous le toit) et une dans la cour.
+    l0.portals = [
+      { id: 'porte-annexe', a: { cellX: 8, cellY: 2 }, b: { cellX: 9, cellY: 2 }, state: 'closed', freestanding: false },
+      { id: 'porte-cour', a: { cellX: 7, cellY: 5 }, b: { cellX: 7, cellY: 6 }, state: 'closed', freestanding: false },
+    ];
     snap.campaign.levels.push({
       ...l1,
       id: 'etage-l2',
@@ -1023,6 +1028,29 @@ test.describe('Lot 2 — Multi-étages empilés (Chantier C, D6-B & D7-A)', () =
       expect((await sampleCellBox(page, 8, 1)).cyanPixels, `pion sous le toit caché (${page === gm ? 'MJ' : 'joueurs'})`).toBe(0);
       expect((await sampleCellBox(page, 1, 1)).magentaPixels, 'pion de la cour visible').toBeGreaterThan(5);
     }
+    // Côté MJ, les repères de porte du RDC ne se tracent pas sur les toits ; ceux de la cour, si.
+    /** Pixels qui s'écartent de la couleur médiane autour d'un point de carte (un repère dessiné). */
+    const traits = (/** @type {number} */ mx, /** @type {number} */ my) =>
+      gm.evaluate(({ mx, my }) => {
+        const app = /** @type {any} */ (window).__RPG_APP__;
+        const canvas = /** @type {HTMLCanvasElement} */ (document.getElementById('board'));
+        const rect = canvas.getBoundingClientRect();
+        const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));
+        const sc = app.camera.mapToScreen({ x: mx, y: my });
+        const k = canvas.width / Math.max(1, rect.width);
+        const x0 = Math.round(sc.screenX * k) - 8;
+        const y0 = Math.round(sc.screenY * k) - 20;
+        const d = ctx.getImageData(x0, y0, 16, 40).data;
+        /** @type {number[][]} */
+        const px = [];
+        for (let i = 0; i < d.length; i += 4) px.push([d[i], d[i + 1], d[i + 2]]);
+        const med = [0, 1, 2].map((c) => px.map((p) => p[c]).sort((a, b) => a - b)[px.length >> 1]);
+        return px.filter((p) => Math.abs(p[0] - med[0]) + Math.abs(p[1] - med[1]) + Math.abs(p[2] - med[2]) > 60).length;
+      }, { mx, my });
+    await flushFrame(gm);
+    expect(await traits(825, 200), 'porte du RDC sous le toit : aucun repère').toBe(0);
+    expect(await traits(700, 550), 'porte du RDC dans la cour : repère tracé').toBeGreaterThan(10);
+
     const sousToit = await cellCoords(gm, 8, 1);
     const ailleurs = await cellCoords(gm, 7, 3);
     await gm.mouse.move(sousToit.clientX, sousToit.clientY);

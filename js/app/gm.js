@@ -1301,7 +1301,19 @@ export async function bootstrapGMApp(options = {}) {
       portals: () => {
         if (!reperesAffiches() || (isCutoutFloor && !cutoutDrawable)) return;
         lStart = typeof performance !== 'undefined' ? performance.now() : Date.now();
-        const result = portalsLayer.render(targetCtx, floorGrid, floorLevel, {
+        // J-13 : en vue toits, une porte du RDC sous un toit ne se trace pas — dans la cour, si.
+        const portalsLevel =
+          floorIndex === 0 && roofed
+            ? {
+                ...floorLevel,
+                portals: floorLevel.portals.filter((p) => {
+                  const a = floorGrid.mapFromCellPoint(p.a);
+                  const b = floorGrid.mapFromCellPoint(p.b);
+                  return !isPointOccludedAbove(0, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, stack, floorExtent);
+                }),
+              }
+            : floorLevel;
+        const result = portalsLayer.render(targetCtx, floorGrid, portalsLevel, {
           zoom: camera.zoom,
           flash: isTop ? lockedPortalFlash : null,
           now: Date.now(),
