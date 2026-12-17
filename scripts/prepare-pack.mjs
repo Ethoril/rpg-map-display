@@ -557,13 +557,24 @@ export function promoteGroundFloorUnderRoofs(primaryFloors, resolutionOf) {
 
 /**
  * Range la vue toits comme variantes purement visuelles de l'étage de base (amendement J-1 :
- * aucun mur, porte ni lumière de la vue toits n'est repris). Identifiants préfixés `toits-`
- * pour ne jamais entrer en collision avec les variantes propres de la base (`night`…).
+ * aucun mur, porte ni lumière de la vue toits n'est repris).
+ *
+ * Chaque variante de la vue toits existe en version « toits fermés » (l'image seule, identifiant
+ * `toits-…`). Arbitrage J-11 du 17/12/2026 : chaque **habillage** fixe (sans moment ni vidéo —
+ * hiver, pluie…) existe aussi en version **intérieurs ouverts** : la même image, avec par-dessus la
+ * découpe du rez-de-chaussée (`overlayImageUrl`). Cette découpe est l'intérieur propre de
+ * l'habillage si la source en fournit un (sombre, massacre), sinon celle du jour, doublée de celle
+ * de la nuit (`overlayNightImageUrl`) quand elle existe. Sans découpe de jour, rien n'est deviné :
+ * pas de version ouverte, et c'est signalé.
  *
  * @param {import('../js/core/types.js').Level} base
  * @param {import('../js/core/types.js').Level} roof
+ * @param {Map<string, string>} [interiors] découpes du rez-de-chaussée par clé (`day`, `night`, `dark`…)
+ * @returns {string[]} avertissements
  */
-export function mergeRoofVariantsIntoBase(base, roof) {
+export function mergeRoofVariantsIntoBase(base, roof, interiors = new Map()) {
+  /** @type {string[]} */
+  const warnings = [];
   /** @param {import('../js/core/types.js').Level} l */
   const variantsOf = (l) =>
     Array.isArray(l.variants) && l.variants.length > 0
@@ -571,15 +582,48 @@ export function mergeRoofVariantsIntoBase(base, roof) {
       : [{ id: l.id, label: 'Original', imageUrl: l.imageUrl, videoUrl: l.videoUrl ?? null }];
   const own = variantsOf(base);
   const ids = new Set(own.map((v) => v.id));
-  const roofVariants = variantsOf(roof).map((v) => {
-    let id = `toits-${v.id}`;
-    for (let i = 2; ids.has(id); i++) id = `toits-${v.id}-${i}`;
+  /** @param {string} wanted */
+  const uniqueId = (wanted) => {
+    let id = wanted;
+    for (let i = 2; ids.has(id); i++) id = `${wanted}-${i}`;
     ids.add(id);
+    return id;
+  };
+  const dayInterior = interiors.get('day') ?? null;
+  const nightInterior = interiors.get('night') ?? null;
+  /** @type {import('../js/core/types.js').LevelVariant[]} */
+  const opened = [];
+  /** @type {import('../js/core/types.js').LevelVariant[]} */
+  const closed = [];
+  for (const v of variantsOf(roof)) {
+    const isHabillage = !v.moment && !v.videoUrl;
+    if (isHabillage) {
+      const ownInterior = interiors.get(v.id) ?? null;
+      if (ownInterior || dayInterior) {
+        // Sans `moment` : un habillage, que l'ambiance remplace (J-10).
+        opened.push({
+          id: uniqueId(v.id),
+          label: v.label,
+          imageUrl: v.imageUrl,
+          videoUrl: null,
+          overlayImageUrl: ownInterior ?? dayInterior,
+          ...(!ownInterior && nightInterior ? { overlayNightImageUrl: nightInterior } : {}),
+        });
+      } else {
+        warnings.push(`habillage « ${v.id} » : aucune découpe de jour du rez-de-chaussée, pas de version intérieurs ouverts`);
+      }
+    }
     // Sans `moment` : la vue toits est un habillage du RDC, jamais choisie par l'ambiance (J-9).
-    return { id, label: `Toits — ${v.label}`, imageUrl: v.imageUrl, videoUrl: v.videoUrl ?? null };
-  });
-  base.variants = [...own, ...roofVariants];
+    closed.push({
+      id: uniqueId(`toits-${v.id}`),
+      label: `${v.label} — toits fermés`,
+      imageUrl: v.imageUrl,
+      videoUrl: v.videoUrl ?? null,
+    });
+  }
+  base.variants = [...own, ...opened, ...closed];
   if (!base.activeVariantId || !ids.has(base.activeVariantId)) base.activeVariantId = own[0].id;
+  return warnings;
 }
 
 /**
@@ -1180,6 +1224,7 @@ async function prepareUvttPacks(manifest) {
       const sourceHash = crypto.createHash('sha256').update(rawJson).digest('hex');
       return {
         level,
+        cutouts: cutoutsByKey,
         thumbUrl: baseThumbName,
         sourceHash,
         updatedAt: Math.floor(fs.statSync(uvttPath).mtimeMs),
@@ -1206,7 +1251,9 @@ async function prepareUvttPacks(manifest) {
       const baseIdx = floorSpecs.findIndex((f) => f.stem === baseStem);
       if (roofSpec && baseIdx >= 0) {
         const roofBuilt = await buildLevel(roofSpec, baseIdx, sceneKey);
-        mergeRoofVariantsIntoBase(built[baseIdx].level, roofBuilt.level);
+        for (const w of mergeRoofVariantsIntoBase(built[baseIdx].level, roofBuilt.level, built[baseIdx].cutouts)) {
+          warnings.push(`« ${slug} » : ${w}`);
+        }
         built[baseIdx].level.name = 'Rez-de-chaussée';
       }
       // Chantier C (Lot 2) : enchaîner `stackOverLevelId` sur les étages supérieurs dotés d'une

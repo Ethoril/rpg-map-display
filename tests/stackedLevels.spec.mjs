@@ -106,6 +106,7 @@ const PNG_L1_CUTOUT_NIGHT = makeRgbaPng(100, 80, (x, y) =>
   inBuilding(x, y) ? [60, 95, 225, 255] : [0, 0, 0, 0]
 ); // bleu nuit opaque + cour transparente
 const PNG_L1_FULL_FALLBACK = makeRgbaPng(100, 80, () => [185, 50, 185, 255]); // magenta plein cadre
+const PNG_L0_HIVER = makeRgbaPng(100, 80, () => [200, 200, 200, 255]); // habillage « toits » gris neutre
 
 /** @param {import('@playwright/test').BrowserContext} context */
 async function installerRoutesEmpilees(context) {
@@ -120,6 +121,9 @@ async function installerRoutesEmpilees(context) {
   );
   await context.route('**/maps/generated/stack-l1-full.png', (route) =>
     route.fulfill({ body: PNG_L1_FULL_FALLBACK, contentType: 'image/png' })
+  );
+  await context.route('**/maps/generated/stack-l0-hiver.png', (route) =>
+    route.fulfill({ body: PNG_L0_HIVER, contentType: 'image/png' })
   );
   await context.route('**/maps/generated/stack-l1-cutout-404.png', (route) =>
     route.fulfill({ status: 404 })
@@ -818,6 +822,97 @@ test.describe('Lot 2 — Multi-étages empilés (Chantier C, D6-B & D7-A)', () =
     // Mesuré : cour empilée g≈152, chroma≈91 ; cour directe g≈210, chroma≈170.
     expect(courStacked.g).toBeLessThan(courDirect.g - 35);
     expect(chroma(courStacked)).toBeLessThan(chroma(courDirect) - 40);
+    expect(erreurs).toEqual([]);
+    await context.close();
+  });
+
+  test('J-11 habillage intérieurs ouverts : la découpe du RDC est posée sur l’habillage, suit la nuit, et un 404 laisse l’habillage seul', async ({
+    browser,
+  }) => {
+    const snap = makeStackedSnapshot({ activeLevelId: 'ext-l0' });
+    const [l0, l1] = /** @type {any[]} */ (snap.campaign.levels);
+    l0.activeVariantId = 'jour';
+    l0.variants = [
+      { id: 'jour', label: 'Jour', imageUrl: 'maps/generated/stack-l0.png', videoUrl: null, moment: 'day' },
+      {
+        id: 'hiver',
+        label: 'Hiver',
+        imageUrl: 'maps/generated/stack-l0-hiver.png',
+        videoUrl: null,
+        overlayImageUrl: 'maps/generated/stack-l1-cutout-day.png',
+        overlayNightImageUrl: 'maps/generated/stack-l1-cutout-night.png',
+      },
+      {
+        id: 'hiver-404',
+        label: 'Hiver (découpe absente)',
+        imageUrl: 'maps/generated/stack-l0-hiver.png',
+        videoUrl: null,
+        overlayImageUrl: 'maps/generated/stack-l1-cutout-404.png',
+      },
+    ];
+    l1.variants[0].moment = 'day';
+    l1.variants[1].moment = 'night';
+
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    await installerRoutesEmpilees(context);
+    const sessionId = `stack-ouvert-${Date.now()}`;
+    const gm = await context.newPage();
+    const player = await context.newPage();
+    /** @type {string[]} */
+    const erreurs = [];
+    gm.on('pageerror', (e) => erreurs.push(`gm: ${e.message}`));
+    player.on('pageerror', (e) => erreurs.push(`player: ${e.message}`));
+    await installBrowserTransport(gm, sessionId, snap);
+    await installBrowserTransport(player, sessionId, snap);
+    await Promise.all([gm.goto(`/gm.html?session=${sessionId}`), player.goto(`/player.html?session=${sessionId}`)]);
+    await Promise.all([waitForApp(gm), waitForApp(player)]);
+
+    /** Écart rouge − bleu au centre du bâtiment (case 4, 2) et hors bâtiment (case 8, 2), vue MJ. */
+    const mesurer = async () => {
+      await flushFrame(gm);
+      const dedans = await readCellPixel(gm, 4.5, 2.5);
+      const dehors = await readCellPixel(gm, 8.5, 2.5);
+      return { dedans: dedans.r - dedans.b, dehors: dehors.r - dehors.b, dehorsVert: dehors.g - dehors.r };
+    };
+    const actives = (/** @type {import('@playwright/test').Page} */ page) =>
+      page.evaluate(async () =>
+        (await import('../js/state/store.js')).getCampaign()?.levels.map((l) => l.activeVariantId ?? null)
+      );
+
+    // 1. Habillage « Hiver », ambiance de jour ailleurs : intérieur de jour (terre cuite) posé dessus.
+    await gm.selectOption('#gm-variant-select', 'hiver');
+    await expect.poll(() => actives(player), { timeout: 8000 }).toEqual(['hiver', 'day']);
+    await expect.poll(async () => (await mesurer()).dedans, { timeout: 8000 }).toBeGreaterThan(80);
+    expect(Math.abs((await mesurer()).dehors), 'hors bâtiment : l’habillage seul').toBeLessThan(20);
+    // Même chose sur la tablette (la case est dans le champ de vision de l'allié de la cour).
+    await expect
+      .poll(async () => {
+        await flushFrame(player);
+        const p = await readCellPixel(player, 4.5, 2.5);
+        return p.r - p.b;
+      }, { timeout: 8000 })
+      .toBeGreaterThan(60);
+
+    // 2. Ambiance Nuit : l'étage 1 passe en nuit, le RDC sans nuit garde son habillage,
+    //    et l'intérieur posé devient celui de la nuit (bleu).
+    await gm.selectOption('#gm-ambiance-select', 'night');
+    await expect.poll(() => actives(player), { timeout: 8000 }).toEqual(['hiver', 'night']);
+    await expect.poll(async () => (await mesurer()).dedans, { timeout: 8000 }).toBeLessThan(-80);
+
+    // 3. Découpe introuvable : l'habillage s'affiche seul, sans écran noir ni erreur.
+    await gm.selectOption('#gm-variant-select', 'hiver-404');
+    await expect.poll(async () => Math.abs((await mesurer()).dedans), { timeout: 8000 }).toBeLessThan(20);
+    const gris = await readCellPixel(gm, 4.5, 2.5);
+    expect(gris.g, 'pas d’écran noir').toBeGreaterThan(60);
+    await expect
+      .poll(async () => {
+        await flushFrame(player);
+        const p = await readCellPixel(player, 4.5, 2.5);
+        return { ecart: Math.abs(p.r - p.b) < 20, clair: p.g > 60 };
+      }, { timeout: 8000 })
+      .toEqual({ ecart: true, clair: true });
+
+    await expect(player.locator('#gm-ambiance-select')).toHaveCount(0);
     expect(erreurs).toEqual([]);
     await context.close();
   });

@@ -1287,6 +1287,11 @@ réécrit par `saveSnapshot` à chaque mutation.
 > - **combinaison habillage + ambiance** (tranchée le 15/12/2026, J-10) : choisir une ambiance
 >   remplace l'habillage par la variante de ce moment ; choisir un habillage ne touche que
 >   l'étage affiché. Règle isolée dans `variantForAmbiance` (`js/core/schema.js`).
+> - **intérieurs ouverts** (J-11, 17/12/2026) : une variante peut porter `overlayImageUrl` (et
+>   `overlayNightImageUrl`), image à canal alpha posée sur le fond quand l'étage est la base de
+>   la pile — la découpe du RDC sur un habillage « toits ». Facultatifs (absents = aucune
+>   superposition), URL persistables, purement visuels ; la version de nuit est prise quand
+>   l'ambiance des autres étages est la nuit ; une découpe introuvable laisse l'habillage seul.
 
 ### Règles
 

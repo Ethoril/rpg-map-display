@@ -1085,6 +1085,12 @@ export function validateCampaign(campaign) {
                 `${vPrefix} : cutoutImageUrl non persistable (URL relative, HTTPS ou null attendue)`
               );
             }
+            for (const champ of ['overlayImageUrl', 'overlayNightImageUrl']) {
+              const url = variant[champ];
+              if (url !== undefined && url !== null && (typeof url !== 'string' || url === '' || !isPersistableAssetUrl(url))) {
+                errors.push(`${vPrefix} : ${champ} non persistable (URL relative, HTTPS ou null attendue)`);
+              }
+            }
             if (variant.moment !== undefined && variant.moment !== 'day' && variant.moment !== 'night') {
               errors.push(`${vPrefix} : moment doit valoir "day" ou "night" (ou être absent)`);
             }
@@ -1797,6 +1803,31 @@ export function ambianceKeyOf(variant) {
 export function variantForAmbiance(level, ambianceKey) {
   const found = (level.variants ?? []).find((v) => ambianceKeyOf(v) === ambianceKey);
   return found ? found.id : null;
+}
+
+/**
+ * Superposition à poser sur le fond d'un étage (J-11, 17/12/2026) : l'intérieur du rez-de-chaussée
+ * sur un habillage « toits ». Il suit l'ambiance commune : la version de nuit si l'ambiance
+ * courante est la nuit et que la variante en fournit une, sinon la version de base (jour, ou
+ * l'intérieur propre de l'habillage — sombre, massacre). L'ambiance courante se lit sur les autres
+ * étages : un habillage ne change que l'étage affiché (J-9), les autres gardent leur ambiance.
+ *
+ * @param {Level|null|undefined} level
+ * @param {Campaign|null|undefined} campaign
+ * @returns {string|null}
+ */
+export function overlayImageUrlFor(level, campaign) {
+  const variant = level?.variants?.find((v) => v.id === level.activeVariantId);
+  const base = variant?.overlayImageUrl || null;
+  if (!level || !variant || !base) return null;
+  if (!variant.overlayNightImageUrl) return base;
+  for (const other of campaign?.levels ?? []) {
+    if (other.id === level.id) continue;
+    const active = other.variants?.find((v) => v.id === other.activeVariantId);
+    const key = ambianceKeyOf(active);
+    if (key) return active?.moment === 'night' ? variant.overlayNightImageUrl : base;
+  }
+  return base;
 }
 
 /**

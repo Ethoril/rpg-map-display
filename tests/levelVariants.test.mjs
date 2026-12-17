@@ -11,6 +11,7 @@ import {
   normalizeLevel,
   ambianceKeyOf,
   planAmbiance,
+  overlayImageUrlFor,
 } from '../js/core/schema.js';
 import * as store from '../js/state/store.js';
 import { applyNetworkEvent } from '../js/app/networkEvents.js';
@@ -186,6 +187,45 @@ test('J-9 ambiance commune : moment validé, clé d’ambiance, plan appliqué �
   c.levels[1].activeVariantId = 'winter';
   assert.deepEqual(planAmbiance(c, 'day'), [{ levelId: 'e2', variantId: 'a-day' }]);
   assert.deepEqual(planAmbiance(c, 'night-anim'), [], 'ambiance absente partout : aucun changement');
+});
+
+test('J-11 superposition : champs validés, intérieur de nuit si l’ambiance des autres étages est la nuit', () => {
+  const rdc = makeVariantLevel({
+    id: 'rdc',
+    imageUrl: 'r-day.webp',
+    variants: [
+      { id: 'r-day', label: 'Jour', imageUrl: 'r-day.webp', videoUrl: null, moment: 'day' },
+      { id: 'hiver', label: 'Hiver', imageUrl: 'h.webp', videoUrl: null, overlayImageUrl: 'int-j.webp', overlayNightImageUrl: 'int-n.webp' },
+      { id: 'sombre', label: 'Sombre', imageUrl: 's.webp', videoUrl: null, overlayImageUrl: 'int-s.webp' },
+    ],
+    activeVariantId: 'hiver',
+  });
+  const etage = makeVariantLevel({
+    id: 'e2',
+    imageUrl: 'e-day.webp',
+    variants: [
+      { id: 'e-day', label: 'Jour', imageUrl: 'e-day.webp', videoUrl: null, moment: 'day' },
+      { id: 'night', label: 'Nuit', imageUrl: 'e-night.webp', videoUrl: null, moment: 'night' },
+    ],
+    activeVariantId: 'e-day',
+  });
+  const c = createCampaign({ levels: [rdc, etage] });
+  assert.deepEqual(validateCampaign(c), []);
+  assert.equal(overlayImageUrlFor(rdc, c), 'int-j.webp', 'ambiance de jour ailleurs : intérieur de jour');
+  etage.activeVariantId = 'night';
+  assert.equal(overlayImageUrlFor(rdc, c), 'int-n.webp', 'ambiance de nuit ailleurs : intérieur de nuit');
+  rdc.activeVariantId = 'sombre';
+  assert.equal(overlayImageUrlFor(rdc, c), 'int-s.webp', 'intérieur propre à l’habillage, quelle que soit l’ambiance');
+  rdc.activeVariantId = 'r-day';
+  assert.equal(overlayImageUrlFor(rdc, c), null, 'variante sans superposition');
+  rdc.activeVariantId = 'hiver';
+  assert.equal(overlayImageUrlFor(rdc, createCampaign({ levels: [rdc] })), 'int-j.webp', 'étage seul : jour');
+
+  const mauvais = makeVariantLevel({
+    variants: [{ id: 'x', label: 'X', imageUrl: 'maps/generated/ext-day.webp', videoUrl: null, overlayImageUrl: 'data:image/png;base64,AA' }],
+    activeVariantId: 'x',
+  });
+  assert.ok(validateCampaign(createCampaign({ levels: [mauvais] })).some((e) => e.includes('overlayImageUrl')));
 });
 
 test('J-1 normalizeLevel : déduit activeVariantId si absent, sans masquer une valeur explicite invalide', () => {
@@ -369,7 +409,15 @@ test('J-1 resoudreUrlsScene : résout variants[].imageUrl, videoUrl et cutoutIma
         imageUrl: 'aaa.webp',
         videoUrl: null,
         variants: [
-          { id: 'orig', label: 'Original', imageUrl: 'aaa.webp', videoUrl: null, cutoutImageUrl: 'cut.webp' },
+          {
+            id: 'orig',
+            label: 'Original',
+            imageUrl: 'aaa.webp',
+            videoUrl: null,
+            cutoutImageUrl: 'cut.webp',
+            overlayImageUrl: 'int-jour.webp',
+            overlayNightImageUrl: 'int-nuit.webp',
+          },
           { id: 'anim', label: 'Animé', imageUrl: 'bbb.webp', videoUrl: 'bbb.webm' },
         ],
       },
@@ -380,6 +428,8 @@ test('J-1 resoudreUrlsScene : résout variants[].imageUrl, videoUrl et cutoutIma
   assert.equal(sceneHttps.levels[0].variants[0].imageUrl, 'https://cartes.ethoril.party/p1/aaa.webp');
   assert.equal(sceneHttps.levels[0].variants[0].cutoutImageUrl, 'https://cartes.ethoril.party/p1/cut.webp');
   assert.equal(sceneHttps.levels[0].variants[1].videoUrl, 'https://cartes.ethoril.party/p1/bbb.webm');
+  assert.equal(sceneHttps.levels[0].variants[0].overlayImageUrl, 'https://cartes.ethoril.party/p1/int-jour.webp');
+  assert.equal(sceneHttps.levels[0].variants[0].overlayNightImageUrl, 'https://cartes.ethoril.party/p1/int-nuit.webp');
 
   // Pack autonome monté localement en LAN (D4-A) : chemins résolus en relatif au site (jamais http://)
   const catRel = resolveCatalogUrls(

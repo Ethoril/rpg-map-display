@@ -67,7 +67,7 @@ import { applyNetworkEvent, createSnapshotPayload } from './networkEvents.js';
 import { MovePlanningController, walkLimitFor, bondZoneForDisplay, ranStartResolver } from './movePlanning.js';
 import { movePlanPreview } from '../state/movePlan.js';
 import { cellKey } from '../core/cellKey.js';
-import { isVisionSource, createToken, resolveLevelStack } from '../core/schema.js';
+import { isVisionSource, createToken, resolveLevelStack, overlayImageUrlFor } from '../core/schema.js';
 import { startMjLink, MJ_LINK_PING_MS } from './mjLink.js';
 import * as store from '../state/store.js';
 import { getPresenceList, listOtherGmClients, subscribePresence } from '../state/presence.js';
@@ -145,6 +145,8 @@ export async function bootstrapGMApp(options = {}) {
     },
   });
   videoBackdrop.attach(canvas.parentElement, canvas);
+  // J-11 : intérieur du rez-de-chaussée posé sur un habillage « toits » (base de la pile seulement).
+  const overlayLayer = new BackgroundLayer({ invalidate: requestRender, resolveUrl: resoudreUrl });
   const gridLayer = new GridLayer();
   const lightLayer = new LightLayer();
   const wallsLayer = new WallsLayer();
@@ -303,6 +305,7 @@ export async function bootstrapGMApp(options = {}) {
 
   function clearAllBackgroundFailures() {
     backgroundLayer.clearFailures();
+    overlayLayer.clearFailures();
     for (const layer of cutoutBackgroundLayers.values()) {
       layer.clearFailures();
     }
@@ -1114,6 +1117,10 @@ export async function bootstrapGMApp(options = {}) {
     // DÉCOR lui-même qui s'en trouvait étiré, désaligné de la grille.
     const etendue = activeGrid.mapExtent();
     void backgroundLayer.load(baseLevel.imageUrl, { contextKey: baseLevel.id });
+    void overlayLayer.load(overlayImageUrlFor(baseLevel, state.campaign), {
+      contextKey: baseLevel.id,
+      crossOrigin: 'anonymous',
+    });
     for (let i = 1; i < stack.length; i++) {
       const upper = stack[i];
       void getCutoutLayer(upper.id).load(upper.cutoutImageUrl, {
@@ -1195,6 +1202,13 @@ export async function bootstrapGMApp(options = {}) {
             role: 'gm',
             suppressed: videoBackdrop.active,
           });
+          // J-11 : une découpe introuvable (404) ne pose rien — l'habillage s'affiche seul.
+          if (floorIndex === 0 && overlayLayer.status !== 'error') {
+            overlayLayer.render(targetCtx, floorExtent.width, floorExtent.height, {
+              role: 'gm',
+              transparent: true,
+            });
+          }
         }
         layerDurations.background += (typeof performance !== 'undefined' ? performance.now() : Date.now()) - lStart;
       },

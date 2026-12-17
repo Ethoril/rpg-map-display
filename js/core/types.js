@@ -126,6 +126,11 @@
  * @property {'day'|'night'} [moment] Optionnel (J-9) : moment de la journée que montre la variante.
  *   Une variante qui en porte un relève de l'ambiance commune (jour / nuit, animée si `videoUrl`) ;
  *   absent = habillage propre à l'étage (hiver, inondation…). Jamais deviné.
+ * @property {string|null} [overlayImageUrl] Optionnel (J-11) : image à canal alpha posée par-dessus
+ *   le fond quand l'étage est la base de la pile — l'intérieur du rez-de-chaussée sur un habillage
+ *   « toits », pour jouer le RDC dans cet habillage. Absent = aucune superposition.
+ * @property {string|null} [overlayNightImageUrl] Optionnel (J-11) : variante de nuit de
+ *   `overlayImageUrl`, posée à sa place quand l'ambiance commune est la nuit.
  */
 
 /**

@@ -41,7 +41,7 @@ import {
   STACK_BELOW_DESATURATION_ALPHA,
   STACK_BELOW_VEIL_ALPHA,
 } from '../core/constants.js';
-import { isLinkedToken, resolveLevelStack } from '../core/schema.js';
+import { isLinkedToken, resolveLevelStack, overlayImageUrlFor } from '../core/schema.js';
 import {
   createNetworkStatus,
   connectSession,
@@ -341,6 +341,8 @@ export async function bootstrapPlayerApp(options = {}) {
   });
   const resoudreUrl = creerResolveurDePage(transportPret);
   const backgroundLayer = new BackgroundLayer({ invalidate: requestRender, resolveUrl: resoudreUrl });
+  // J-11 : intérieur du rez-de-chaussée posé sur un habillage « toits » (base de la pile seulement).
+  const overlayLayer = new BackgroundLayer({ invalidate: requestRender, resolveUrl: resoudreUrl });
   const videoBackdrop = new VideoBackdrop({
     resolveUrl: resoudreUrl,
     invalidate: requestRender,
@@ -406,6 +408,7 @@ export async function bootstrapPlayerApp(options = {}) {
 
   function clearAllBackgroundFailures() {
     backgroundLayer.clearFailures();
+    overlayLayer.clearFailures();
     for (const layer of cutoutBackgroundLayers.values()) {
       layer.clearFailures();
     }
@@ -843,6 +846,10 @@ export async function bootstrapPlayerApp(options = {}) {
     // DÉCOR lui-même qui s'en trouvait étiré, désaligné de la grille.
     const etendue = activeGrid.mapExtent();
     void backgroundLayer.load(baseLevel.imageUrl, { contextKey: baseLevel.id });
+    void overlayLayer.load(overlayImageUrlFor(baseLevel, state.campaign), {
+      contextKey: baseLevel.id,
+      crossOrigin: 'anonymous',
+    });
     // Vignette d'abord (G-2, arbitré le 03/12/2026) : vue joueurs seule, floue tant que le fond
     // plein n'est pas peignable ; rien pour un fond animé, et un échec retombe sur le fond neutre.
     backgroundLayer.loadPreview(thumbUrlForLevel(baseLevel));
@@ -921,6 +928,13 @@ export async function bootstrapPlayerApp(options = {}) {
             role: 'players',
             suppressed: videoBackdrop.active,
           });
+          // J-11 : une découpe introuvable (404) ne pose rien — l'habillage s'affiche seul.
+          if (floorIndex === 0 && overlayLayer.status !== 'error') {
+            overlayLayer.render(targetCtx, floorExtent.width, floorExtent.height, {
+              role: 'players',
+              transparent: true,
+            });
+          }
         }
         layerDurations.background += (typeof performance !== 'undefined' ? performance.now() : Date.now()) - lStart;
       },

@@ -2191,3 +2191,12 @@ amendement doit passer par le mainteneur, pas de dépôt à dépôt.
 > - **J-10 — Habillage puis ambiance** (ex. pluie puis nuit) : **la nuit remplace la pluie**.
 >   Choisir une ambiance met chaque étage dans sa version jour ou nuit ; l'habillage est retiré,
 >   le MJ le remet s'il le veut. Simple et prévisible.
+> - **J-11 — Jouer le rez-de-chaussée dans un habillage** (tranché le 17/12/2026) :
+>   **superposer à l'affichage**. Chaque habillage du RDC existe deux fois : « <Habillage> »
+>   (l'image de l'habillage, la découpe du RDC posée par-dessus : intérieurs ouverts) et
+>   « <Habillage> — toits fermés » (l'image seule). L'intérieur posé est celui propre à
+>   l'habillage si la source en a un (sombre, massacre), sinon celui du jour, ou de la nuit quand
+>   l'ambiance des autres étages est la nuit. Aucune image ajoutée ; murs, portes et lumières du
+>   RDC inchangés ; découpe introuvable = habillage seul. Champs facultatifs
+>   `LevelVariant.overlayImageUrl` / `overlayNightImageUrl`, choix isolé dans
+>   `overlayImageUrlFor` (`js/core/schema.js`).

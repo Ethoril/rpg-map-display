@@ -223,6 +223,44 @@ test('ordre Czepeku (15/12) : le RDC aligné devient la base, rien deviné si la
   assert.deepEqual(base.variants.map((/** @type {any} */ v) => v.id), ['f1', 'night', 'toits-o', 'toits-night']);
   assert.equal(base.variants[2].cutoutImageUrl, undefined);
   assert.equal(base.activeVariantId, 'f1');
+
+  // J-11 : un habillage fixe gagne sa version intérieurs ouverts ; le moment et la vidéo, non.
+  /** @type {any} */
+  const rdc = { id: 'r', imageUrl: 'r.webp', videoUrl: null, variants: [{ id: 'r', label: 'R', imageUrl: 'r.webp', videoUrl: null, moment: 'day' }], activeVariantId: 'r' };
+  /** @type {any} */
+  const vue = {
+    id: 'o', imageUrl: 'o.webp', videoUrl: null,
+    variants: [
+      { id: 'o', label: 'O', imageUrl: 'o.webp', videoUrl: null, moment: 'day' },
+      { id: 'dark', label: 'Dark', imageUrl: 'dk.webp', videoUrl: null },
+      { id: 'winter', label: 'Winter', imageUrl: 'w.webp', videoUrl: null },
+      { id: 'day-webm', label: 'Day (animé)', imageUrl: 'o.webp', videoUrl: 'o.webm', moment: 'day' },
+    ],
+  };
+  const avertissements = mergeRoofVariantsIntoBase(rdc, vue, new Map([['day', 'tj.webp'], ['night', 'tn.webp'], ['dark', 'td.webp']]));
+  assert.deepEqual(avertissements, []);
+  assert.deepEqual(
+    rdc.variants.map((/** @type {any} */ v) => [v.id, v.label, v.overlayImageUrl ?? null, v.overlayNightImageUrl ?? null]),
+    [
+      ['r', 'R', null, null],
+      ['dark', 'Dark', 'td.webp', null],
+      ['winter', 'Winter', 'tj.webp', 'tn.webp'],
+      ['toits-o', 'O — toits fermés', null, null],
+      ['toits-dark', 'Dark — toits fermés', null, null],
+      ['toits-winter', 'Winter — toits fermés', null, null],
+      ['toits-day-webm', 'Day (animé) — toits fermés', null, null],
+    ]
+  );
+  const ouvert = rdc.variants.find((/** @type {any} */ v) => v.id === 'winter');
+  assert.equal(ouvert.imageUrl, 'w.webp', 'la version ouverte garde l’image de l’habillage');
+  assert.equal(ouvert.moment, undefined, 'un habillage reste sans moment (J-10)');
+
+  // Sans découpe de jour : rien deviné, pas de version ouverte, et c'est dit.
+  /** @type {any} */
+  const rdc2 = { id: 'r', imageUrl: 'r.webp', videoUrl: null };
+  const avert2 = mergeRoofVariantsIntoBase(rdc2, vue, new Map());
+  assert.equal(rdc2.variants.some((/** @type {any} */ v) => v.overlayImageUrl), false);
+  assert.equal(avert2.length, 2, 'dark et winter signalés');
 });
 
 test('J-3 mode uvtt-packs : multi-étages, variantes ZIP, découpes hors variantes plein cadre, WebM et liaisons préservées', async () => {
@@ -268,6 +306,9 @@ test('J-3 mode uvtt-packs : multi-étages, variantes ZIP, découpes hors variant
       { name: 'GL_DemoVillage_Original_Day.webp', data: imgBuf },
       { name: 'GL_DemoVillage_Original_Night.webp', data: imgBuf },
       { name: 'GL_DemoVillage_Rain.webp', data: imgBuf },
+      { name: 'GL_DemoVillage_Dark.webp', data: imgBuf },
+      { name: 'GL_DemoVillage_Interior_Floor_01_Night_Tile.png', data: imgBuf },
+      { name: 'GL_DemoVillage_Interior_Floor_01_Dark_Tile.png', data: imgBuf },
       { name: 'GL_DemoVillage_Interior_Floor_01_Day_Tile.png', data: imgBuf },
       { name: 'GL_DemoVillage_Interior_Floor_01_Night.webp', data: imgBuf },
       { name: 'GL_DemoVillage_Interior_Floor_02_Day_Tile.png', data: imgBuf },
@@ -336,14 +377,32 @@ test('J-3 mode uvtt-packs : multi-étages, variantes ZIP, découpes hors variant
   assert.equal(rdc.activeVariantId, 'interior-floor-01-day', 'la base s’ouvre sur sa propre image, toits retirés');
   assert.deepEqual(
     rdc.variants.map((/** @type {any} */ v) => v.id),
-    ['interior-floor-01-day', 'night', 'day-webm', 'toits-original-day', 'toits-night', 'toits-rain', 'toits-day-webm'],
-    'variantes propres de la base, puis la vue toits et ses habillages, sans collision d’identifiant'
+    [
+      'interior-floor-01-day', 'night', 'day-webm',
+      'dark', 'rain',
+      'toits-original-day', 'toits-dark', 'toits-night', 'toits-rain', 'toits-day-webm',
+    ],
+    'variantes propres de la base, habillages intérieurs ouverts (J-11), puis la vue toits fermés'
   );
+  // J-11 : l'intérieur posé est la découpe réelle du RDC — propre à l'habillage si elle existe.
+  const pluie = rdc.variants.find((/** @type {any} */ v) => v.id === 'rain');
+  const sombre = rdc.variants.find((/** @type {any} */ v) => v.id === 'dark');
+  assert.equal(pluie.overlayImageUrl, rdc.variants[0].cutoutImageUrl, 'pluie : découpe de jour du RDC');
+  assert.equal(pluie.overlayNightImageUrl, rdc.variants[1].cutoutImageUrl, 'pluie : découpe de nuit du RDC');
+  assert.notEqual(pluie.overlayImageUrl, pluie.overlayNightImageUrl);
+  assert.match(sombre.overlayImageUrl, /^[0-9a-f]{24}.webp$/);
+  assert.notEqual(sombre.overlayImageUrl, pluie.overlayImageUrl, 'sombre : son propre intérieur');
+  assert.equal(sombre.overlayNightImageUrl, undefined);
+  assert.equal(pluie.imageUrl, rdc.variants.find((/** @type {any} */ v) => v.id === 'toits-rain').imageUrl);
+  assert.equal(rdc.variants.find((/** @type {any} */ v) => v.id === 'toits-rain').label, 'Rain — toits fermés');
+  for (const nom of [pluie.overlayImageUrl, pluie.overlayNightImageUrl, sombre.overlayImageUrl]) {
+    assert.ok(fs.existsSync(path.join(output, nom)), `découpe ${nom} écrite`);
+  }
   assert.equal(rdc.walls.length, 1, 'les murs restent ceux du rez-de-chaussée (variante purement visuelle)');
   // J-9 : moment lu dans le nom (-day, -night), jamais deviné ; la vue toits reste un habillage.
   assert.deepEqual(
     rdc.variants.map((/** @type {any} */ v) => v.moment ?? null),
-    ['day', 'night', 'day', null, null, null, null]
+    ['day', 'night', 'day', null, null, null, null, null, null, null]
   );
   const toitsWebm = rdc.variants.find((/** @type {any} */ v) => v.id === 'toits-day-webm');
   const toitsJour = rdc.variants.find((/** @type {any} */ v) => v.id === 'toits-original-day');

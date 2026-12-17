@@ -39,7 +39,8 @@ const TAILLE_LOT = 24;
 /**
  * Résout contre `sceneUrl` chaque URL relative d'une scène de pack (lot L2 + amendement J-1) :
  * `imageUrl` et `videoUrl` de chaque étage, `url` de chaque `animatedOverlays`, et les URLs
- * (`imageUrl`, `videoUrl`, `cutoutImageUrl`) de chaque variante de `level.variants[]`.
+ * (`imageUrl`, `videoUrl`, `cutoutImageUrl`, `overlayImageUrl`, `overlayNightImageUrl`) de chaque
+ * variante de `level.variants[]`.
  *
  * - Si `sceneUrl` est une URL `https://` absolue (pack R2), chaque chemin relatif devient une
  *   URL `https://` nue (jamais de jeton).
@@ -73,7 +74,7 @@ export function resoudreUrlsScene(scene, sceneUrl, options = {}) {
     if (Array.isArray(level.variants)) {
       for (const variant of level.variants) {
         if (!variant || typeof variant !== 'object') continue;
-        for (const champ of ['imageUrl', 'videoUrl', 'cutoutImageUrl']) {
+        for (const champ of ['imageUrl', 'videoUrl', 'cutoutImageUrl', 'overlayImageUrl', 'overlayNightImageUrl']) {
           const valeur = variant[champ];
           if (typeof valeur === 'string' && valeur !== '') {
             variant[champ] = resoudreChemin(valeur);
