@@ -1085,7 +1085,7 @@ export function validateCampaign(campaign) {
                 `${vPrefix} : cutoutImageUrl non persistable (URL relative, HTTPS ou null attendue)`
               );
             }
-            for (const champ of ['overlayImageUrl', 'overlayNightImageUrl']) {
+            for (const champ of ['overlayImageUrl', 'overlayNightImageUrl', 'roofImageUrl']) {
               const url = variant[champ];
               if (url !== undefined && url !== null && (typeof url !== 'string' || url === '' || !isPersistableAssetUrl(url))) {
                 errors.push(`${vPrefix} : ${champ} non persistable (URL relative, HTTPS ou null attendue)`);
@@ -1828,6 +1828,43 @@ export function overlayImageUrlFor(level, campaign) {
     if (key) return active?.moment === 'night' ? variant.overlayNightImageUrl : base;
   }
   return base;
+}
+
+/**
+ * Vue « toits » de la base d'une pile (J-13, 17/12/2026) : celle de la variante active, posée par
+ * le script de préparation (toits de l'ambiance pour les variantes jour / nuit, image de
+ * l'habillage pour un habillage). Rien n'est deviné : sans champ, pas de toits.
+ *
+ * @param {Level|null|undefined} level
+ * @returns {string|null}
+ */
+export function roofImageUrlFor(level) {
+  const variant = level?.variants?.find((v) => v.id === level.activeVariantId);
+  return variant?.roofImageUrl || null;
+}
+
+/**
+ * Emprise des bâtiments de la base d'une pile, pour cacher sous les toits les pions qui s'y
+ * trouvent (J-13) : l'alpha de la découpe de l'étage. La forme est la même pour toutes ses
+ * variantes ; la première découpe déclarée est prise.
+ *
+ * @param {Level|null|undefined} level
+ * @returns {string|null}
+ */
+export function roofMaskUrlFor(level) {
+  return level?.variants?.find((v) => v.cutoutImageUrl)?.cutoutImageUrl || level?.cutoutImageUrl || null;
+}
+
+/**
+ * Pile réduite sous les toits (J-13) : la base, peinte en vue toits, et l'étage actif seul.
+ * Les étages intermédiaires disparaissent sous leurs toits. Sans pile, inchangée.
+ *
+ * @template T
+ * @param {T[]} stack
+ * @returns {T[]}
+ */
+export function stackUnderRoofs(stack) {
+  return stack.length > 2 ? [stack[0], stack[stack.length - 1]] : stack;
 }
 
 /**

@@ -621,7 +621,21 @@ export function mergeRoofVariantsIntoBase(base, roof, interiors = new Map()) {
       videoUrl: v.videoUrl ?? null,
     });
   }
-  base.variants = [...own, ...opened, ...closed];
+  // J-13 : chaque variante de la base sait quelle vue toits peindre quand la table est à l'étage.
+  // Un habillage (ouvert ou fermé) : sa propre image. Une variante jour / nuit de la base : la vue
+  // toits du même moment, animée si elle existe, sinon l'image fixe de ce moment. Sinon : rien.
+  /** @param {import('../js/core/types.js').LevelVariant} v */
+  const keyOf = (v) => (v.moment ? `${v.moment}${v.videoUrl ? '-anim' : ''}` : null);
+  const roofs = variantsOf(roof);
+  const ownWithRoof = own.map((v) => {
+    const key = keyOf(v);
+    if (!key || !v.moment) return v;
+    const match =
+      roofs.find((r) => keyOf(r) === key) ?? roofs.find((r) => keyOf(r) === v.moment);
+    return match ? { ...v, roofImageUrl: match.imageUrl } : v;
+  });
+  for (const v of [...opened, ...closed]) v.roofImageUrl = v.imageUrl;
+  base.variants = [...ownWithRoof, ...opened, ...closed];
   if (!base.activeVariantId || !ids.has(base.activeVariantId)) base.activeVariantId = own[0].id;
   return warnings;
 }

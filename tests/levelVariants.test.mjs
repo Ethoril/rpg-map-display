@@ -12,6 +12,9 @@ import {
   ambianceKeyOf,
   planAmbiance,
   overlayImageUrlFor,
+  roofImageUrlFor,
+  roofMaskUrlFor,
+  stackUnderRoofs,
 } from '../js/core/schema.js';
 import * as store from '../js/state/store.js';
 import { applyNetworkEvent } from '../js/app/networkEvents.js';
@@ -226,6 +229,35 @@ test('J-11 superposition : champs validés, intérieur de nuit si l’ambiance d
     activeVariantId: 'x',
   });
   assert.ok(validateCampaign(createCampaign({ levels: [mauvais] })).some((e) => e.includes('overlayImageUrl')));
+});
+
+test('J-13 toits : champ validé, toit de la variante active, emprise de la découpe, pile réduite', () => {
+  const rdc = makeVariantLevel({
+    id: 'rdc',
+    imageUrl: 'r-day.webp',
+    variants: [
+      { id: 'r-day', label: 'Jour', imageUrl: 'r-day.webp', videoUrl: null, moment: 'day', cutoutImageUrl: 'tile-j.webp', roofImageUrl: 'toits-j.webp' },
+      { id: 'hiver', label: 'Hiver', imageUrl: 'hiver.webp', videoUrl: null, roofImageUrl: 'hiver.webp' },
+      { id: 'sans', label: 'Sans toit', imageUrl: 's.webp', videoUrl: null },
+    ],
+    activeVariantId: 'r-day',
+  });
+  assert.deepEqual(validateCampaign(createCampaign({ levels: [rdc] })), []);
+  assert.equal(roofImageUrlFor(rdc), 'toits-j.webp');
+  rdc.activeVariantId = 'hiver';
+  assert.equal(roofImageUrlFor(rdc), 'hiver.webp', 'le toit suit l’habillage');
+  assert.equal(roofMaskUrlFor(rdc), 'tile-j.webp', 'emprise : la découpe déclarée, quel que soit l’habillage');
+  rdc.activeVariantId = 'sans';
+  assert.equal(roofImageUrlFor(rdc), null, 'sans champ : pas de toits, rien deviné');
+  assert.equal(roofImageUrlFor(null), null);
+  assert.deepEqual(stackUnderRoofs(['b', 'e2', 'e3']), ['b', 'e3'], 'les étages intermédiaires passent sous les toits');
+  assert.deepEqual(stackUnderRoofs(['b', 'e2']), ['b', 'e2']);
+  assert.deepEqual(stackUnderRoofs(['b']), ['b']);
+  const mauvais = makeVariantLevel({
+    variants: [{ id: 'x', label: 'X', imageUrl: 'maps/generated/ext-day.webp', videoUrl: null, roofImageUrl: 'javascript:alert(1)' }],
+    activeVariantId: 'x',
+  });
+  assert.ok(validateCampaign(createCampaign({ levels: [mauvais] })).some((e) => e.includes('roofImageUrl')));
 });
 
 test('J-1 normalizeLevel : déduit activeVariantId si absent, sans masquer une valeur explicite invalide', () => {

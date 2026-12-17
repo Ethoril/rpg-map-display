@@ -107,6 +107,20 @@ const PNG_L1_CUTOUT_NIGHT = makeRgbaPng(100, 80, (x, y) =>
 ); // bleu nuit opaque + cour transparente
 const PNG_L1_FULL_FALLBACK = makeRgbaPng(100, 80, () => [185, 50, 185, 255]); // magenta plein cadre
 const PNG_L0_HIVER = makeRgbaPng(100, 80, () => [200, 200, 200, 255]); // habillage « toits » gris neutre
+// J-13 : une annexe d'un seul niveau (cases 8..9 × 1..2) en plus du bâtiment de L1.
+const inAnnexe = (/** @type {number} */ x, /** @type {number} */ y) => x >= 80 && y >= 10 && y < 30;
+const PNG_L0_EMPRISE = makeRgbaPng(100, 80, (x, y) =>
+  inBuilding(x, y) || inAnnexe(x, y) ? [10, 10, 10, 255] : [0, 0, 0, 0]
+); // emprise des bâtiments du RDC
+const PNG_L0_TOITS = makeRgbaPng(100, 80, (x, y) =>
+  inBuilding(x, y) || inAnnexe(x, y) ? [235, 215, 30, 255] : [40, 210, 50, 255]
+); // toits jaunes, cour verte
+const PNG_L0_TOITS_HIVER = makeRgbaPng(100, 80, (x, y) =>
+  inBuilding(x, y) || inAnnexe(x, y) ? [250, 250, 250, 255] : [200, 200, 200, 255]
+); // toits enneigés
+const PNG_L2_CUTOUT = makeRgbaPng(100, 80, (x, y) =>
+  x >= 30 && x < 50 && y >= 10 && y < 70 ? [150, 60, 200, 255] : [0, 0, 0, 0]
+); // étage 2 : la moitié Ouest du bâtiment, violette
 
 /** @param {import('@playwright/test').BrowserContext} context */
 async function installerRoutesEmpilees(context) {
@@ -125,6 +139,15 @@ async function installerRoutesEmpilees(context) {
   await context.route('**/maps/generated/stack-l0-hiver.png', (route) =>
     route.fulfill({ body: PNG_L0_HIVER, contentType: 'image/png' })
   );
+  for (const [nom, png] of /** @type {[string, Buffer][]} */ ([
+    ['stack-l0-emprise.png', PNG_L0_EMPRISE],
+    ['stack-l0-toits.png', PNG_L0_TOITS],
+    ['stack-l0-toits-hiver.png', PNG_L0_TOITS_HIVER],
+    ['stack-l2-cutout.png', PNG_L2_CUTOUT],
+  ])) {
+    await context.route(`**/maps/generated/${nom}`, (route) => route.fulfill({ body: png, contentType: 'image/png' }));
+  }
+  await context.route('**/maps/generated/stack-l0-toits-404.png', (route) => route.fulfill({ status: 404 }));
   await context.route('**/maps/generated/stack-l1-cutout-404.png', (route) =>
     route.fulfill({ status: 404 })
   );
@@ -913,6 +936,115 @@ test.describe('Lot 2 — Multi-étages empilés (Chantier C, D6-B & D7-A)', () =
       .toEqual({ ecart: true, clair: true });
 
     await expect(player.locator('#gm-ambiance-select')).toHaveCount(0);
+    expect(erreurs).toEqual([]);
+    await context.close();
+  });
+
+  test('J-13 toits : au 2e étage, la base passe en vue toits, l’étage intermédiaire disparaît, les pions sous un toit sont cachés et insaisissables, le toit suit l’habillage, un 404 rend la pile entière', async ({
+    browser,
+  }) => {
+    const snap = makeStackedSnapshot({ activeLevelId: 'etage-l2' });
+    const [l0, l1] = /** @type {any[]} */ (snap.campaign.levels);
+    l0.activeVariantId = 'jour';
+    l0.variants = [
+      {
+        id: 'jour', label: 'Jour', imageUrl: 'maps/generated/stack-l0.png', videoUrl: null, moment: 'day',
+        cutoutImageUrl: 'maps/generated/stack-l0-emprise.png', roofImageUrl: 'maps/generated/stack-l0-toits.png',
+      },
+      { id: 'hiver', label: 'Hiver', imageUrl: 'maps/generated/stack-l0-toits-hiver.png', videoUrl: null, roofImageUrl: 'maps/generated/stack-l0-toits-hiver.png' },
+      { id: 'casse', label: 'Toit absent', imageUrl: 'maps/generated/stack-l0.png', videoUrl: null, roofImageUrl: 'maps/generated/stack-l0-toits-404.png' },
+    ];
+    snap.campaign.levels.push({
+      ...l1,
+      id: 'etage-l2',
+      name: 'Étage 2 (découpé)',
+      order: 2,
+      cutoutImageUrl: 'maps/generated/stack-l2-cutout.png',
+      stackOverLevelId: 'etage-l1',
+      activeVariantId: undefined,
+      variants: undefined,
+      walls: [],
+    });
+    /** @type {any[]} */ (snap.campaign.tokens).push({
+      ...snap.campaign.tokens.find((/** @type {any} */ t) => t.id === 'pnj-sous-plancher'),
+      id: 'pnj-annexe',
+      cell: { a: 8, b: 1 },
+      label: 'Annexe',
+    });
+    // Un PJ à l'étage 2, pour que l'étage soit vu.
+    /** @type {any[]} */ (snap.campaign.tokens).push({
+      ...snap.campaign.tokens.find((/** @type {any} */ t) => t.id === 'pj-etage'),
+      id: 'pj-etage2',
+      levelId: 'etage-l2',
+      cell: { a: 3, b: 5 },
+    });
+
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    await installerRoutesEmpilees(context);
+    const sessionId = `stack-toits-${Date.now()}`;
+    const gm = await context.newPage();
+    const player = await context.newPage();
+    /** @type {string[]} */
+    const erreurs = [];
+    gm.on('pageerror', (e) => erreurs.push(`gm: ${e.message}`));
+    player.on('pageerror', (e) => erreurs.push(`player: ${e.message}`));
+    await installBrowserTransport(gm, sessionId, snap);
+    await installBrowserTransport(player, sessionId, snap);
+    await Promise.all([gm.goto(`/gm.html?session=${sessionId}`), player.goto(`/player.html?session=${sessionId}`)]);
+    await Promise.all([waitForApp(gm), waitForApp(player)]);
+
+    /** Couleur dominante d'un point : toit jaune, neige, terre cuite de L1, violet de L2, cour verte. */
+    const lire = async (/** @type {import('@playwright/test').Page} */ page, /** @type {number} */ x, /** @type {number} */ y) => {
+      await flushFrame(page);
+      const p = await readCellPixel(page, x, y);
+      if (p.b > p.g && p.r > p.g + 40) return 'violet';
+      if (p.r > 150 && p.g > 150 && p.b < 110 && Math.abs(p.r - p.g) < 70) return 'toit';
+      if (p.r > 150 && p.g > 150 && p.b > 150) return 'neige';
+      // Terre cuite, aussi sous le voile d'altitude D7-A (assombrie) quand L1 est sous l'étage actif.
+      if (p.r > p.g * 1.3 && p.r > p.b * 2 && p.r > 50) return 'terre-cuite';
+      if (p.g > p.r + 40) return 'cour';
+      return `?${p.r},${p.g},${p.b}`;
+    };
+    const vue = async (/** @type {import('@playwright/test').Page} */ page) => ({
+      etage2: await lire(page, 3.5, 2.5),
+      batimentSansEtage2: await lire(page, 5.5, 2.5),
+      annexe: await lire(page, 9.5, 2.5),
+      cour: await lire(page, 1.5, 4.5),
+    });
+    const attendu = { etage2: 'violet', batimentSansEtage2: 'toit', annexe: 'toit', cour: 'cour' };
+
+    // 1. Au 2e étage : l'étage 2 ouvert, le reste des bâtiments sous les toits, la cour visible.
+    await expect.poll(() => vue(gm), { timeout: 10000 }).toEqual(attendu);
+    await expect.poll(() => vue(player), { timeout: 10000 }).toEqual(attendu);
+
+    // 2. Pion du RDC sous le toit de l'annexe : caché (0 pixel cyan) et insaisissable ; pion de la cour visible.
+    for (const page of [gm, player]) {
+      await flushFrame(page);
+      expect((await sampleCellBox(page, 8, 1)).cyanPixels, `pion sous le toit caché (${page === gm ? 'MJ' : 'joueurs'})`).toBe(0);
+      expect((await sampleCellBox(page, 1, 1)).magentaPixels, 'pion de la cour visible').toBeGreaterThan(5);
+    }
+    const sousToit = await cellCoords(gm, 8, 1);
+    const ailleurs = await cellCoords(gm, 7, 3);
+    await gm.mouse.move(sousToit.clientX, sousToit.clientY);
+    await gm.mouse.down();
+    await gm.mouse.move(ailleurs.clientX, ailleurs.clientY, { steps: 6 });
+    await gm.mouse.up();
+    expect(
+      await gm.evaluate(async () =>
+        (await import('../js/state/store.js')).getCampaign()?.tokens.find((t) => t.id === 'pnj-annexe')?.cell
+      )
+    ).toEqual({ a: 8, b: 1 });
+
+    // 3. Le toit suit l'habillage du RDC (côté MJ, la variante de la base ne passe que par le store).
+    await gm.evaluate(async () => (await import('../js/state/store.js')).setLevelVariant('ext-l0', 'hiver'));
+    await expect.poll(async () => (await vue(gm)).annexe, { timeout: 8000 }).toBe('neige');
+
+    // 4. Toit introuvable : la pile s'affiche entière, l'étage 1 réapparaît, pas d'écran noir.
+    await gm.evaluate(async () => (await import('../js/state/store.js')).setLevelVariant('ext-l0', 'casse'));
+    await expect
+      .poll(async () => ({ batiment: (await vue(gm)).batimentSansEtage2, annexe: (await vue(gm)).annexe }), { timeout: 8000 })
+      .toEqual({ batiment: 'terre-cuite', annexe: 'cour' });
+
     expect(erreurs).toEqual([]);
     await context.close();
   });

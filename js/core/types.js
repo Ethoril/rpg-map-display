@@ -131,6 +131,9 @@
  *   « toits », pour jouer le RDC dans cet habillage. Absent = aucune superposition.
  * @property {string|null} [overlayNightImageUrl] Optionnel (J-11) : variante de nuit de
  *   `overlayImageUrl`, posée à sa place quand l'ambiance commune est la nuit.
+ * @property {string|null} [roofImageUrl] Optionnel (J-13) : vue « toits » alignée de cette variante,
+ *   peinte à la place du fond quand l'étage est la base d'une pile et que la table est à un étage
+ *   supérieur. Absent = pas de toits, la pile s'affiche entière comme avant.
  */
 
 /**

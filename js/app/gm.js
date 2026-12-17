@@ -67,7 +67,7 @@ import { applyNetworkEvent, createSnapshotPayload } from './networkEvents.js';
 import { MovePlanningController, walkLimitFor, bondZoneForDisplay, ranStartResolver } from './movePlanning.js';
 import { movePlanPreview } from '../state/movePlan.js';
 import { cellKey } from '../core/cellKey.js';
-import { isVisionSource, createToken, resolveLevelStack, overlayImageUrlFor } from '../core/schema.js';
+import { isVisionSource, createToken, resolveLevelStack, overlayImageUrlFor, roofImageUrlFor, roofMaskUrlFor, stackUnderRoofs } from '../core/schema.js';
 import { startMjLink, MJ_LINK_PING_MS } from './mjLink.js';
 import * as store from '../state/store.js';
 import { getPresenceList, listOtherGmClients, subscribePresence } from '../state/presence.js';
@@ -147,6 +147,33 @@ export async function bootstrapGMApp(options = {}) {
   videoBackdrop.attach(canvas.parentElement, canvas);
   // J-11 : intérieur du rez-de-chaussée posé sur un habillage « toits » (base de la pile seulement).
   const overlayLayer = new BackgroundLayer({ invalidate: requestRender, resolveUrl: resoudreUrl });
+  // J-13 : vue toits de la base et emprise de ses bâtiments, quand la table est à un étage supérieur.
+  const roofLayer = new BackgroundLayer({ invalidate: requestRender, resolveUrl: resoudreUrl });
+  const roofMaskLayer = new BackgroundLayer({ invalidate: requestRender, resolveUrl: resoudreUrl });
+
+  /**
+   * Vrai quand la base de la pile se peint en vue toits (J-13) : la table est au-dessus d'elle,
+   * la variante active déclare ses toits, et l'image comme l'emprise sont lisibles. Un toit
+   * introuvable (404) rend faux : la pile s'affiche entière, comme avant, sans écran noir.
+   *
+   * @param {import('../core/types.js').Level[]} stack
+   * @returns {boolean}
+   */
+  function isRoofStack(stack) {
+    if (stack.length < 2) return false;
+    const base = stack[0];
+    const url = roofImageUrlFor(base);
+    const mask = roofMaskUrlFor(base);
+    if (!url || !mask) return false;
+    void roofLayer.load(url, { contextKey: base.id });
+    void roofMaskLayer.load(mask, { contextKey: base.id, crossOrigin: 'anonymous' });
+    return (
+      roofLayer.status !== 'error' &&
+      roofMaskLayer.status !== 'error' &&
+      roofLayer.getReadyImage() !== null &&
+      roofMaskLayer.getReadyImage() !== null
+    );
+  }
   const gridLayer = new GridLayer();
   const lightLayer = new LightLayer();
   const wallsLayer = new WallsLayer();
@@ -306,6 +333,8 @@ export async function bootstrapGMApp(options = {}) {
   function clearAllBackgroundFailures() {
     backgroundLayer.clearFailures();
     overlayLayer.clearFailures();
+    roofLayer.clearFailures();
+    roofMaskLayer.clearFailures();
     for (const layer of cutoutBackgroundLayers.values()) {
       layer.clearFailures();
     }
@@ -377,7 +406,8 @@ export async function bootstrapGMApp(options = {}) {
         return [activeLevel];
       }
     }
-    return resolved;
+    // J-13 : au-dessus de la base, les étages intermédiaires disparaissent sous leurs toits.
+    return isRoofStack(resolved) ? stackUnderRoofs(resolved) : resolved;
   }
 
   /**
@@ -390,6 +420,11 @@ export async function bootstrapGMApp(options = {}) {
    * @returns {boolean}
    */
   function isPointOccludedAbove(floorIndex, mapPos, stack, mapExtent) {
+    // J-13 : sous un toit de la base, un pion est caché et ne se saisit pas.
+    if (floorIndex === 0 && isRoofStack(stack)) {
+      const emprise = roofMaskLayer.getReadyImage();
+      if (emprise && isPointInCutoutImage(emprise, mapPos, mapExtent.width, mapExtent.height)) return true;
+    }
     for (let u = floorIndex + 1; u < stack.length; u++) {
       const cutoutImg = cutoutBackgroundLayers.get(stack[u].id)?.getReadyImage() ?? null;
       if (cutoutImg && isPointInCutoutImage(cutoutImg, mapPos, mapExtent.width, mapExtent.height)) {
@@ -1096,7 +1131,9 @@ export async function bootstrapGMApp(options = {}) {
     // couper la vidéo laisserait le fond animé de l'étage précédent seul à l'écran, en
     // lecture, sans grille ni pions. Pas un vide — pire : une carte orpheline.
     // En vue empilée, la vidéo de l'étage de base (`L0`) peut continuer d'animer la cour.
-    videoBackdrop.sync(baseLevel);
+    const roofed = isRoofStack(stack);
+    // J-13 : en vue toits, la base se peint en image fixe — jamais le fond animé de l'intérieur.
+    videoBackdrop.sync(roofed && baseLevel ? { ...baseLevel, videoUrl: null } : baseLevel);
     if (!activeLevel || !baseLevel) return;
 
     const currentActiveLevel = activeLevel;
@@ -1198,12 +1235,12 @@ export async function bootstrapGMApp(options = {}) {
           });
           cutoutDrawable = cutoutLayer.getPaintedImage();
         } else {
-          backgroundLayer.render(targetCtx, floorExtent.width, floorExtent.height, {
+          (floorIndex === 0 && roofed ? roofLayer : backgroundLayer).render(targetCtx, floorExtent.width, floorExtent.height, {
             role: 'gm',
             suppressed: videoBackdrop.active,
           });
           // J-11 : une découpe introuvable (404) ne pose rien — l'habillage s'affiche seul.
-          if (floorIndex === 0 && overlayLayer.status !== 'error') {
+          if (floorIndex === 0 && !roofed && overlayLayer.status !== 'error') {
             overlayLayer.render(targetCtx, floorExtent.width, floorExtent.height, {
               role: 'gm',
               transparent: true,
@@ -1360,10 +1397,17 @@ export async function bootstrapGMApp(options = {}) {
       tokens: () => {
         if (isCutoutFloor && !cutoutDrawable) return;
         lStart = typeof performance !== 'undefined' ? performance.now() : Date.now();
+        // J-13 : sous un toit de la base, le pion est caché — le toit est le fond, rien ne le couvre.
+        const floorTokens =
+          floorIndex === 0 && roofed
+            ? allTokens.filter(
+                (t) => t.levelId !== floorLevel.id || !isTokenOccludedAbove(0, t, floorGrid, stack, floorExtent)
+              )
+            : allTokens;
         const result = tokensLayer.render(
           targetCtx,
           floorGrid,
-          allTokens,
+          floorTokens,
           state.selectedTokenId,
           {
             role: 'gm',

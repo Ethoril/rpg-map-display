@@ -251,6 +251,20 @@ test('ordre Czepeku (15/12) : le RDC aligné devient la base, rien deviné si la
       ['toits-day-webm', 'Day (animé) — toits fermés', null, null],
     ]
   );
+  // J-13 : le toit de chaque variante de la base. Jour (moment day) → vue toits du jour ;
+  // habillages ouverts et fermés → leur propre image ; l'animé des toits garde son poster.
+  assert.deepEqual(
+    rdc.variants.map((/** @type {any} */ v) => [v.id, v.roofImageUrl ?? null]),
+    [
+      ['r', 'o.webp'],
+      ['dark', 'dk.webp'],
+      ['winter', 'w.webp'],
+      ['toits-o', 'o.webp'],
+      ['toits-dark', 'dk.webp'],
+      ['toits-winter', 'w.webp'],
+      ['toits-day-webm', 'o.webp'],
+    ]
+  );
   const ouvert = rdc.variants.find((/** @type {any} */ v) => v.id === 'winter');
   assert.equal(ouvert.imageUrl, 'w.webp', 'la version ouverte garde l’image de l’habillage');
   assert.equal(ouvert.moment, undefined, 'un habillage reste sans moment (J-10)');
@@ -395,6 +409,15 @@ test('J-3 mode uvtt-packs : multi-étages, variantes ZIP, découpes hors variant
   assert.equal(sombre.overlayNightImageUrl, undefined);
   assert.equal(pluie.imageUrl, rdc.variants.find((/** @type {any} */ v) => v.id === 'toits-rain').imageUrl);
   assert.equal(rdc.variants.find((/** @type {any} */ v) => v.id === 'toits-rain').label, 'Rain — toits fermés');
+  // J-13 : chaque variante jour / nuit de la base reçoit la vue toits de son moment (animée → animée).
+  const toitDe = (/** @type {string} */ id) => rdc.variants.find((/** @type {any} */ v) => v.id === id).roofImageUrl;
+  const imageDe = (/** @type {string} */ id) => rdc.variants.find((/** @type {any} */ v) => v.id === id).imageUrl;
+  assert.equal(toitDe('interior-floor-01-day'), imageDe('toits-original-day'));
+  assert.equal(toitDe('night'), imageDe('toits-night'));
+  assert.equal(toitDe('day-webm'), imageDe('toits-day-webm'));
+  assert.equal(toitDe('rain'), imageDe('toits-rain'));
+  assert.equal(toitDe('toits-rain'), imageDe('toits-rain'));
+  assert.notEqual(toitDe('interior-floor-01-day'), toitDe('night'));
   for (const nom of [pluie.overlayImageUrl, pluie.overlayNightImageUrl, sombre.overlayImageUrl]) {
     assert.ok(fs.existsSync(path.join(output, nom)), `découpe ${nom} écrite`);
   }

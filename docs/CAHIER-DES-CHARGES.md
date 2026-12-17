@@ -1292,6 +1292,11 @@ réécrit par `saveSnapshot` à chaque mutation.
 >   la pile — la découpe du RDC sur un habillage « toits ». Facultatifs (absents = aucune
 >   superposition), URL persistables, purement visuels ; la version de nuit est prise quand
 >   l'ambiance des autres étages est la nuit ; une découpe introuvable laisse l'habillage seul.
+> - **toits** (J-13, 17/12/2026) : une variante de la base d'une pile peut porter `roofImageUrl`,
+>   sa vue toits alignée. Quand la table est à un étage supérieur, la base se peint avec cette
+>   image et seul l'étage actif est posé dessus ; les pions de la base sous l'emprise de ses
+>   bâtiments (alpha de sa découpe) sont cachés et insaisissables. Facultatif (absent ou 404 = pile
+>   entière comme avant), URL persistable, purement visuel.
 
 ### Règles
 

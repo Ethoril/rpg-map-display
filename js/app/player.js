@@ -41,7 +41,7 @@ import {
   STACK_BELOW_DESATURATION_ALPHA,
   STACK_BELOW_VEIL_ALPHA,
 } from '../core/constants.js';
-import { isLinkedToken, resolveLevelStack, overlayImageUrlFor } from '../core/schema.js';
+import { isLinkedToken, resolveLevelStack, overlayImageUrlFor, roofImageUrlFor, roofMaskUrlFor, stackUnderRoofs } from '../core/schema.js';
 import {
   createNetworkStatus,
   connectSession,
@@ -343,6 +343,33 @@ export async function bootstrapPlayerApp(options = {}) {
   const backgroundLayer = new BackgroundLayer({ invalidate: requestRender, resolveUrl: resoudreUrl });
   // J-11 : intérieur du rez-de-chaussée posé sur un habillage « toits » (base de la pile seulement).
   const overlayLayer = new BackgroundLayer({ invalidate: requestRender, resolveUrl: resoudreUrl });
+  // J-13 : vue toits de la base et emprise de ses bâtiments, quand la table est à un étage supérieur.
+  const roofLayer = new BackgroundLayer({ invalidate: requestRender, resolveUrl: resoudreUrl });
+  const roofMaskLayer = new BackgroundLayer({ invalidate: requestRender, resolveUrl: resoudreUrl });
+
+  /**
+   * Vrai quand la base de la pile se peint en vue toits (J-13) : la table est au-dessus d'elle,
+   * la variante active déclare ses toits, et l'image comme l'emprise sont lisibles. Un toit
+   * introuvable (404) rend faux : la pile s'affiche entière, comme avant, sans écran noir.
+   *
+   * @param {import('../core/types.js').Level[]} stack
+   * @returns {boolean}
+   */
+  function isRoofStack(stack) {
+    if (stack.length < 2) return false;
+    const base = stack[0];
+    const url = roofImageUrlFor(base);
+    const mask = roofMaskUrlFor(base);
+    if (!url || !mask) return false;
+    void roofLayer.load(url, { contextKey: base.id });
+    void roofMaskLayer.load(mask, { contextKey: base.id, crossOrigin: 'anonymous' });
+    return (
+      roofLayer.status !== 'error' &&
+      roofMaskLayer.status !== 'error' &&
+      roofLayer.getReadyImage() !== null &&
+      roofMaskLayer.getReadyImage() !== null
+    );
+  }
   const videoBackdrop = new VideoBackdrop({
     resolveUrl: resoudreUrl,
     invalidate: requestRender,
@@ -409,6 +436,8 @@ export async function bootstrapPlayerApp(options = {}) {
   function clearAllBackgroundFailures() {
     backgroundLayer.clearFailures();
     overlayLayer.clearFailures();
+    roofLayer.clearFailures();
+    roofMaskLayer.clearFailures();
     for (const layer of cutoutBackgroundLayers.values()) {
       layer.clearFailures();
     }
@@ -478,7 +507,8 @@ export async function bootstrapPlayerApp(options = {}) {
         return [activeLevel];
       }
     }
-    return resolved;
+    // J-13 : au-dessus de la base, les étages intermédiaires disparaissent sous leurs toits.
+    return isRoofStack(resolved) ? stackUnderRoofs(resolved) : resolved;
   }
 
   /**
@@ -491,6 +521,11 @@ export async function bootstrapPlayerApp(options = {}) {
    * @returns {boolean}
    */
   function isPointOccludedAbove(floorIndex, mapPos, stack, mapExtent) {
+    // J-13 : sous un toit de la base, un pion est caché et ne se saisit pas.
+    if (floorIndex === 0 && isRoofStack(stack)) {
+      const emprise = roofMaskLayer.getReadyImage();
+      if (emprise && isPointInCutoutImage(emprise, mapPos, mapExtent.width, mapExtent.height)) return true;
+    }
     for (let u = floorIndex + 1; u < stack.length; u++) {
       const cutoutImg = cutoutBackgroundLayers.get(stack[u].id)?.getReadyImage() ?? null;
       if (cutoutImg && isPointInCutoutImage(cutoutImg, mapPos, mapExtent.width, mapExtent.height)) {
@@ -816,7 +851,9 @@ export async function bootstrapPlayerApp(options = {}) {
     // ⛔ **Avant** le retour anticipé. La frame a déjà fait `clearRect` : sortir ici sans
     // couper la vidéo laisserait le fond animé de l'étage précédent seul à l'écran, en
     // lecture, sans grille ni pions. Pas un vide — pire : une carte orpheline.
-    videoBackdrop.sync(baseLevel);
+    const roofed = isRoofStack(stack);
+    // J-13 : en vue toits, la base se peint en image fixe — jamais le fond animé de l'intérieur.
+    videoBackdrop.sync(roofed && baseLevel ? { ...baseLevel, videoUrl: null } : baseLevel);
     if (!activeLevel || !baseLevel) {
       undoStepButton.hidden = true;
       return;
@@ -924,12 +961,12 @@ export async function bootstrapPlayerApp(options = {}) {
           });
           cutoutDrawable = cutoutLayer.getPaintedImage();
         } else {
-          backgroundLayer.render(targetCtx, floorExtent.width, floorExtent.height, {
+          (floorIndex === 0 && roofed ? roofLayer : backgroundLayer).render(targetCtx, floorExtent.width, floorExtent.height, {
             role: 'players',
             suppressed: videoBackdrop.active,
           });
           // J-11 : une découpe introuvable (404) ne pose rien — l'habillage s'affiche seul.
-          if (floorIndex === 0 && overlayLayer.status !== 'error') {
+          if (floorIndex === 0 && !roofed && overlayLayer.status !== 'error') {
             overlayLayer.render(targetCtx, floorExtent.width, floorExtent.height, {
               role: 'players',
               transparent: true,
@@ -1069,10 +1106,17 @@ export async function bootstrapPlayerApp(options = {}) {
         if (isCutoutFloor && !cutoutDrawable) return;
         lStart = typeof performance !== 'undefined' ? performance.now() : Date.now();
         const visibleCanvas = getPlayerVisibleCanvas(floorLevel);
+        // J-13 : sous un toit de la base, le pion est caché — le toit est le fond, rien ne le couvre.
+        const floorTokens =
+          floorIndex === 0 && roofed
+            ? campaignTokens.filter(
+                (t) => t.levelId !== floorLevel.id || !isTokenOccludedAbove(0, t, floorGrid, stack, floorExtent)
+              )
+            : campaignTokens;
         const result = tokensLayer.render(
           targetCtx,
           floorGrid,
-          campaignTokens,
+          floorTokens,
           state.selectedTokenId,
           {
             role: 'players',

@@ -2229,6 +2229,10 @@ amendement doit passer par le mainteneur, pas de dépôt à dépôt.
 > 5. `extractCutoutAlphaMask` n'est **pas** un suspect du zoom : le masque est extrait une fois au
 >    premier tap puis mis en cache (`background.js` ~222) — à confirmer par la mesure seulement
 >    si le premier tap après un changement d'étage gèle.
+> 6. **Mise à jour du 17/12 (J-13)** : au-dessus du RDC, la pile ne dessine plus que la base (en
+>    vue toits, sans la superposition J-11) et l'étage actif ; les étages intermédiaires ne sont
+>    plus recomposés. Au 3ᵉ, on passe de 3 couches (+ superposition) à 2 : la charge **baisse**.
+>    Une image de toits et l'emprise du RDC s'ajoutent en mémoire. Non mesuré.
 
 > ## ✅ TRANCHÉ le 17/12/2026 — J-12 : vision des pions des étages supérieurs
 >
@@ -2238,3 +2242,15 @@ amendement doit passer par le mainteneur, pas de dépôt à dépôt.
 > fois, avec ceux du dessous ; le MJ bascule avec « Emmener la table », chaque étage garde son
 > exploré). Afficher automatiquement l'étage occupé, ou superposer la vision des étages du dessus,
 > a été jugé « très compliqué à gérer et source d'erreurs ». La vision plongeante reste au Lot 5.
+
+> ## ✅ TRANCHÉ le 17/12/2026 — J-13 : des toits sur les étages inférieurs
+>
+> Constat du mainteneur : au 3ᵉ, on voyait encore le 2ᵉ autour, sans comprendre qu'il était plus
+> bas. **Décision : remettre les toits.** Dès que la table est au-dessus du RDC, la base se peint
+> en **vue toits** et seul l'étage actif est posé dessus ; les étages intermédiaires disparaissent
+> sous leurs toits. Le toit suit l'état du RDC : l'image de l'habillage quand un habillage est
+> choisi, sinon la vue toits du moment (jour / nuit, le poster pour l'animé). Les pions du RDC
+> sous un toit sont cachés et insaisissables (règle D6-B), ceux de la cour restent visibles. Le fog
+> du RDC s'applique aux toits comme au reste de l'extérieur (accepté). Champ facultatif
+> `LevelVariant.roofImageUrl`, posé par `prepare-pack.mjs` à partir des vrais fichiers ; absent
+> ou introuvable (404) : la pile s'affiche entière, comme avant. Aucun événement réseau nouveau.
