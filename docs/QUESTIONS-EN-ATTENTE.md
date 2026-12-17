@@ -2254,3 +2254,12 @@ amendement doit passer par le mainteneur, pas de dépôt à dépôt.
 > du RDC s'applique aux toits comme au reste de l'extérieur (accepté). Champ facultatif
 > `LevelVariant.roofImageUrl`, posé par `prepare-pack.mjs` à partir des vrais fichiers ; absent
 > ou introuvable (404) : la pile s'affiche entière, comme avant. Aucun événement réseau nouveau.
+
+> ## ✅ TRANCHÉ le 17/12/2026 — J-14 : murs de l'étage actif côté MJ
+>
+> Constat : au 3ᵉ de *Heart of the Village*, des traits orange couraient sur les toits de tout le
+> village — les 133 murs que le fichier Czepeku de l'étage 3 répartit partout. **Décision du
+> mainteneur (option A) : côté MJ, un étage empilé ne trace ses murs que sur sa découpe** (un
+> segment est gardé si un de ses côtés touche l'étage, pour garder les murs de bord). Affichage
+> seul : la vision et le déplacement lisent toujours tous les murs, les données ne changent pas.
+> Les repères de porte du RDC sous un toit ne se tracent pas non plus (J-13).

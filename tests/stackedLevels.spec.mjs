@@ -483,6 +483,32 @@ async function waitForStackedVision(/** @type {import('@playwright/test').Page} 
     .toBe(true);
 }
 
+/**
+ * Pixels qui s'écartent de la couleur médiane dans une bande de 40 × 16 px autour d'un point de
+ * carte : un repère (mur, porte) tracé là. `vertical` : bande haute et étroite, pour un trait vertical.
+ * @param {import('@playwright/test').Page} page
+ * @param {number} mx
+ * @param {number} my
+ * @param {boolean} [vertical]
+ */
+async function compterTraits(page, mx, my, vertical = true) {
+  return page.evaluate(({ mx, my, vertical }) => {
+    const app = /** @type {any} */ (window).__RPG_APP__;
+    const canvas = /** @type {HTMLCanvasElement} */ (document.getElementById('board'));
+    const rect = canvas.getBoundingClientRect();
+    const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));
+    const sc = app.camera.mapToScreen({ x: mx, y: my });
+    const k = canvas.width / Math.max(1, rect.width);
+    const [w, h] = vertical ? [40, 16] : [16, 40];
+    const d = ctx.getImageData(Math.round(sc.screenX * k) - w / 2, Math.round(sc.screenY * k) - h / 2, w, h).data;
+    /** @type {number[][]} */
+    const px = [];
+    for (let i = 0; i < d.length; i += 4) px.push([d[i], d[i + 1], d[i + 2]]);
+    const med = [0, 1, 2].map((c) => px.map((p) => p[c]).sort((a, b) => a - b)[px.length >> 1]);
+    return px.filter((p) => Math.abs(p[0] - med[0]) + Math.abs(p[1] - med[1]) + Math.abs(p[2] - med[2]) > 60).length;
+  }, { mx, my, vertical });
+}
+
 /** Force une frame synchrone sur une page après changement visuel. */
 async function flushFrame(/** @type {import('@playwright/test').Page} */ page) {
   await page.evaluate(
@@ -796,6 +822,38 @@ test.describe('Lot 2 — Multi-étages empilés (Chantier C, D6-B & D7-A)', () =
     expect(
       await gm.evaluate(async () => (await import('../js/state/store.js')).getActiveLevel()?.id)
     ).toBe('etage-l1');
+    expect(erreurs).toEqual([]);
+    await context.close();
+  });
+
+  test('J-14 murs côté MJ : sur un étage empilé, ses murs ne se tracent que sur sa découpe', async ({ browser }) => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    await installerRoutesEmpilees(context);
+    const sessionId = `stack-murs-${Date.now()}`;
+    const snap = makeStackedSnapshot({ activeLevelId: 'etage-l1' });
+    const gm = await context.newPage();
+    /** @type {string[]} */
+    const erreurs = [];
+    gm.on('pageerror', (e) => erreurs.push(e.message));
+    await installBrowserTransport(gm, sessionId, snap);
+    await gm.goto(`/gm.html?session=${sessionId}`);
+    await waitForApp(gm);
+    await expect
+      .poll(async () => {
+        await flushFrame(gm);
+        const p = await readCellPixel(gm, 4.5, 2.5);
+        return p.r > 150 && p.b < 90;
+      }, { timeout: 10000 })
+      .toBe(true);
+    await flushFrame(gm);
+    // Le mur x = 2 de L1 court dans la cour, hors de la découpe : plus de trait.
+    expect(await compterTraits(gm, 200, 450), 'mur de L1 hors découpe').toBe(0);
+    // Le mur x = 5 de L1 (pièce Est) est sur la découpe : toujours tracé.
+    expect(await compterTraits(gm, 500, 400), 'mur de L1 sur la découpe').toBeGreaterThan(10);
+    // Affichage seulement : la donnée ne change pas.
+    expect(
+      await gm.evaluate(async () => (await import('../js/state/store.js')).getCampaign()?.levels.find((l) => l.id === 'etage-l1')?.walls.length)
+    ).toBe(2);
     expect(erreurs).toEqual([]);
     await context.close();
   });

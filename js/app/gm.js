@@ -435,6 +435,40 @@ export async function bootstrapGMApp(options = {}) {
   }
 
   /**
+   * Segments de murs qui touchent la découpe d'un étage empilé (J-14) : un segment est gardé si
+   * un point pris de part et d'autre de son milieu (un quart de case) est sur la découpe — un mur
+   * de bord d'étage reste donc tracé. Les polylignes sont rendues segment par segment.
+   *
+   * @param {import('../core/types.js').CellPoint[][]} walls
+   * @param {import('../grid/GridAdapter.js').GridAdapter} grid
+   * @param {HTMLImageElement} cutout
+   * @param {{ width: number, height: number }} extent
+   * @returns {import('../core/types.js').CellPoint[][]}
+   */
+  function wallsOnCutout(walls, grid, cutout, extent) {
+    /** @type {import('../core/types.js').CellPoint[][]} */
+    const kept = [];
+    for (const wall of walls) {
+      for (let i = 0; i + 1 < wall.length; i++) {
+        const p = wall[i];
+        const q = wall[i + 1];
+        const dx = q.cellX - p.cellX;
+        const dy = q.cellY - p.cellY;
+        const len = Math.hypot(dx, dy) || 1;
+        const mx = (p.cellX + q.cellX) / 2;
+        const my = (p.cellY + q.cellY) / 2;
+        const nx = (-dy / len) * 0.25;
+        const ny = (dx / len) * 0.25;
+        const onCutout = [1, -1].some((sgn) =>
+          isPointInCutoutImage(cutout, grid.mapFromCellPoint({ cellX: mx + sgn * nx, cellY: my + sgn * ny }), extent.width, extent.height)
+        );
+        if (onCutout) kept.push([p, q]);
+      }
+    }
+    return kept;
+  }
+
+  /**
    * Teste si un pion d'un étage inférieur est intégralement occulté par un étage supérieur (D6-B).
    *
    * @param {number} floorIndex
@@ -1295,7 +1329,13 @@ export async function bootstrapGMApp(options = {}) {
         if (!isTop || (isCutoutFloor && !cutoutDrawable)) return;
         lStart = typeof performance !== 'undefined' ? performance.now() : Date.now();
         const draft = gmPanel?.wallEditor?.isArmed() ? gmPanel.wallEditor.getDraft() : null;
-        wallsLayer.render(targetCtx, floorGrid, floorLevel, draft, camera.zoom);
+        // J-14 : un étage empilé ne trace ses murs que sur sa découpe — affichage seul, la vision
+        // et le déplacement lisent toujours tous les murs.
+        const cutoutImg = isCutoutFloor ? (cutoutLayer?.getReadyImage() ?? null) : null;
+        const wallsLevel = cutoutImg
+          ? { ...floorLevel, walls: wallsOnCutout(floorLevel.walls, floorGrid, cutoutImg, floorExtent) }
+          : floorLevel;
+        wallsLayer.render(targetCtx, floorGrid, wallsLevel, draft, camera.zoom);
         layerDurations.walls += (typeof performance !== 'undefined' ? performance.now() : Date.now()) - lStart;
       },
       portals: () => {
