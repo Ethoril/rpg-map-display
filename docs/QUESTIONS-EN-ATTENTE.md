@@ -2200,3 +2200,32 @@ amendement doit passer par le mainteneur, pas de dépôt à dépôt.
 >   RDC inchangés ; découpe introuvable = habillage seul. Champs facultatifs
 >   `LevelVariant.overlayImageUrl` / `overlayNightImageUrl`, choix isolé dans
 >   `overlayImageUrlFor` (`js/core/schema.js`).
+
+> ## ⚠ OUVERT le 17/12/2026 — lenteurs constatées sur la pile empilée (à mesurer, rien corrigé)
+>
+> **Constaté par le mainteneur à la table, 17/12/2026**, sur *Heart of the Village* (pilote Lot A,
+> qualité 80, 3 étages empilés — RDC, étages 2 et 3 — plus la superposition J-11 des intérieurs
+> sur un habillage, soit 4 couches d'image) :
+> - **côté MJ, sur un PC puissant** : ça « lague », avec des **gels pendant le zoom / dézoom** ;
+> - **côté tablette (Tab S9 FE)** : **temps de chargement d'image quand on change d'étage** dans
+>   le sélecteur, puis **retards et gels pendant les zooms**.
+>
+> **Aucune mesure n'est faite, aucun critère n'est coché.** Les pistes ci-dessous sont des
+> hypothèses lues dans le code, à départager par la mesure (`tests/mesures/`, hors porte) :
+> 1. **Taille des images** : chaque couche fait 33 × 46 cases à 140 px, soit 4 620 × 6 440 px
+>    (29,8 Mpx, ~119 Mio décodée en RGBA). La pile avec superposition en garde jusqu'à 4 en
+>    mémoire (~480 Mio) ; sur tablette c'est le terrain du redécodage déjà mesuré au chantier N
+>    (fond seul : ~1,1 s). Fichiers webp q80 : 1,8 Mo (découpe RDC) à 5,9 Mo (habillage hiver).
+> 2. **Recomposition de toute la pile à chaque image** pendant le zoom (`js/app/player.js` ~880,
+>    `js/app/gm.js` ~1150) : pour chaque étage découpé, effacement du tampon `stackScratch` à la
+>    taille du viewport, `drawImage` pleine taille de la découpe, grille en `source-atop`,
+>    lumière et fog de l'étage, puis composition sur la scène ; plus le voile D7-A côté MJ. Le
+>    coût croît avec le nombre d'étages au-dessus de la base, sans cache entre deux images.
+> 3. **Superposition J-11** : un `drawImage` pleine taille de plus sur la base à chaque image.
+> 4. **Images des autres étages non préchargées** : seules les couches de la pile courante sont
+>    chargées (`backgroundLayer.load`, `getCutoutLayer(...).load`) ; changer d'étage déclenche le
+>    téléchargement et le décodage (chemin « froid » de `BackgroundLayer`, `image.decode()`), d'où
+>    l'attente constatée au changement d'étage.
+> 5. `extractCutoutAlphaMask` n'est **pas** un suspect du zoom : le masque est extrait une fois au
+>    premier tap puis mis en cache (`background.js` ~222) — à confirmer par la mesure seulement
+>    si le premier tap après un changement d'étage gèle.
