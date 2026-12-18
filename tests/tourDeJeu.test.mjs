@@ -739,3 +739,35 @@ test('bondZoneFor recule du mouvement déjà parcouru, sans trou entre la zone e
   // Mouvement entièrement consommé : plus d’anneau du tout.
   assert.equal(bondZoneFor(pion, level, 16), null, 'Bond épuisé : aucun anneau');
 });
+
+test('boutonsPorte : une porte hors grille qui passe par le centre de la case voisine a son bouton, comme elle bloque le pas (porte 18 du RDC de Heart of the Village, 18/12/2026)', () => {
+  // Géométrie relevée dans le pack Czepeku : (23.94, 11.44) → (25.06, 11.56). La porte coupe la
+  // case (24, 11) en son milieu : le pas (24, 12) → (24, 11) aboutit SUR la porte. Le déplacement
+  // le tient pour bloqué (`computeBlockedEdges`, contact compris) ; le bouton doit suivre la même
+  // géométrie, sinon la porte ne s'ouvre de nulle part.
+  const level = createLevel({
+    id: 'lvl-porte-hors-grille',
+    pxPerCell: 140,
+    widthCells: 33,
+    heightCells: 46,
+    grid: { type: 'square', offsetX: 0, offsetY: 0 },
+  });
+  const portal = {
+    id: 'portal-18',
+    a: { cellX: 23.9375, cellY: 11.4375 },
+    b: { cellX: 25.0625, cellY: 11.5625 },
+    state: /** @type {'closed'} */ ('closed'),
+    freestanding: false,
+  };
+  const lvl = { ...level, portals: [portal] };
+  const grid = gridFor(lvl);
+  for (const cell of [{ a: 24, b: 12 }, { a: 24, b: 10 }]) {
+    const pj = makeLinkedPc({ id: `pj-${cell.b}`, levelId: lvl.id, cell });
+    const btns = boutonsPorte(grid, lvl, [pj], { zoom: 1, turn: null });
+    assert.equal(btns.length, 1, `PJ en (${cell.a}, ${cell.b}) : un bouton attendu`);
+    assert.equal(btns[0].portalId, 'portal-18');
+  }
+  // Une case qui n'y touche pas n'en a pas.
+  const loin = makeLinkedPc({ id: 'pj-loin', levelId: lvl.id, cell: { a: 24, b: 13 } });
+  assert.equal(boutonsPorte(grid, lvl, [loin], { zoom: 1, turn: null }).length, 0);
+});

@@ -26,8 +26,8 @@ import { isPlayerManipulableToken } from '../../input/tokenHit.js';
 const DOOR_BUTTON_SCREEN_PX = 44;
 
 /**
- * Teste le croisement strict du segment `[a1, a2]` avec `[b1, b2]` en unités carte.
- * Retourne les paramètres `(u, t)` dans `]0, 1[` s'ils se croisent franchement, `null` sinon.
+ * Teste le croisement du segment `[a1, a2]` avec `[b1, b2]` en unités carte, contact aux
+ * extrémités compris (comme `computeBlockedEdges`). Retourne `(u, t)` dans `[0, 1]`, `null` sinon.
  *
  * @param {MapPoint} a1 @param {MapPoint} a2 @param {MapPoint} b1 @param {MapPoint} b2
  * @returns {{ u: number, t: number }|null}
@@ -43,7 +43,11 @@ function strictSegmentCrossing(a1, a2, b1, b2) {
   const qy = b1.y - a1.y;
   const u = (qx * sy - qy * sx) / denom;
   const t = (qx * ry - qy * rx) / denom;
-  if (u > 1e-6 && u < 1 - 1e-6 && t > 1e-6 && t < 1 - 1e-6) {
+  // Contact compris (18/12/2026) : une porte hors grille qui passe par le centre d'une case
+  // (Czepeku, porte 18 de Heart of the Village) bloque le pas qui y aboutit — `computeBlockedEdges`
+  // compte le contact. En strict, ce pas n'aurait offert aucun bouton : porte bloquante et
+  // inouvrable. Les portes de coin restent écartées par le filtre des diagonales.
+  if (u >= -1e-6 && u <= 1 + 1e-6 && t >= -1e-6 && t <= 1 + 1e-6) {
     return { u, t };
   }
   return null;
