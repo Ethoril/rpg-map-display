@@ -198,25 +198,35 @@ const probe = {
     layer.render(context, 120, 80, { role: 'gm' });
     const invalidationsApresFroid = invalidations;
 
-    // 2. Le décodage se résout, ce qui invalide une fois et réveille la boucle.
-    if (layer.image && typeof layer.image.decode === 'function') {
-      try {
-        await layer.image.decode();
-      } catch {}
+    // 2. Lot 2 : les niveaux de pyramide se décodent hors fil. Chaque arrivée qui change le niveau
+    //    tracé invalide une fois : la doublure ⅛ si elle arrive d'abord, puis le niveau qui couvre
+    //    l'écran. L'ordre d'arrivée dépend de la file : on attend que le compte se stabilise.
+    const limite = performance.now() + 10_000;
+    let stable = -1;
+    while (performance.now() < limite) {
+      await new Promise((r) => setTimeout(r, 300));
+      if (invalidations === stable && invalidations >= 2) break;
+      stable = invalidations;
     }
-    await new Promise((r) => setTimeout(r, 20));
+    const invalidationsNiveau = invalidations;
+    // Les autres niveaux arrivent en arrière-plan : ils ne changent pas ce qui se trace, donc
+    // n'invalident pas — pas de boucle.
+    await new Promise((r) => setTimeout(r, 300));
 
-    // 3. La frame suivante est chaude et peint net, sans avoir avancé l'horloge : c'est la
-    //    résolution du décodage qui a rendu l'état chaud, pas le temps qui passe.
+    // 3. La frame suivante peint net, sans avoir avancé l'horloge : c'est l'arrivée du niveau qui
+    //    l'a permis, pas le temps qui passe.
     resetCanvas(120, 80);
     layer.render(context, 120, 80, { role: 'gm' });
     const pixels = context.getImageData(0, 0, 120, 80).data;
+    const peinte = /** @type {any} */ (layer.getPaintedImage());
 
     return {
       status: layer.status,
       invalidations,
       loadInvalidations,
       invalidationsApresFroid,
+      invalidationsNiveau,
+      peinte: peinte ? `${peinte.constructor?.name}:${peinte.width}x${peinte.height}` : null,
       center: pixelAt(120, 80, pixels, 60, 40),
     };
   },

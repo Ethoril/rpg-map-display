@@ -1239,7 +1239,6 @@ test.describe('Lot 2 — Multi-étages empilés (Chantier C, D6-B & D7-A)', () =
           img.src = url;
         });
       const a = /** @type {HTMLImageElement} */ (await charger());
-      const b = /** @type {HTMLImageElement} */ (await charger());
       const synchrone = bg.extractCutoutAlphaMask(a);
 
       // Espions : ce que la préparation hors fil trace et décode sur le fil principal.
@@ -1261,8 +1260,15 @@ test.describe('Lot 2 — Multi-étages empilés (Chantier C, D6-B & D7-A)', () =
       };
       window.createImageBitmap = /** @type {any} */ (espion);
       let horsFil;
+      /** @type {HTMLImageElement|null} */
+      let b = null;
       try {
-        horsFil = await bg.prepareCutoutAlphaMask(b, url);
+        // Lot 2 : l'image chargée par une couche — un seul téléchargement, d'où sort le niveau
+        // de pyramide qui porte le masque.
+        const couche = new bg.BackgroundLayer({});
+        await couche.load(url, { crossOrigin: 'anonymous' });
+        b = couche.image;
+        horsFil = b ? await bg.prepareCutoutAlphaMask(b) : null;
       } finally {
         CanvasRenderingContext2D.prototype.drawImage = drawImage;
         window.createImageBitmap = createImageBitmapNatif;
@@ -1311,10 +1317,11 @@ test.describe('Lot 2 — Multi-étages empilés (Chantier C, D6-B & D7-A)', () =
     expect(r.synchrone && r.horsFil, JSON.stringify(r)).toBe(true);
     console.log(`O3 : ${r.ecarts} écarts au seuil sur ${r.total} pixels de masque, ${r.horsBord} hors bord`);
     expect(r.tailles).toEqual([512, 341, 512, 341]);
-    // Hors fil : les octets décodés et réduits par `createImageBitmap(blob)`, seule la petite image
-    // tracée — jamais l'élément <img> pleine taille.
+    // Hors fil : les octets décodés et réduits par `createImageBitmap(blob)` au plus petit niveau
+    // qui couvre le masque (½ de 1500 × 1000 : 750 × 500), seul ce niveau tracé — jamais l'élément
+    // <img> pleine taille, et une seule lecture des octets.
     expect(r.decodages).toEqual(['blob']);
-    expect(r.traces).toEqual(['ImageBitmap:512x341']);
+    expect(r.traces).toEqual(['ImageBitmap:750x500']);
     expect(r.servi).toBe(true);
     // Le même masque, au bord près.
     expect(r.horsBord, `${r.ecarts} écarts, dont hors bord`).toBe(0);
@@ -1337,8 +1344,9 @@ test.describe('Lot 2 — Multi-étages empilés (Chantier C, D6-B & D7-A)', () =
 
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     await installerRoutesEmpilees(context);
-    // ⛔ Le masque hors fil de l'emprise ne sera JAMAIS prêt : ses octets relus par `fetch` sont
-    // refusés. L'élément <img>, lui, se charge. C'est le cas que le chemin synchrone doit couvrir.
+    // ⛔ Le masque hors fil de l'emprise ne sera JAMAIS prêt : ses octets (`fetch`) sont refusés.
+    // Lot 2 : l'élément <img> la charge alors lui-même (repli), sans pyramide ni masque préparé.
+    // C'est le cas que le chemin synchrone doit couvrir.
     await context.route('**/maps/generated/stack-l0-emprise.png', (route) =>
       route.request().resourceType() === 'fetch' ? route.abort() : route.fallback()
     );
@@ -1382,19 +1390,23 @@ test.describe('Lot 2 — Multi-étages empilés (Chantier C, D6-B & D7-A)', () =
     await Promise.all([gm.goto(`/gm.html?session=${sessionId}`), player.goto(`/player.html?session=${sessionId}`)]);
     await Promise.all([waitForApp(gm), waitForApp(player)]);
 
-    // 1. Au RDC, la pile entière se précharge : toits, emprise, découpes des étages 1 et 2.
+    // 1. Au RDC, la pile entière se précharge : toits, emprise, découpes des étages 1 et 2. Lot 2 :
+    //    une lecture des octets par image ; l'emprise, refusée, repasse par l'élément.
     const pile = ['stack-l0-toits.png', 'stack-l0-emprise.png', 'stack-l1-cutout-day.png', 'stack-l2-cutout.png'];
     for (const page of [gm, player]) {
       await expect
         .poll(() => {
           const journal = requetes.get(page) ?? [];
-          return pile.filter((u) => journal.some((j) => j.url === u && j.type === 'image' && j.fin === 'ok'));
+          return pile.filter((u) => journal.some((j) => j.url === u && j.fin === 'ok'));
         }, { timeout: 10000 })
         .toEqual(pile);
-      // Le masque hors fil de l'emprise a bien été tenté, et refusé.
+      // Les octets de l'emprise ont bien été demandés, et refusés ; l'élément l'a chargée.
       await expect
-        .poll(() => (requetes.get(page) ?? []).some((j) => j.url === 'stack-l0-emprise.png' && j.type === 'fetch' && j.fin === 'echec'), { timeout: 10000 })
-        .toBe(true);
+        .poll(() => {
+          const journal = (requetes.get(page) ?? []).filter((j) => j.url === 'stack-l0-emprise.png');
+          return journal.map((j) => `${j.type}:${j.fin}`);
+        }, { timeout: 10000 })
+        .toEqual(['fetch:echec', 'image:ok']);
     }
 
     // 2. Chaque image peinte après la bascule est relevée : pixels cyan du PNJ sous le toit de
@@ -1448,9 +1460,8 @@ test.describe('Lot 2 — Multi-étages empilés (Chantier C, D6-B & D7-A)', () =
     }
 
     for (const [page, nom] of /** @type {[import('@playwright/test').Page, string][]} */ ([[gm, 'MJ'], [player, 'joueurs']])) {
-      // O4 : rien n'a été demandé au réseau pour peindre le 2e étage.
-      const images = (requetes.get(page) ?? []).filter((j) => j.type === 'image');
-      expect(images, `${nom} : images demandées au changement d’étage`).toEqual([]);
+      // O4 : rien n'a été demandé au réseau pour peindre le 2e étage — aucun type de requête.
+      expect(requetes.get(page) ?? [], `${nom} : requêtes au changement d’étage`).toEqual([]);
       // O3 : sous le toit, le PNJ n'apparaît sur AUCUNE image, dès la première — le masque hors fil
       // n'existe pas, c'est le chemin synchrone qui le cache.
       const releves = await page.evaluate(() => /** @type {any} */ (window).__apresBascule);
@@ -1458,7 +1469,8 @@ test.describe('Lot 2 — Multi-étages empilés (Chantier C, D6-B & D7-A)', () =
       const premiere = releves[0].annexe;
       expect(premiere[1] > premiere[0] + 40, `${nom} : la première image est déjà en vue toits, pas la cour (${premiere})`).toBe(false);
       expect(releves.map((/** @type {any} */ x) => x.cyan), `${nom} : pixels du PNJ sous le toit, image par image`).toEqual(releves.map(() => 0));
-      // O2 : aucune doublure n'a été tirée d'un élément <img>.
+      // O2 : aucune doublure n'a été tirée d'un élément <img> — pas même celle de l'emprise en
+      // repli, qui n'est jamais tracée (lot 2).
       const sources = await page.evaluate(() => /** @type {any} */ (window).__sourcesBitmap);
       expect(sources, `${nom} : sources de createImageBitmap`).not.toContain('img');
       expect(sources, `${nom} : sources de createImageBitmap`).toContain('blob');
@@ -1466,4 +1478,230 @@ test.describe('Lot 2 — Multi-étages empilés (Chantier C, D6-B & D7-A)', () =
     expect(erreurs).toEqual([]);
     await context.close();
   });
+
+  // ── Lot 2 des lenteurs de rendu : pyramide d'ImageBitmap, un seul téléchargement ────────────
+
+  test('Lot 2 — un seul téléchargement par image de la pile, tous types de requête confondus, et jamais l’élément <img> tracé', async ({
+    browser,
+  }) => {
+    const snap = makeToitsSnapshot('ext-l0');
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    await installerRoutesEmpilees(context);
+    await context.addInitScript(espionnerTracesCarte);
+    const sessionId = `stack-lot2-requetes-${Date.now()}`;
+    const gm = await context.newPage();
+    const player = await context.newPage();
+    /** @type {string[]} */
+    const erreurs = [];
+    /** @type {Map<import('@playwright/test').Page, Map<string, string[]>>} */
+    const requetes = new Map();
+    for (const [page, nom] of /** @type {[import('@playwright/test').Page, string][]} */ ([[gm, 'gm'], [player, 'player']])) {
+      page.on('pageerror', (e) => erreurs.push(`${nom}: ${e.message}`));
+      /** @type {Map<string, string[]>} */
+      const parUrl = new Map();
+      requetes.set(page, parUrl);
+      // Toute requête vers une image de carte, quel que soit son type (fetch, image, autre).
+      await page.route('**/maps/generated/*.png', (route) => {
+        const url = route.request().url().split('/').pop() ?? '';
+        parUrl.set(url, [...(parUrl.get(url) ?? []), route.request().resourceType()]);
+        return route.fallback();
+      });
+    }
+    await installBrowserTransport(gm, sessionId, snap);
+    await installBrowserTransport(player, sessionId, snap);
+    await Promise.all([gm.goto(`/gm.html?session=${sessionId}`), player.goto(`/player.html?session=${sessionId}`)]);
+    await Promise.all([waitForApp(gm), waitForApp(player)]);
+
+    const pile = ['stack-l0.png', 'stack-l0-toits.png', 'stack-l0-emprise.png', 'stack-l1-cutout-day.png', 'stack-l2-cutout.png'];
+    // Ouverture, puis premier passage à chaque étage, des deux côtés.
+    for (const niveau of ['ext-l0', 'etage-l2', 'etage-l1', 'ext-l0', 'etage-l2']) {
+      for (const page of [gm, player]) {
+        const depuis = await page.evaluate(async (id) => {
+          const store = await import('../js/state/store.js');
+          const n = /** @type {any} */ (window).__tracesCarte.length;
+          store.selectLevel(id);
+          return n;
+        }, niveau);
+        // Cet étage est peint par la pyramide — fond ET découpe — avant de passer au suivant.
+        await expect
+          .poll(async () => {
+            await flushFrame(page);
+            return page.evaluate(
+              (n) => new Set(/** @type {any} */ (window).__tracesCarte.slice(n).filter((/** @type {any} */ t) => t.kind === 'bitmap').map((/** @type {any} */ t) => t.toile)).size,
+              depuis
+            );
+          }, { timeout: 10000 })
+          .toBeGreaterThanOrEqual(niveau === 'ext-l0' ? 1 : 2);
+      }
+    }
+    for (const page of [gm, player]) {
+      await expect
+        .poll(() => pile.filter((u) => (requetes.get(page)?.get(u)?.length ?? 0) > 0), { timeout: 10000 })
+        .toEqual(pile);
+    }
+
+    for (const [page, nom] of /** @type {[import('@playwright/test').Page, string][]} */ ([[gm, 'MJ'], [player, 'joueurs']])) {
+      const parUrl = requetes.get(page) ?? new Map();
+      for (const [url, types] of parUrl) {
+        expect(types, `${nom} : ${url} demandée une fois, et par ses octets`).toEqual(['fetch']);
+      }
+      const traces = await page.evaluate(() => /** @type {any} */ (window).__tracesCarte);
+      expect(traces.filter((/** @type {any} */ t) => t.kind === 'img'), `${nom} : élément <img> tracé`).toEqual([]);
+    }
+    expect(erreurs).toEqual([]);
+    await context.close();
+  });
+
+  test('Lot 2 — à chaque zoom, le plus petit niveau de la pyramide qui couvre l’écran ; pleine taille au-delà de 1:1 ; jamais l’élément <img>', async ({
+    browser,
+  }) => {
+    // Fixture dédiée, assez grande pour que les niveaux diffèrent : damier de 2400 × 1920 sur une
+    // carte de 1000 × 800 px carte.
+    const W = 2400;
+    const H = 1920;
+    const png = makeRgbaPng(W, H, (x, y) => (((x >> 6) + (y >> 6)) % 2 ? [200, 120, 40, 255] : [40, 90, 200, 255]));
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    await context.route('**/maps/generated/lot2-grande.png', (route) => route.fulfill({ body: png, contentType: 'image/png' }));
+    await context.addInitScript(espionnerTracesCarte);
+    const snap = snapshotUnNiveau('maps/generated/lot2-grande.png');
+    const sessionId = `lot2-zoom-${Date.now()}`;
+    const gm = await context.newPage();
+    const player = await context.newPage();
+    /** @type {string[]} */
+    const erreurs = [];
+    for (const page of [gm, player]) page.on('pageerror', (e) => erreurs.push(e.message));
+    await installBrowserTransport(gm, sessionId, snap);
+    await installBrowserTransport(player, sessionId, snap);
+    await Promise.all([gm.goto(`/gm.html?session=${sessionId}`), player.goto(`/player.html?session=${sessionId}`)]);
+    await Promise.all([waitForApp(gm), waitForApp(player)]);
+
+    for (const [page, nom] of /** @type {[import('@playwright/test').Page, string][]} */ ([[gm, 'MJ'], [player, 'joueurs']])) {
+      // Les quatre niveaux décodés : l'image affichée les reçoit tous.
+      await expect
+        .poll(async () => {
+          await flushFrame(page);
+          return page.evaluate(async () => (await import('../js/render/layers/background.js')).decodedImageMemory().bitmaps);
+        }, { timeout: 15000 })
+        .toBeGreaterThanOrEqual(4);
+      /** @type {{ zoom: number, need: number, w: number, attendu: number }[]} */
+      const releves = [];
+      for (const zoom of [0.2, 0.6, 1.2, 3]) {
+        await page.evaluate((z) => /** @type {any} */ (window).__RPG_APP__.camera.setZoom(z), zoom);
+        await flushFrame(page);
+        const t = await page.evaluate(() => /** @type {any} */ (window).__tracesCarte.at(-1));
+        expect(t.kind, `${nom} ×${zoom} : un ImageBitmap`).toBe('bitmap');
+        const need = (t.k * t.dw) / W;
+        const echelle = need > 0.5 ? 1 : [0.125, 0.25, 0.5].find((s) => s >= need * (1 - 1e-6)) ?? 1;
+        releves.push({ zoom, need, w: t.w, attendu: Math.round(W * echelle) });
+      }
+      console.log(`Lot 2 ${nom} : ${JSON.stringify(releves)}`);
+      for (const r of releves) {
+        expect(r.w, `${nom} ×${r.zoom} (échelle écran ${r.need.toFixed(3)}) : le plus petit niveau qui couvre`).toBe(r.attendu);
+        expect(r.w >= r.need * W * 0.99 || r.w === W, `${nom} ×${r.zoom} : net`).toBe(true);
+      }
+      expect(releves.some((r) => r.need > 1 && r.w === W), `${nom} : au-delà de 1:1, la pleine taille`).toBe(true);
+      expect(new Set(releves.map((r) => r.w)).size, `${nom} : plusieurs niveaux servis`).toBeGreaterThanOrEqual(3);
+      const traces = await page.evaluate(() => /** @type {any} */ (window).__tracesCarte);
+      expect(traces.filter((/** @type {any} */ t) => t.kind === 'img'), `${nom} : élément <img> tracé`).toEqual([]);
+    }
+    expect(erreurs).toEqual([]);
+    await context.close();
+  });
+
+  test('Lot 2 — octets refusés (CORS, pack sans en-tête) : repli sur l’élément <img>, la carte s’affiche comme avant', async ({ browser }) => {
+    const png = makeRgbaPng(200, 160, () => [200, 120, 40, 255]);
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    /** @type {string[]} */
+    const types = [];
+    await context.route('**/maps/generated/lot2-repli.png', (route) => {
+      types.push(route.request().resourceType());
+      return route.request().resourceType() === 'fetch' ? route.abort() : route.fulfill({ body: png, contentType: 'image/png' });
+    });
+    await context.addInitScript(espionnerTracesCarte);
+    const snap = snapshotUnNiveau('maps/generated/lot2-repli.png');
+    const sessionId = `lot2-repli-${Date.now()}`;
+    // Vue MJ : sans pion, la vue joueurs est toute sous le brouillard et ne montre aucun pixel de carte.
+    const gm = await context.newPage();
+    /** @type {string[]} */
+    const erreurs = [];
+    gm.on('pageerror', (e) => erreurs.push(e.message));
+    await installBrowserTransport(gm, sessionId, snap);
+    await gm.goto(`/gm.html?session=${sessionId}`);
+    await waitForApp(gm);
+
+    // La carte orange est peinte, par l'élément lui-même (chemin d'avant), une fois décodée.
+    await expect
+      .poll(async () => {
+        await flushFrame(gm);
+        const p = await readCellPixel(gm, 5.5, 4.5);
+        // Orange (200, 120, 40) sous le voile de brouillard du MJ, qui en garde à peu près la moitié.
+        return p.r > 80 && p.g > 0.4 * p.r && p.g < 0.8 * p.r && p.b < 0.5 * p.g;
+      }, { timeout: 10000 })
+      .toBe(true);
+    const traces = await gm.evaluate(() => /** @type {any} */ (window).__tracesCarte);
+    expect(traces.some((/** @type {any} */ t) => t.kind === 'img' && t.src.endsWith('/maps/generated/lot2-repli.png')), 'l’élément tracé').toBe(true);
+    expect(types, 'les octets refusés, puis l’élément').toEqual(['fetch', 'image']);
+    expect(erreurs).toEqual([]);
+    await context.close();
+  });
 });
+
+/**
+ * Script d'init : relève chaque `drawImage` d'une carte — `ImageBitmap` ou élément `<img>` — sur la
+ * toile `#board` ET sur le tampon des étages empilés (même taille qu'elle), avec la largeur de la
+ * source, la largeur tracée et l'échelle de la transformation. Les petites toiles de travail
+ * (masques d'occlusion, vision, brouillard) ne sont pas relevées.
+ */
+function espionnerTracesCarte() {
+  const natif = CanvasRenderingContext2D.prototype.drawImage;
+  /** @type {any[]} */
+  const traces = [];
+  /** @type {any} */ (window).__tracesCarte = traces;
+  /** @this {CanvasRenderingContext2D} @param {any} source @param {any[]} reste */
+  CanvasRenderingContext2D.prototype.drawImage = function (source, ...reste) {
+    const carte = source instanceof ImageBitmap || source instanceof HTMLImageElement;
+    const board = /** @type {HTMLCanvasElement|null} */ (document.getElementById('board'));
+    const toile = this.canvas === board ? 'board' : board && this.canvas.width === board.width && this.canvas.height === board.height ? 'tampon' : '';
+    if (carte && reste.length >= 4 && toile) {
+      const t = this.getTransform();
+      traces.push({
+        toile,
+        kind: source instanceof ImageBitmap ? 'bitmap' : 'img',
+        w: source instanceof HTMLImageElement ? source.naturalWidth : source.width,
+        dw: reste[2],
+        k: Math.hypot(t.a, t.b),
+        src: source instanceof HTMLImageElement ? source.src : '',
+      });
+    }
+    return /** @type {any} */ (natif).call(this, source, ...reste);
+  };
+}
+
+/**
+ * Séance à un seul étage de 10 × 8 cases de 100 px, fond `imageUrl`, sans pion.
+ * @param {string} imageUrl
+ */
+function snapshotUnNiveau(imageUrl) {
+  return {
+    campaign: {
+      schemaVersion: 2,
+      campaignId: 'c-lot2-pyramide',
+      name: 'Lot 2 pyramide',
+      levels: [
+        {
+          id: 'rdc', name: 'RDC', order: 0, imageUrl, videoUrl: null,
+          animatedOverlays: [], pxPerCell: 100, widthCells: 10, heightCells: 8,
+          grid: { type: 'square', offsetX: 0, offsetY: 0, color: '#000000', opacity: 0.05, visible: true },
+          terrainCost: null, walls: [], portals: [], lights: [], ambient: { level: 1, baked: false },
+        },
+      ],
+      links: [],
+      tokens: [],
+      templates: [],
+      settings: {},
+    },
+    activeLevelId: 'rdc',
+    selectedTokenId: null,
+    activeHandout: null,
+  };
+}

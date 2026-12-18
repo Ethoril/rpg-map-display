@@ -707,15 +707,15 @@ test('G-3 — « Ajouter étage » donne le même bilan', async ({ page }) => {
 // réessayez le chargement », mais l'échec restait en cache — charger de nouveau la même carte le
 // rendait aussitôt, sans requête, jusqu'au rechargement de l'onglet. « Charger » doit retenter.
 test('E-1 — « Charger » de nouveau une carte dont le fond a échoué retente le fond', async ({ page }) => {
-  let requetesFond = 0;
+  // Lot 2 : un essai lit d'abord les octets (`fetch`) ; refusés, l'élément <img> charge l'URL
+  // lui-même (repli). Le premier essai échoue de bout en bout, le second passe par les octets —
+  // toutes les requêtes comptent, quel que soit leur type.
+  /** @type {string[]} */
+  const requetesFond = [];
+  let echec = true;
   await page.route('**/maps/minimal.webp', (route) => {
-    // Seules comptent les requêtes de l'élément <img> : la doublure relit ensuite les octets par
-    // `fetch` (O2, lot 1 du 17/12/2026), ce qui n'est pas un nouvel essai du fond.
-    if (route.request().resourceType() !== 'image') {
-      return route.fulfill({ status: 200, contentType: 'image/png', body: PNG_1PX });
-    }
-    requetesFond++;
-    if (requetesFond === 1) return route.abort('failed');
+    requetesFond.push(route.request().resourceType());
+    if (echec) return route.abort('failed');
     return route.fulfill({ status: 200, contentType: 'image/png', body: PNG_1PX });
   });
   await setupWithCatalog(page);
@@ -723,9 +723,11 @@ test('E-1 — « Charger » de nouveau une carte dont le fond a échoué retente
 
   await page.click('.scene-card-load');
   await expect.poll(statutFond).toBe('error');
+  expect(requetesFond).toEqual(['fetch', 'image']);
 
+  echec = false;
   await page.click('.scene-card-load');
   await expect(page.locator('.scene-library-status')).toContainText('chargée');
   await expect.poll(statutFond).toBe('ready');
-  expect(requetesFond).toBe(2);
+  expect(requetesFond, 'le nouvel essai : une requête, par les octets').toEqual(['fetch', 'image', 'fetch']);
 });

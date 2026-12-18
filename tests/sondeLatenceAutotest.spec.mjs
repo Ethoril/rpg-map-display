@@ -201,3 +201,47 @@ test('O1 sonde MJ : la durée de la lumière est celle de l’image, jamais un c
   expect(erreurs).toEqual([]);
   await context.close();
 });
+
+/**
+ * Lot 2 des lenteurs de rendu : pendant l'essai sur la tablette, le MJ lit dans la sonde existante
+ * (`player.html?probe=1`, touche P côté MJ) la mémoire tenue par les cartes décodées — la somme
+ * `largeur × hauteur × 4` des `ImageBitmap` vivants. Aucune UI permanente : la ligne n'existe que
+ * dans le cartouche de la sonde, actualisé au toucher.
+ */
+test('lot 2 : la sonde joueurs affiche la mémoire des cartes décodées', async ({ browser }) => {
+  const context = await browser.newContext();
+  const sessionId = `sonde-memoire-${Date.now()}`;
+  const snapshot = {
+    campaign: {
+      schemaVersion: 2, campaignId: 'c-sonde-memoire', name: 'Sonde mémoire',
+      levels: [{
+        id: 'rdc', name: 'RDC', order: 0, imageUrl: 'maps/minimal.webp', videoUrl: null,
+        animatedOverlays: [], pxPerCell: 100, widthCells: 8, heightCells: 6,
+        grid: { type: 'square', offsetX: 0, offsetY: 0, color: '#000000', opacity: 0.25, visible: true },
+        terrainCost: null, walls: [], portals: [], lights: [], ambient: { level: 1, baked: false },
+      }],
+      links: [], tokens: [], templates: [], settings: {},
+    },
+    activeLevelId: 'rdc', selectedTokenId: null, activeHandout: null,
+  };
+  /** @type {string[]} */
+  const erreurs = [];
+  const joueur = await context.newPage();
+  joueur.on('pageerror', (e) => erreurs.push(e.message));
+  await installBrowserTransport(joueur, sessionId, snapshot);
+  await joueur.goto(`/player.html?session=${sessionId}&probe=1`);
+  await waitForApp(joueur);
+
+  // Sans la ligne, rien à lire : le cartouche est ouvert d'office, et on le touche pour l'actualiser.
+  const ligne = joueur.locator('#probe-overlay [data-probe="image-memory"]');
+  await expect
+    .poll(async () => {
+      await joueur.locator('#probe-overlay').click();
+      return (await ligne.textContent()) ?? '';
+    }, { timeout: 10000 })
+    .toContain('4 ImageBitmap');
+  // minimal.webp fait 640 × 512 : ⅛, ¼, ½ et pleine taille = 4 × 435 200 px × 4 octets = 1,7 Mio.
+  await expect(ligne).toContainText('4 ImageBitmap · 1,7 Mio · 1 image(s) en grande résolution (plafond 4)');
+  expect(erreurs).toEqual([]);
+  await context.close();
+});

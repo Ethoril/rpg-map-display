@@ -15,14 +15,36 @@
 export const PROBE_Z_INDEX = 800;
 
 /**
+ * Relevé de la mémoire tenue par les images décodées de la carte (lot 2 des lenteurs de rendu) :
+ * `decodedImageMemory` de `js/render/layers/background.js`, injecté par la vue.
+ * @typedef {{
+ *   bitmaps: number,
+ *   bytes: number,
+ *   residentImages: number,
+ *   residentLimit: number,
+ *   compressedBytes: number
+ * }} ImageMemoryReading
+ */
+
+/** @param {number} bytes @returns {string} */
+function mebibytes(bytes) {
+  return (bytes / (1024 * 1024)).toFixed(1).replace('.', ',');
+}
+
+/**
  * Sonde passive de mesure de la première frame post-inactivité (Chantier N).
  * Enregistre les métriques de rendu sans provoquer de frame ni allouer de mémoire.
  */
 export class FrameProbe {
   /**
    * @param {number} [capacity=64]
+   * @param {{ imageMemory?: () => ImageMemoryReading }} [options] `imageMemory` : lecteur de la
+   *   mémoire des cartes décodées, affichée sur une ligne du cartouche (essai du lot 2 sur la
+   *   tablette). Lu à l'ouverture et à chaque tap sur l'encart, jamais sur minuterie.
    */
-  constructor(capacity = 64) {
+  constructor(capacity = 64, options = {}) {
+    /** @type {(() => ImageMemoryReading)|null} */
+    this.imageMemoryReader = options.imageMemory ?? null;
     this.capacity = capacity;
     this.head = 0;
     this.count = 0;
@@ -123,6 +145,14 @@ export class FrameProbe {
   }
 
   /**
+   * Mémoire tenue par les images décodées de la carte, ou `null` si la vue n'en donne pas.
+   * @returns {ImageMemoryReading|null}
+   */
+  imageMemory() {
+    return this.imageMemoryReader ? this.imageMemoryReader() : null;
+  }
+
+  /**
    * Bascule l'overlay de diagnostic DOM. Ce qui s'affiche est un **instantané** des frames déjà
    * enregistrées : pour le rafraîchir, on presse la touche deux fois.
    *
@@ -188,6 +218,11 @@ export class FrameProbe {
     this.overlayEl.style.display = 'block';
 
     let html = `<div style="font-weight:bold;margin-bottom:6px;color:#38bdf8;">📊 Sonde rendu — instantané à ${this.frameCount} frames. Touchez l'encart pour actualiser ; P le ferme sur desktop.</div>`;
+    const memory = this.imageMemory();
+    if (memory) {
+      // Somme largeur × hauteur × 4 des ImageBitmap vivants : la mémoire hors tas des cartes.
+      html += `<div data-probe="image-memory" style="margin-bottom:6px;color:#fbbf24;">🖼 Cartes décodées : ${memory.bitmaps} ImageBitmap · ${mebibytes(memory.bytes)} Mio · ${memory.residentImages} image(s) en grande résolution (plafond ${memory.residentLimit}) · ${mebibytes(memory.compressedBytes)} Mio compressés</div>`;
+    }
     html += `<table style="width:100%;border-collapse:collapse;">
       <tr style="border-bottom:1px solid #475569;text-align:left;">
         <th>#</th>

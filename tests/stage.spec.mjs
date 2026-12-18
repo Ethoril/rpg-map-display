@@ -50,7 +50,7 @@ test('trois invalidations sont coalescées puis la boucle reste inactive', async
   expect(await page.evaluate(() => /** @type {any} */ (window).__stageProbe.frameCount())).toBe(1);
 });
 
-test('le fond charge une URL réelle, invalide une fois au chargement, puis une seconde fois quand le décodage se résout', async ({ page }) => {
+test('le fond charge une URL réelle, invalide une fois au chargement, puis une seconde fois quand son niveau de pyramide arrive', async ({ page }) => {
   await mountStage(page);
   const result = await page.evaluate(
     () => /** @type {any} */ (window).__stageProbe.testBackgroundLoad('/maps/minimal.webp')
@@ -58,12 +58,18 @@ test('le fond charge une URL réelle, invalide une fois au chargement, puis une 
   expect(result.status).toBe('ready');
   // Le chargement invalide une fois, comme avant le chantier P.
   expect(result.loadInvalidations).toBe(1);
-  // Le premier rendu est FROID et n'invalide pas de lui-même : il lance un décodage et rend la main.
-  // Si ce compte montait à 2 ici, `render` aurait invalidé en synchrone, donc décodé dans la frame.
+  // Le premier rendu n'a encore aucun niveau et n'invalide pas de lui-même : il demande un décodage
+  // hors fil et rend la main. Si ce compte montait à 2 ici, `render` aurait invalidé en synchrone.
   expect(result.invalidationsApresFroid).toBe(1);
-  // La résolution du décodage invalide, et elle seule.
-  expect(result.invalidations).toBe(2);
-  // La frame d'après peint la carte pleine taille, sans que l'horloge du test ait avancé.
+  // Chaque arrivée qui change le niveau tracé invalide une fois : la doublure ⅛ (si elle arrive
+  // d'abord) puis le niveau qui couvre l'écran — 2 ou 3 au total. Les niveaux décodés ensuite en
+  // arrière-plan ne changent pas le tracé et ne réveillent pas la boucle : le compte ne bouge plus.
+  expect(result.invalidationsNiveau).toBeGreaterThanOrEqual(2);
+  expect(result.invalidationsNiveau).toBeLessThanOrEqual(3);
+  expect(result.invalidations).toBe(result.invalidationsNiveau);
+  // Lot 2 : la frame d'après peint un ImageBitmap — le niveau ¼ (160 × 128) de cette image de
+  // 640 × 512 tracée sur 100 px —, jamais l'élément <img>.
+  expect(result.peinte).toBe('ImageBitmap:160x128');
   expect(result.center.a).toBeGreaterThan(0);
 });
 

@@ -214,20 +214,20 @@ test.describe('U-05 — remplacement de scène synchronisé', () => {
   test('une scène de nouveau reçue retente un fond en échec sur la tablette', async ({ browser }) => {
     const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
     const sessionId = `scene-fond-${Date.now()}`;
-    let requetesJoueurs = 0;
+    // Lot 2 : un essai lit d'abord les octets (`fetch`) ; refusés, l'élément <img> charge l'URL
+    // lui-même (repli). Le premier essai échoue de bout en bout, le second passe par les octets —
+    // toutes les requêtes comptent, quel que soit leur type.
+    /** @type {string[]} */
+    const requetesJoueurs = [];
+    let echec = true;
     const player = await context.newPage();
     const png1px = Buffer.from(
       'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
       'base64'
     );
     await player.route('**/maps/minimal.webp', (route) => {
-      // Seules comptent les requêtes de l'élément <img> : la doublure relit ensuite les octets par
-      // `fetch` (O2, lot 1 du 17/12/2026), ce qui n'est pas un nouvel essai du fond.
-      if (route.request().resourceType() !== 'image') {
-        return route.fulfill({ status: 200, contentType: 'image/png', body: png1px });
-      }
-      requetesJoueurs++;
-      if (requetesJoueurs === 1) return route.abort('failed');
+      requetesJoueurs.push(route.request().resourceType());
+      if (echec) return route.abort('failed');
       return route.fulfill({ status: 200, contentType: 'image/png', body: png1px });
     });
     await installBrowserTransport(player, sessionId, EMPTY_SNAPSHOT);
@@ -239,11 +239,13 @@ test.describe('U-05 — remplacement de scène synchronisé', () => {
     await setupGm(gm, sessionId);
     await gm.click('.scene-card-load');
     await expect.poll(statutFond).toBe('error');
+    expect(requetesJoueurs).toEqual(['fetch', 'image']);
 
+    echec = false;
     await gm.click('.scene-card-load');
     await expect(gm.locator('.scene-library-status')).toContainText('chargée');
     await expect.poll(statutFond).toBe('ready');
-    expect(requetesJoueurs).toBe(2);
+    expect(requetesJoueurs, 'le nouvel essai : une requête, par les octets').toEqual(['fetch', 'image', 'fetch']);
 
     await context.close();
   });

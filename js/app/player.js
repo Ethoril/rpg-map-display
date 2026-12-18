@@ -6,6 +6,7 @@ import { FrameLoop } from '../render/frame.js';
 import { FrameProbe } from '../render/probe.js';
 import {
   BackgroundLayer,
+  decodedImageMemory,
   thumbUrlForLevel,
   drawImageAligned,
   isPointInCutoutImage,
@@ -363,8 +364,9 @@ export async function bootstrapPlayerApp(options = {}) {
     const mask = roofMaskUrlFor(base);
     if (!url || !mask) return false;
     void roofLayer.load(url, { contextKey: base.id });
-    // O3 : l'emprise ne sert qu'au test d'occlusion — son masque se prépare hors fil.
-    void roofMaskLayer.load(mask, { contextKey: base.id, crossOrigin: 'anonymous', alphaMask: true });
+    // O3 : l'emprise ne sert qu'au test d'occlusion — son masque se prépare hors fil. Lot 2 :
+    // jamais tracée, elle ne garde aucun niveau de pyramide (`maskOnly`).
+    void roofMaskLayer.load(mask, { contextKey: base.id, crossOrigin: 'anonymous', alphaMask: true, maskOnly: true });
     return (
       roofLayer.status !== 'error' &&
       roofMaskLayer.status !== 'error' &&
@@ -576,8 +578,9 @@ export async function bootstrapPlayerApp(options = {}) {
     ctx.fillRect(0, 0, width, height);
     ctx.restore();
   }
-  // Passive, comme côté MJ : aucun timer ni rAF ne vient entretenir la tablette au repos.
-  const frameProbe = new FrameProbe();
+  // Passive, comme côté MJ : aucun timer ni rAF ne vient entretenir la tablette au repos. Lot 2 :
+  // elle lit aussi la mémoire des cartes décodées (`?probe=1`, ligne « Cartes décodées »).
+  const frameProbe = new FrameProbe(64, { imageMemory: decodedImageMemory });
   /** @type {Record<string, number>} */
   const layerDurations = {
     snapshot: 0,

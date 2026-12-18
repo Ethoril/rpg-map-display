@@ -2,7 +2,16 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BackgroundLayer, stackImageRequests, thumbUrlForLevel } from '../js/render/layers/background.js';
+import {
+  BackgroundLayer,
+  PYRAMID_RESIDENT_LIMIT,
+  PYRAMID_SCALES,
+  choosePyramidLevel,
+  decodedImageMemory,
+  pyramidScaleFor,
+  stackImageRequests,
+  thumbUrlForLevel,
+} from '../js/render/layers/background.js';
 
 /**
  * Contexte Canvas réduit à ce que `render` en fait, et qui **retient la source** de chaque
@@ -323,49 +332,14 @@ function espionnerDoublure(options = {}) {
   };
 }
 
-test('O2 — la doublure se fabrique depuis les octets, jamais depuis l’élément <img>', async () => {
-  const espion = espionnerDoublure();
-  try {
-    const { layer, img } = await monter('/o2-depuis-les-octets.jpg');
-    await laisserFilerLesPromesses();
-
-    assert.deepEqual(espion.urlsLues, ['/o2-depuis-les-octets.jpg'], 'les octets de la même URL sont relus');
-    assert.equal(espion.appels.length, 1, 'une seule doublure');
-    assert.notEqual(espion.appels[0].source, img, 'jamais l’élément <img> : ce serait un décodage sur le fil principal');
-    assert.equal(espion.appels[0].source, espion.octets, 'les octets');
-    assert.deepEqual(espion.appels[0].options, { resizeWidth: 1024, resizeHeight: 1024 });
-
-    // Et c'est bien elle que le chemin froid peint.
-    const ctx = createMockCtx();
-    layer.render(/** @type {any} */ (ctx), 1000, 1000);
-    assert.deepEqual(ctx.sources, [espion.doublure]);
-  } finally {
-    espion.restaurer();
-  }
-});
-
-test('O2 — octets illisibles (CORS, refus) : repli sur le chemin d’avant, la doublure existe quand même', async () => {
-  for (const options of [{ fetchEchoue: true }, { statut: 403 }]) {
-    const espion = espionnerDoublure(options);
-    try {
-      const { layer, img } = await monter(`/o2-repli-${options.statut ?? 'cors'}.jpg`);
-      await laisserFilerLesPromesses();
-
-      assert.equal(espion.appels.length, 1, JSON.stringify(options));
-      assert.equal(espion.appels[0].source, img, 'repli : l’élément, comme avant');
-      const ctx = createMockCtx();
-      layer.render(/** @type {any} */ (ctx), 1000, 1000);
-      assert.deepEqual(ctx.sources, [espion.doublure], 'le chemin froid a toujours sa doublure');
-    } finally {
-      espion.restaurer();
-    }
-  }
-});
-
 // ── O4 (audit du 17/12/2026, C7) : préchargement de la pile ─────────────────────────────────
+//
+// Lot 2 : sur le chemin des octets, la doublure est le niveau ⅛ de la pyramide (tests « Lot 2 » en
+// fin de fichier). Ce test garde le **chemin de repli** — octets illisibles —, où la doublure se
+// tire encore de l'élément et attend le premier décodage d'une image préchargée.
 
-test('O4 — une image préchargée sert l’affichage sans nouvelle requête, et ne prend pas les doublures des images affichées', async () => {
-  const espion = espionnerDoublure();
+test('O4 (repli) — une image préchargée sert l’affichage sans nouvelle requête, et ne prend pas les doublures des images affichées', async () => {
+  const espion = espionnerDoublure({ fetchEchoue: true });
   /** @type {any[]} */
   const images = [];
   const layer = new BackgroundLayer({
@@ -378,11 +352,17 @@ test('O4 — une image préchargée sert l’affichage sans nouvelle requête, e
   });
   /** @param {string} url */
   const image = (url) => images.find((i) => i.src === url);
+  /** Repli : l'élément ne reçoit son URL qu'après le refus des octets. @param {string} url */
+  const attendreImage = async (url) => {
+    for (let i = 0; i < 400 && !image(url); i++) await laisserFilerLesPromesses();
+    assert.ok(image(url), `${url} : l’élément n’a jamais reçu son URL`);
+    return image(url);
+  };
   try {
     // Deux cartes affichées, chacune avec sa doublure (le budget est de deux).
     for (const url of ['/o4-affichee-a.jpg', '/o4-affichee-b.jpg']) {
       const chargement = layer.load(url);
-      image(url).onload();
+      (await attendreImage(url)).onload();
       await chargement;
     }
     await laisserFilerLesPromesses();
@@ -396,8 +376,7 @@ test('O4 — une image préchargée sert l’affichage sans nouvelle requête, e
       { url: '/o4-etage-3.jpg', crossOrigin: 'anonymous' },
     ]);
     for (const url of ['/o4-etage-1.jpg', '/o4-etage-2.jpg', '/o4-etage-3.jpg']) {
-      while (!image(url)) await laisserFilerLesPromesses();
-      image(url).onload();
+      (await attendreImage(url)).onload();
     }
     await fin;
     await laisserFilerLesPromesses();
@@ -427,7 +406,8 @@ test('O4 — une image préchargée sert l’affichage sans nouvelle requête, e
     image('/o4-etage-2.jpg').resolveDecode();
     await laisserFilerLesPromesses();
     assert.equal(espion.appels.length, doublures + 1, 'puis elle se fabrique, une fois');
-    assert.equal(espion.appels.at(-1)?.source, espion.octets, 'depuis les octets');
+    assert.equal(espion.appels.at(-1)?.source, image('/o4-etage-2.jpg'), 'repli : depuis l’élément, sans relire les octets');
+    await layer.prefetch([]);
   } finally {
     espion.restaurer();
   }
@@ -454,7 +434,8 @@ test('O4 — stackImageRequests : toute la pile de l’étage, au-dessus comme a
     { url: 'p/rdc-hiver.webp' },
     { url: 'p/rdc-dedans.webp', crossOrigin: 'anonymous' },
     { url: 'p/toits-hiver.webp' },
-    { url: 'p/rdc-emprise.webp', crossOrigin: 'anonymous', alphaMask: true },
+    // Lot 2 : l'emprise ne sert qu'au test d'occlusion, jamais tracée — aucune pyramide gardée.
+    { url: 'p/rdc-emprise.webp', crossOrigin: 'anonymous', alphaMask: true, maskOnly: true },
     { url: 'p/e1.webp', crossOrigin: 'anonymous', alphaMask: true },
     { url: 'p/e2.webp', crossOrigin: 'anonymous', alphaMask: true },
   ];
@@ -464,6 +445,12 @@ test('O4 — stackImageRequests : toute la pile de l’étage, au-dessus comme a
   // Une autre pile (la cave, seule) ne charge que la sienne.
   assert.deepEqual(stackImageRequests(campaign, 'cave'), [{ url: 'p/cave.webp' }]);
   assert.deepEqual(stackImageRequests(null, 'rdc'), []);
+
+  // Hiver du pilote : l'emprise est AUSSI la superposition, tracée — elle n'est plus « masque seul ».
+  const hiver = structuredClone(campaign);
+  hiver.levels[0].variants[1].overlayImageUrl = 'p/rdc-emprise.webp';
+  const emprise = stackImageRequests(hiver, 'rdc').find((r) => r.url === 'p/rdc-emprise.webp');
+  assert.deepEqual(emprise, { url: 'p/rdc-emprise.webp', crossOrigin: 'anonymous', alphaMask: true });
 });
 
 test('BackgroundLayer — au-delà de deux doublures, les plus anciennes sont fermées', async () => {
@@ -683,4 +670,479 @@ test('G-2 — une vignette qui arrive APRÈS demande une image, et redemander la
   const avant = invalidations;
   images.find((i) => i.src === 'maps/generated/a.thumb.webp').onload?.();
   assert.ok(invalidations > avant, 'la vignette prête redemande une image');
+});
+
+// ── Lot 2 des lenteurs de rendu (« solution 2 » de l'audit, pAF/pABF) ──────────────────────
+//
+// Une image = un téléchargement ; ses octets nourrissent l'élément `<img>` (URL `blob:`) et une
+// pyramide d'`ImageBitmap` ⅛, ¼, ½ et pleine taille décodée hors fil. Le tracé prend le plus petit
+// niveau qui couvre l'échelle écran, jamais l'élément. Ces tests viennent EN DERNIER : ils laissent
+// des entrées décodées dans le cache partagé du module.
+
+/**
+ * Banc du chemin des octets. `fetch` sert un vrai `Blob` (dont Node fait une URL `blob:`),
+ * `createImageBitmap` rend un bitmap factice aux dimensions demandées et note chaque appel avec
+ * l'URL dont viennent les octets, l'élément `<img>` se charge dès qu'on lui donne une source.
+ * `retenir` : chaque décodage attend que le test le libère.
+ *
+ * @param {{
+ *   largeur?: number,
+ *   hauteur?: number,
+ *   fetchRefuse?: (url: string) => boolean,
+ *   statut?: number,
+ *   imageRefuse?: (src: string) => boolean,
+ *   retenir?: boolean
+ * }} [options]
+ */
+function bancOctets(options = {}) {
+  const largeur = options.largeur ?? 4000;
+  const hauteur = options.hauteur ?? 2000;
+  /** @type {string[]} */
+  const requetes = [];
+  /** @type {WeakMap<object, string>} */
+  const urlDe = new WeakMap();
+  /** @type {{ source: any, options: any, url: string|undefined, bitmap: any }[]} */
+  const decodages = [];
+  /** @type {Array<() => void>} */
+  const enAttente = [];
+  /** @type {any[]} */
+  const images = [];
+  let enVol = 0;
+  let maxEnVol = 0;
+  const originalFetch = globalThis.fetch;
+  const originalCib = /** @type {any} */ (globalThis).createImageBitmap;
+  globalThis.fetch = /** @type {any} */ (async (/** @type {string} */ url) => {
+    requetes.push(String(url));
+    if (options.fetchRefuse?.(String(url))) throw new TypeError('Failed to fetch (CORS)');
+    const statut = options.statut ?? 200;
+    const blob = new Blob([String(url)]);
+    urlDe.set(blob, String(url));
+    return { ok: statut >= 200 && statut < 300, status: statut, blob: async () => blob };
+  });
+  /** @type {any} */ (globalThis).createImageBitmap = async (/** @type {any} */ source, /** @type {any} */ opts) => {
+    const appel = { source, options: opts, url: urlDe.get(source), bitmap: /** @type {any} */ (null) };
+    decodages.push(appel);
+    enVol++;
+    maxEnVol = Math.max(maxEnVol, enVol);
+    if (options.retenir) await new Promise((r) => enAttente.push(() => r(undefined)));
+    else await new Promise((r) => setTimeout(r, 0));
+    enVol--;
+    const bitmap = {
+      width: opts?.resizeWidth ?? largeur,
+      height: opts?.resizeHeight ?? hauteur,
+      closed: false,
+      close() {
+        bitmap.closed = true;
+      },
+    };
+    appel.bitmap = bitmap;
+    // Un niveau dérivé d'un autre niveau vient des mêmes octets.
+    if (appel.url) urlDe.set(bitmap, appel.url);
+    return bitmap;
+  };
+  const imageFactory = () => {
+    let src = '';
+    const img = {
+      naturalWidth: largeur,
+      naturalHeight: hauteur,
+      width: largeur,
+      height: hauteur,
+      crossOrigin: '',
+      /** @type {any} */
+      onload: null,
+      /** @type {any} */
+      onerror: null,
+      decodeCalls: 0,
+      decode() {
+        img.decodeCalls++;
+        return new Promise(() => {});
+      },
+      get src() {
+        return src;
+      },
+      set src(value) {
+        src = value;
+        setTimeout(() => {
+          if (options.imageRefuse?.(value)) img.onerror?.(new Error('image refusée'));
+          else img.onload?.();
+        }, 0);
+      },
+    };
+    images.push(img);
+    return /** @type {any} */ (img);
+  };
+  return {
+    requetes,
+    decodages,
+    images,
+    imageFactory,
+    get maxEnVol() {
+      return maxEnVol;
+    },
+    /** Libère le plus ancien décodage retenu ; faux s'il n'y en a pas. */
+    liberer() {
+      const suivant = enAttente.shift();
+      if (!suivant) return false;
+      suivant();
+      return true;
+    },
+    /** Laisse passer chargements et décodages jusqu'au calme (rien de neuf pendant 5 tours). */
+    async toutFiler() {
+      let calme = 0;
+      let dernier = '';
+      for (let i = 0; i < 2000 && calme < 5; i++) {
+        await new Promise((r) => setTimeout(r, 0));
+        const etat = `${decodages.length}/${enVol}/${images.length}/${requetes.length}`;
+        calme = etat === dernier ? calme + 1 : 0;
+        dernier = etat;
+      }
+    },
+    /** @param {string} url */
+    bitmapsDe(url) {
+      return decodages.filter((d) => d.url === url).map((d) => d.bitmap);
+    },
+    restaurer() {
+      globalThis.fetch = originalFetch;
+      /** @type {any} */ (globalThis).createImageBitmap = originalCib;
+    },
+  };
+}
+
+/** Contexte dont la transformation porte un zoom `k` (résolution × caméra). @param {number} k */
+function ctxZoom(k) {
+  return Object.assign(createMockCtx(), { getTransform: () => ({ a: k, b: 0 }) });
+}
+
+test('Lot 2 — choix du niveau : le plus petit qui couvre l’échelle écran ; pleine taille au-delà de ½ et de 1:1 ; niveau manquant', () => {
+  assert.deepEqual([...PYRAMID_SCALES], [0.125, 0.25, 0.5, 1]);
+  /** @type {[number, number][]} */
+  const cas = [
+    [0.05, 0.125], [0.125, 0.125], [0.13, 0.25], [0.25, 0.25], [0.25 * (1 + 1e-9), 0.25],
+    [0.3, 0.5], [0.5, 0.5], [0.51, 1], [1, 1], [1.5, 1], [3, 1],
+    [0, 1], [-1, 1], [Number.NaN, 1], [Number.POSITIVE_INFINITY, 1],
+  ];
+  for (const [need, scale] of cas) assert.equal(pyramidScaleFor(need), scale, `échelle écran ${need}`);
+
+  const tous = [0.125, 0.25, 0.5, 1];
+  assert.deepEqual(choosePyramidLevel(tous, 0.3), { scale: 0.5, sharp: true });
+  assert.deepEqual(choosePyramidLevel(tous, 0.6), { scale: 1, sharp: true }, 'au-delà de ½ : pleine taille');
+  assert.deepEqual(choosePyramidLevel(tous, 1.5), { scale: 1, sharp: true }, 'au-delà de 1:1 (toile joueurs ×1,5) : pleine taille');
+  assert.deepEqual(choosePyramidLevel([0.125, 0.25, 1], 0.3), { scale: 1, sharp: true }, 'niveau manquant : le plus petit plus grand, net');
+  assert.deepEqual(choosePyramidLevel([0.125, 0.25], 0.3), { scale: 0.25, sharp: false }, 'sinon le plus grand plus petit, flou');
+  assert.deepEqual(choosePyramidLevel([0.125], 1.5), { scale: 0.125, sharp: false });
+  assert.deepEqual(choosePyramidLevel([1], 0.05), { scale: 1, sharp: true });
+  assert.equal(choosePyramidLevel([], 0.3), null);
+});
+
+test('Lot 2 — un seul téléchargement : l’élément <img> et la pyramide naissent des mêmes octets, et l’élément n’est jamais tracé', async () => {
+  const banc = bancOctets();
+  try {
+    const url = '/lot2-un-telechargement.webp';
+    const layer = new BackgroundLayer({ imageFactory: banc.imageFactory, clock: () => 10_000 });
+    await layer.load(url);
+    assert.deepEqual(banc.requetes, [url], 'une requête, une seule');
+    const img = banc.images[0];
+    assert.match(img.src, /^blob:/, 'l’élément est nourri par les octets, sans requête');
+
+    const avant = decodedImageMemory();
+    // Carte de 1000 × 500 px carte pour une image de 4000 × 2000 : échelle écran ¼.
+    const ctx = ctxZoom(1);
+    layer.render(/** @type {any} */ (ctx), 1000, 500);
+    await banc.toutFiler();
+
+    assert.equal(banc.decodages.length, 4);
+    for (const d of banc.decodages) {
+      assert.notEqual(d.source, img, 'jamais tiré de l’élément');
+      assert.equal(d.url, url, 'tiré des octets, ou d’un niveau tiré des octets');
+    }
+    // Recettes : le redimensionnement se paie sur le fil principal (95 ms pour un ½ `medium` de
+    // 30 Mpx sur PC, 970 ms à ×6) ; ½ en `low`, ¼ dérivé du ½, ⅛ en `medium`, pleine taille brute.
+    const [demi, huitieme, quart, plein] = banc.decodages;
+    assert.ok(demi.source instanceof Blob);
+    assert.deepEqual(demi.options, { resizeWidth: 2000, resizeHeight: 1000, resizeQuality: 'low' }, 'le ¼ qui presse passe par le ½, en low');
+    assert.ok(huitieme.source instanceof Blob);
+    assert.deepEqual(huitieme.options, { resizeWidth: 500, resizeHeight: 250, resizeQuality: 'medium' }, 'la doublure ⅛ en medium : en low, elle crénelle');
+    assert.equal(quart.source, demi.bitmap, 'le ¼ dérivé du ½, sans second décodage des octets');
+    assert.deepEqual(quart.options, { resizeWidth: 1000, resizeHeight: 500, resizeQuality: 'low' });
+    assert.ok(plein.source instanceof Blob);
+    assert.equal(plein.options, undefined, 'pleine taille : aucun redimensionnement');
+    assert.equal(banc.decodages.filter((d) => d.source instanceof Blob).length, 3, 'trois décodages des octets, pas quatre');
+    assert.equal(banc.maxEnVol, 1, 'un décodage à la fois');
+
+    ctx.sources.length = 0;
+    layer.render(/** @type {any} */ (ctx), 1000, 500);
+    assert.equal(ctx.sources.length, 1);
+    assert.equal(ctx.sources[0].width, 1000, 'le niveau ¼');
+    assert.ok(!ctx.sources.includes(img), 'jamais l’élément');
+    assert.equal(img.decodeCalls, 0, 'aucun decode() : plus de second décodage (C6)');
+    assert.equal(banc.requetes.length, 1, 'toujours une seule requête');
+
+    // La mémoire que lit la sonde : largeur × hauteur × 4 des bitmaps vivants.
+    const apres = decodedImageMemory();
+    assert.equal(apres.bitmaps - avant.bitmaps, 4);
+    assert.equal(apres.bytes - avant.bytes, 4 * (500 * 250 + 1000 * 500 + 2000 * 1000 + 4000 * 2000));
+    assert.equal(apres.residentLimit, PYRAMID_RESIDENT_LIMIT);
+    assert.ok(apres.compressedBytes >= url.length, 'les octets compressés retenus sont comptés');
+  } finally {
+    banc.restaurer();
+  }
+});
+
+test('Lot 2 — au zoom, le plus petit niveau qui couvre l’écran ; pleine taille au-delà de ½ et de 1:1 ; jamais l’élément', async () => {
+  const banc = bancOctets();
+  try {
+    const layer = new BackgroundLayer({ imageFactory: banc.imageFactory, clock: () => 10_000 });
+    await layer.load('/lot2-zoom.webp');
+    layer.render(/** @type {any} */ (ctxZoom(1)), 1000, 500);
+    await banc.toutFiler();
+    const img = banc.images[0];
+    // Image de 4000 px tracée sur 1000 px carte : échelle écran = zoom / 4.
+    for (const [k, attendu] of [[0.4, 500], [1, 1000], [1.9, 2000], [2.5, 4000], [6, 4000]]) {
+      const ctx = ctxZoom(k);
+      layer.render(/** @type {any} */ (ctx), 1000, 500);
+      assert.equal(ctx.sources.length, 1, `zoom ×${k}`);
+      assert.notEqual(ctx.sources[0], img, `zoom ×${k} : jamais l’élément`);
+      assert.equal(ctx.sources[0].width, attendu, `zoom ×${k} : échelle écran ${k / 4}`);
+      assert.ok(ctx.sources[0].width >= 1000 * k || ctx.sources[0].width === 4000, `zoom ×${k} : net`);
+    }
+    assert.equal(img.decodeCalls, 0);
+    assert.equal(banc.decodages.length, 4, 'zoomer ne redécode rien');
+  } finally {
+    banc.restaurer();
+  }
+});
+
+test('Lot 2 / O4 — un étage préchargé s’affiche sans requête ni décodage ; avant son niveau net, sa doublure ⅛, jamais l’élément', async () => {
+  const banc = bancOctets({ retenir: true });
+  try {
+    const url = '/lot2-etage-precharge.webp';
+    const prechargeur = new BackgroundLayer({ imageFactory: banc.imageFactory, clock: () => 10_000 });
+    await prechargeur.prefetch([{ url, crossOrigin: 'anonymous', alphaMask: false }]);
+    await banc.toutFiler();
+    assert.equal(banc.decodages.length, 1, 'un seul décodage en vol');
+    assert.equal(banc.decodages[0].options.resizeWidth, 500, 'la doublure ⅛ d’abord');
+    banc.liberer();
+    await banc.toutFiler();
+
+    // Changement d'étage pendant que le niveau ½ (d'où sortira le ¼) se décode encore.
+    const etage = new BackgroundLayer({
+      imageFactory: () => {
+        throw new Error('aucune requête au changement d’étage');
+      },
+      clock: () => 10_000,
+    });
+    await etage.load(url, { crossOrigin: 'anonymous' });
+    assert.equal(etage.status, 'ready');
+    const ctx = ctxZoom(1);
+    etage.render(/** @type {any} */ (ctx), 1000, 500);
+    assert.equal(ctx.sources.length, 1, 'jamais le fond neutre seul');
+    assert.equal(ctx.sources[0].width, 500, 'la doublure ⅛, floue mais tout de suite');
+    assert.notEqual(ctx.sources[0], banc.images[0]);
+
+    while (banc.liberer()) await banc.toutFiler();
+    const net = ctxZoom(1);
+    etage.render(/** @type {any} */ (net), 1000, 500);
+    assert.equal(net.sources[0].width, 1000, 'puis le niveau net');
+    assert.equal(banc.requetes.length, 1);
+    assert.equal(banc.decodages.length, 4, 'chaque niveau une fois : aucun second décodage');
+    assert.equal(banc.images[0].decodeCalls, 0);
+    await prechargeur.prefetch([]);
+  } finally {
+    banc.restaurer();
+  }
+});
+
+test('Lot 2 — l’emprise des toits (maskOnly) ne garde aucun niveau : un seul petit décodage pour son masque, fermé sitôt lu', async () => {
+  // Dimensions du pilote : 4620 × 6440, masque 367 × 512, que le niveau ⅛ (578 × 805) couvre.
+  const banc = bancOctets({ largeur: 4620, hauteur: 6440 });
+  try {
+    const url = '/lot2-emprise.webp';
+    const layer = new BackgroundLayer({ imageFactory: banc.imageFactory, clock: () => 10_000 });
+    const avant = decodedImageMemory();
+    await layer.prefetch([{ url, crossOrigin: 'anonymous', alphaMask: true, maskOnly: true }]);
+    await banc.toutFiler();
+    const siens = banc.decodages.filter((d) => d.url === url);
+    assert.equal(siens.length, 1, 'un seul décodage : celui du masque');
+    assert.deepEqual(siens[0].options, { resizeWidth: 578, resizeHeight: 805, resizeQuality: 'medium' }, 'au niveau ⅛');
+    assert.ok(siens[0].bitmap.closed, 'fermé sitôt lu');
+    assert.equal(decodedImageMemory().bitmaps, avant.bitmaps, 'rien ne reste en mémoire');
+
+    // Hiver : la même image est aussi la superposition, tracée — elle garde alors sa pyramide.
+    const superposition = new BackgroundLayer({ imageFactory: banc.imageFactory, clock: () => 10_000 });
+    await superposition.load(url, { crossOrigin: 'anonymous' });
+    superposition.render(/** @type {any} */ (ctxZoom(1)), 1000, 1000, { transparent: true });
+    await banc.toutFiler();
+    const ctx = ctxZoom(1);
+    superposition.render(/** @type {any} */ (ctx), 1000, 1000, { transparent: true });
+    assert.equal(ctx.sources.length, 1);
+    assert.equal(ctx.sources[0].closed, false, 'tracée : son niveau est gardé');
+    assert.equal(banc.requetes.length, 1, 'sans nouvelle requête');
+    await layer.prefetch([]);
+  } finally {
+    banc.restaurer();
+  }
+});
+
+test('Lot 2 — changement de variante : les images qui quittent la pile préchargée ont tous leurs niveaux fermés', async () => {
+  const banc = bancOctets();
+  try {
+    const layer = new BackgroundLayer({ imageFactory: banc.imageFactory, clock: () => 10_000 });
+    await layer.prefetch([{ url: '/lot2-jour.webp' }, { url: '/lot2-commune.webp' }]);
+    await banc.toutFiler();
+    const jour = banc.bitmapsDe('/lot2-jour.webp');
+    const commune = banc.bitmapsDe('/lot2-commune.webp');
+    assert.equal(jour.length, 4, 'la pile préchargée est décodée en entier');
+    assert.equal(commune.length, 4);
+
+    await layer.prefetch([{ url: '/lot2-hiver.webp' }, { url: '/lot2-commune.webp' }]);
+    await banc.toutFiler();
+    assert.ok(jour.every((b) => b.closed), 'la variante quittée ne garde rien');
+    assert.ok(commune.every((b) => !b.closed), 'l’image commune aux deux variantes reste');
+    assert.equal(banc.requetes.filter((u) => u === '/lot2-commune.webp').length, 1, 'et n’est pas retéléchargée');
+    await layer.prefetch([]);
+  } finally {
+    banc.restaurer();
+  }
+});
+
+test('Lot 2 — octets illisibles (CORS, 403) : repli complet sur l’élément <img>, comme avant ; et « Charger » retente (E-1)', async () => {
+  for (const options of [{ fetchRefuse: () => true }, { statut: 403 }]) {
+    const banc = bancOctets(options);
+    try {
+      const url = `/lot2-repli-${options.statut ?? 'cors'}.webp`;
+      const layer = new BackgroundLayer({ imageFactory: banc.imageFactory, clock: () => 10_000 });
+      await layer.load(url);
+      const img = banc.images.at(-1);
+      assert.equal(img.src, url, 'l’élément charge l’URL lui-même');
+      assert.deepEqual(banc.requetes, [url], 'les octets n’ont été demandés qu’une fois');
+      await banc.toutFiler();
+      assert.equal(banc.decodages.length, 1, 'la seule doublure de repli');
+      assert.equal(banc.decodages[0].source, img, 'tirée de l’élément, comme avant');
+
+      const ctx = ctxZoom(1);
+      layer.render(/** @type {any} */ (ctx), 1000, 500);
+      assert.deepEqual(ctx.sources, [banc.decodages[0].bitmap], 'chemin froid : la doublure');
+      assert.equal(img.decodeCalls, 1, 'et le décodage d’avant');
+      await banc.toutFiler();
+      assert.equal(banc.decodages.length, 1, 'aucune pyramide sur le repli');
+      assert.deepEqual(banc.requetes, [url], 'ni nouvelle lecture des octets');
+    } finally {
+      banc.restaurer();
+    }
+  }
+
+  // E-1 : tout refusé, l'erreur est dite ; « Charger » retente, et le chemin des octets revient.
+  let refuse = true;
+  const banc = bancOctets({ fetchRefuse: () => refuse, imageRefuse: () => refuse });
+  try {
+    const url = '/lot2-e1.webp';
+    /** @type {string[]} */
+    const erreurs = [];
+    const layer = new BackgroundLayer({ imageFactory: banc.imageFactory, clock: () => 10_000, onError: (u) => erreurs.push(u) });
+    await layer.load(url);
+    assert.equal(layer.status, 'error');
+    assert.deepEqual(erreurs, [url]);
+
+    refuse = false;
+    layer.clearFailures();
+    await layer.load(url);
+    assert.equal(layer.status, 'ready');
+    assert.match(banc.images.at(-1).src, /^blob:/, 'au nouvel essai, le chemin des octets');
+    assert.deepEqual(banc.requetes, [url, url], 'une lecture des octets par essai');
+  } finally {
+    banc.restaurer();
+  }
+});
+
+test('Lot 2 — plafond de 4 images en grande résolution : la 5e affichée passe par le chemin d’avant ; une image qu’on n’affiche plus rend sa place, niveaux fermés', async () => {
+  assert.equal(PYRAMID_RESIDENT_LIMIT, 4);
+  const banc = bancOctets();
+  try {
+    const urls = ['a', 'b', 'c', 'd', 'e'].map((n) => `/lot2-plafond-${n}.webp`);
+    /** @type {BackgroundLayer[]} */
+    const couches = [];
+    for (const url of urls) {
+      const layer = new BackgroundLayer({ imageFactory: banc.imageFactory, clock: () => 10_000 });
+      await layer.load(url);
+      couches.push(layer);
+    }
+    const ctxs = couches.map(() => ctxZoom(1));
+    /** Une image d'animation : ces couches tracées ensemble, dans cet ordre. @param {number[]} ordre */
+    const tracer = (ordre) =>
+      ordre.forEach((i) => {
+        ctxs[i].sources.length = 0;
+        couches[i].render(/** @type {any} */ (ctxs[i]), 1000, 500);
+      });
+    /** Grands niveaux (¼, ½, pleine taille) d'une image. @param {number} i */
+    const grands = (i) => banc.bitmapsDe(urls[i]).filter((b) => b.width > 500);
+    const A_D = [0, 1, 2, 3];
+    const E = 4;
+
+    // a, b, c, d affichées : les quatre places.
+    tracer(A_D);
+    await banc.toutFiler();
+    tracer(A_D);
+    await banc.toutFiler();
+    assert.equal(decodedImageMemory().residentImages, 4);
+
+    // e s'ajoute, tracée la PREMIÈRE de l'image : à ce moment, a–d ne sont pas encore retracées.
+    // Leur prendre une place, ce serait flouter une image affichée — d'où la pompe différée.
+    tracer([E, ...A_D]);
+    await banc.toutFiler();
+    tracer([E, ...A_D]);
+    await banc.toutFiler();
+    assert.equal(decodedImageMemory().residentImages, 4, 'quatre images en grande résolution, pas cinq');
+    for (const i of A_D) {
+      assert.ok(grands(i).every((b) => !b.closed), `${urls[i]} : rien de fermé`);
+      assert.equal(ctxs[i].sources[0].width, 1000, `${urls[i]} : son niveau ¼`);
+    }
+    // e n'a pas de place : chemin d'avant, sa doublure ⅛ le temps du décodage.
+    assert.equal(ctxs[E].sources.length, 1);
+    assert.equal(ctxs[E].sources[0].width, 500);
+    assert.equal(banc.images[E].decodeCalls, 1, 'e : le décodage d’avant');
+
+    // e tracée la DERNIÈRE, donc la plus récente : une image affichée ne prend jamais la place
+    // d'une autre image affichée, sinon elles se la disputeraient à chaque image.
+    tracer([...A_D, E]);
+    await banc.toutFiler();
+    tracer([...A_D, E]);
+    await banc.toutFiler();
+    for (const i of A_D) assert.ok(grands(i).every((b) => !b.closed), `${urls[i]} : toujours rien de fermé`);
+    assert.equal(ctxs[E].sources[0].width, 500);
+
+    // d n'est plus affichée : sa place va à e, ses grands niveaux sont fermés, sa doublure reste.
+    tracer([0, 1, 2, E]);
+    await banc.toutFiler();
+    assert.ok(grands(3).length > 0 && grands(3).every((b) => b.closed), 'd : ¼, ½ et pleine taille fermés');
+    assert.ok(banc.bitmapsDe(urls[3]).filter((b) => b.width === 500).every((b) => !b.closed), 'd : la doublure reste');
+    tracer([0, 1, 2, E]);
+    assert.equal(ctxs[E].sources[0].width, 1000, 'e : sur la pyramide, net');
+    assert.equal(decodedImageMemory().residentImages, 4);
+  } finally {
+    banc.restaurer();
+  }
+});
+
+test('Lot 2 — une image sortie du cache et de la pile a tous ses niveaux fermés : aucune fuite au changement de scène', async () => {
+  const banc = bancOctets();
+  try {
+    const url = '/lot2-scene-quittee.webp';
+    const layer = new BackgroundLayer({ imageFactory: banc.imageFactory, clock: () => 10_000 });
+    await layer.load(url);
+    layer.render(/** @type {any} */ (ctxZoom(1)), 1000, 500);
+    await banc.toutFiler();
+    const siens = banc.bitmapsDe(url);
+    assert.equal(siens.length, 4);
+
+    // Autre scène : huit autres cartes, le cache de huit entrées se renouvelle.
+    for (let i = 0; i < 8; i++) await layer.load(`/lot2-autre-scene-${i}.webp`);
+    await banc.toutFiler();
+    assert.ok(siens.every((b) => b.closed), 'les quatre niveaux sont fermés');
+    const memoire = decodedImageMemory();
+    assert.equal(memoire.bitmaps, 0, 'plus aucun bitmap vivant : rien d’affiché, rien de préchargé');
+    assert.equal(memoire.bytes, 0);
+    assert.equal(memoire.residentImages, 0);
+  } finally {
+    banc.restaurer();
+  }
 });

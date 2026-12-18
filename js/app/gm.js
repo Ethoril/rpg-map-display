@@ -5,6 +5,7 @@ import { Camera } from '../render/camera.js';
 import { FrameLoop } from '../render/frame.js';
 import {
   BackgroundLayer,
+  decodedImageMemory,
   drawImageAligned,
   isPointInCutoutImage,
   stackImageRequests,
@@ -167,8 +168,9 @@ export async function bootstrapGMApp(options = {}) {
     const mask = roofMaskUrlFor(base);
     if (!url || !mask) return false;
     void roofLayer.load(url, { contextKey: base.id });
-    // O3 : l'emprise ne sert qu'au test d'occlusion — son masque se prépare hors fil.
-    void roofMaskLayer.load(mask, { contextKey: base.id, crossOrigin: 'anonymous', alphaMask: true });
+    // O3 : l'emprise ne sert qu'au test d'occlusion — son masque se prépare hors fil. Lot 2 :
+    // jamais tracée, elle ne garde aucun niveau de pyramide (`maskOnly`).
+    void roofMaskLayer.load(mask, { contextKey: base.id, crossOrigin: 'anonymous', alphaMask: true, maskOnly: true });
     return (
       roofLayer.status !== 'error' &&
       roofMaskLayer.status !== 'error' &&
@@ -1084,7 +1086,8 @@ export async function bootstrapGMApp(options = {}) {
   // Sonde du chantier N. Les deux variables ci-dessous sont hissées hors de `renderAll` pour que
   // la mesure n'alloue rien par frame (brief N §5.2) : un objet littéral et huit fermetures créés
   // à chaque image feraient fabriquer par la sonde la pression mémoire qu'elle cherche.
-  const frameProbe = new FrameProbe();
+  // Lot 2 : la sonde lit aussi la mémoire des cartes décodées (pyramides d'`ImageBitmap`).
+  const frameProbe = new FrameProbe(64, { imageMemory: decodedImageMemory });
   /** @type {Record<string, number>} */
   const layerDurations = {
     snapshot: 0,
