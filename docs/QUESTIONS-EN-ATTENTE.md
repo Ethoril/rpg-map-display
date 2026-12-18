@@ -2201,7 +2201,16 @@ amendement doit passer par le mainteneur, pas de dépôt à dépôt.
 >   `LevelVariant.overlayImageUrl` / `overlayNightImageUrl`, choix isolé dans
 >   `overlayImageUrlFor` (`js/core/schema.js`).
 
-> ## ⚠ OUVERT le 17/12/2026 — lenteurs constatées sur la pile empilée (à mesurer, rien corrigé)
+> ## ✅ TRAITÉ le 18/12/2026 — lenteurs constatées sur la pile empilée
+>
+> **Mesuré puis corrigé, publié le 18/12** (voir `ETAT.md`, « Performance de la pile empilée ») : la
+> piste 1 était la bonne — décodages des images 30 Mpx (zoom : décodage synchrone par palier ;
+> changement d'étage : masques par `getImageData` et doublure sur le fil principal, piste 5 réfutée
+> pour le changement d'étage). Pistes 2 et 3 : négligeables à chaud (< 1 ms par image). Piste 4 :
+> préchargement fait. Solution retenue par le mainteneur après essai : images décodées gardées en
+> mémoire (~600 Mio), tenues par la tablette. Texte d'origine ci-dessous.
+>
+> ### Constat d'origine (17/12/2026)
 >
 > **Constaté par le mainteneur à la table, 17/12/2026**, sur *Heart of the Village* (pilote Lot A,
 > qualité 80, 3 étages empilés — RDC, étages 2 et 3 — plus la superposition J-11 des intérieurs
