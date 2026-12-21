@@ -158,7 +158,8 @@ function analyser(fichier, texte) {
       imports.push({ spec: m[2], ligne: ligne(m.index), fin: ligne(m.index), noms: [], ns: null, reexport: true });
     }
   }
-  for (const m of texte.matchAll(/^import\s+([^;'"]*?)\s*from\s*['"]([^'"]+)['"]/gm)) {
+  // Formes collées comprises : « import{a}from'./x.js';import{b}from'./y.js' ».
+  for (const m of texte.matchAll(/(?:^|;)[ \t]*import(?=[\s{*])\s*([^;'"]*?)\s*from\s*['"]([^'"]+)['"]/gm)) {
     const clause = m[1];
     /** @type {{importe:string, local:string}[]} */
     const noms = [];

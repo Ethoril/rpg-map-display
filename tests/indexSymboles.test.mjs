@@ -117,3 +117,14 @@ test('index complet : une ligne par symbole, trié, stable', () => {
   const noms = lignes.slice(1).map((l) => l.split('\t')[0]);
   assert.deepEqual(noms, [...noms].sort());
 });
+
+test('imports collés, plusieurs par ligne : usages vus', () => {
+  const r = mkdtempSync(join(tmpdir(), 'index-colles-'));
+  writeFileSync(join(r, 'a.js'), 'export const un = 1;\nexport const deux = 2;\n');
+  writeFileSync(join(r, 'b.js'), "import{un}from'./a.js';import{deux as d}from'./a.js';\nun + d;\n");
+  const i = construireIndex(r);
+  rmSync(r, { recursive: true, force: true });
+  const usages = (nom) => i.symboles.find((s) => s.nom === nom)?.utilisateurs;
+  assert.deepEqual(usages('un'), [{ fichier: 'b.js', ligneImport: 1, lignes: [2] }]);
+  assert.deepEqual(usages('deux'), [{ fichier: 'b.js', ligneImport: 1, lignes: [2] }]);
+});
