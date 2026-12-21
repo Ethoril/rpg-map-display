@@ -472,8 +472,10 @@ export function restoreFromSnapshot(snapshotData, options = {}) {
 
 /**
  * Nature d'une notification : `session` vaut `true` quand seul un masque de session (fog
- * exploré, vision courante) a changé — la campagne, elle, est intacte.
- * @typedef {{ session: boolean }} StoreChange
+ * exploré, vision courante) a changé — la campagne, elle, est intacte. `removedLevelId` nomme
+ * l'étage que `removeLevel` vient de retirer, et lui seul : un étage absent parce qu'une autre
+ * campagne a été chargée n'est pas un retrait, son exploré reste acquis (audit du 21/12, C1-3).
+ * @typedef {{ session: boolean, removedLevelId?: string }} StoreChange
  */
 
 /**
@@ -1187,7 +1189,7 @@ export function removeLevel(levelId) {
     currentTurn = null;
   }
 
-  notifySubscribers();
+  notifySubscribers({ session: false, removedLevelId: levelId });
   return true;
 }
 

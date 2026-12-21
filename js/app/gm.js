@@ -686,6 +686,31 @@ export async function bootstrapGMApp(options = {}) {
    */
   const lastVisionSyncSignatureMap = new Map();
 
+  /**
+   * Oublie tout le brouillard d'un étage RETIRÉ (audit du 21/12, C1-3). `store.removeLevel` purge
+   * le masque enregistré, mais ce poste en gardait une copie : réajouté sous le même identifiant,
+   * l'étage retrouvait son ancien exploré, et une publication en attente le réécrivait.
+   *
+   * ⛔ `fogPublishGeneration` avance, elle ne s'efface pas : c'est ce qui périme un encodage déjà
+   * en vol, y compris si l'étage revient avant sa fin. Celui de la vision est périmé par sa
+   * signature, retirée ici.
+   *
+   * @param {string} levelId
+   */
+  function forgetLevelFog(levelId) {
+    clearTimeout(fogPublishTrailing.get(levelId));
+    fogPublishTrailing.delete(levelId);
+    fogPublishGeneration.set(levelId, (fogPublishGeneration.get(levelId) ?? 0) + 1);
+    lastFogPublishTime.delete(levelId);
+    exploredFogMap.delete(levelId);
+    visibleFogMap.delete(levelId);
+    lastVisibleSignatureMap.delete(levelId);
+    lastVisionSyncSignatureMap.delete(levelId);
+    turnVisionAlphaCache.delete(levelId);
+    // « Annuler » du pinceau rendrait lui aussi l'ancien masque.
+    gmPanel?.fogTools?.clearUndoStack(levelId);
+  }
+
   /** @type {ReturnType<typeof setTimeout>|null} */
   let visionResendTimer = null;
 
@@ -1860,6 +1885,8 @@ export async function bootstrapGMApp(options = {}) {
 
   let lastTurnSignature = '';
   const unsubscribeStore = store.subscribe((change) => {
+    // Retrait local ou reçu (`level.delete`) : les deux passent par `store.removeLevel`.
+    if (change?.removedLevelId) forgetLevelFog(change.removedLevelId);
     const moveState = store.getState();
     const visibleStack = getEffectiveStack(moveState.campaign, moveState.activeLevel);
     movePlanning.clearIfLevelOutside(visibleStack.map((l) => l.id));
