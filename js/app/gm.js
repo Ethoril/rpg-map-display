@@ -71,6 +71,7 @@ import { movePlanPreview } from '../state/movePlan.js';
 import { cellKey } from '../core/cellKey.js';
 import { isVisionSource, createToken, resolveLevelStack, overlayImageUrlFor, roofImageUrlFor, roofMaskUrlFor, stackUnderRoofs } from '../core/schema.js';
 import { startMjLink, MJ_LINK_PING_MS } from './mjLink.js';
+import { turnSelectPayload } from './turnOrder.js';
 import * as store from '../state/store.js';
 import { getPresenceList, listOtherGmClients, subscribePresence } from '../state/presence.js';
 
@@ -1830,11 +1831,15 @@ export async function bootstrapGMApp(options = {}) {
   // Lu AVANT tout abonnement : la restauration ci-dessous notifie les abonnés.
   const etageMemorise = lireEtageMemorise();
 
+  // ⛔ Audit du 21/12, C1-1 : la frise part AVEC le tour — un `turn.select` sans `order` l'efface
+  // chez la tablette. Elle part aussi seule : le combattant actif peut ne pas avoir de pion posé.
   const publishCurrentTurn = () => {
     const turn = store.getTurn();
+    const frise = store.getTurnOrder();
+    if (!turn && !frise) return;
     transport?.publish({
       type: 'turn.select',
-      payload: turn ? { tokenId: turn.tokenId, spentCells: turn.spentCells } : { tokenId: null },
+      payload: turnSelectPayload(turn, frise),
       at: Date.now(),
       by: 'gm',
     });
@@ -1853,9 +1858,7 @@ export async function bootstrapGMApp(options = {}) {
     }
     knownPlayerClientIds.clear();
     for (const client of players) knownPlayerClientIds.add(client.clientId);
-    if (arrived && store.getTurn()) {
-      publishCurrentTurn();
-    }
+    if (arrived) publishCurrentTurn();
   });
 
   let lastTurnSignature = '';
@@ -1961,7 +1964,7 @@ export async function bootstrapGMApp(options = {}) {
           if (!png) continue;
           transport?.publish({ type: 'fog.update', payload: { levelId: level.id, png }, at: Date.now(), by: 'gm' });
         }
-        if (store.getTurn()) publishCurrentTurn();
+        publishCurrentTurn();
         return;
       }
 

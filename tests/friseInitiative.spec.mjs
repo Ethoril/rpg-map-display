@@ -670,3 +670,63 @@ test('14 — fin de combat : le bandeau reste visible pendant le fondu (opacité
   expect(erreurs).toEqual([]);
   await context.close();
 });
+
+// C1-1 (audit du 21/12/2026) : le MJ republie le tour à une tablette qui se recharge et après une
+// annulation. Un `turn.select` sans `order` efface la frise : cette republication doit la porter.
+
+/** Nombre de `turn.select` reçus par la page. @param {import('@playwright/test').Page} page */
+const toursRecus = (page) =>
+  page.evaluate(
+    () => /** @type {any} */ (window).__RPG_TEST_WIRE__.received.filter((/** @type {any} */ e) => e.type === 'turn.select').length
+  );
+
+test('15 — la frise survit au rechargement de la tablette, puis à l’annulation du tour', async ({ browser }) => {
+  const snap = snapshot([
+    pion('hero', 'pc', { a: 4, b: 4 }, 'Héros'),
+    pion('gob', 'npc', { a: 3, b: 4 }, 'Gobelin'),
+  ]);
+  const { context, gm, player, erreurs } = await monterSession(browser, `frise-reveil-${Date.now()}`, snap);
+  await envoyerTour(gm, { ref: 'pj:hero', order: ['pj:hero', 'pnj:gob'] });
+  await expect.poll(() => cartouches(player), { timeout: 8000 }).toEqual(['hero', 'gob']);
+
+  // 1. Un pas marché, puis « Annuler » : le MJ répond par un `turn.select`.
+  await player.evaluate(() => {
+    const input = /** @type {any} */ (window).__RPG_APP__.pointerInput;
+    for (const mapPos of [{ x: 450, y: 450 }, { x: 450, y: 250 }, { x: 450, y: 250 }]) {
+      input.emit({ type: 'tap', mapPos, screenPos: { x: 0, y: 0 } });
+    }
+  });
+  await expect
+    .poll(() => gm.evaluate(async () => (await import('../js/state/store.js')).getTurn()?.spentCells ?? 0), { timeout: 8000 })
+    .toBeGreaterThan(0);
+  await expect(player.locator('#player-turn-undo-btn')).toHaveCount(1);
+  await player.waitForTimeout(500);
+  const avant = await toursRecus(player);
+  await player.locator('#player-turn-undo-btn').click();
+  await expect.poll(() => toursRecus(player), { timeout: 8000 }).toBeGreaterThan(avant);
+  expect(
+    await player.evaluate(async () => (await import('../js/state/store.js')).getTurnOrder()?.order ?? null),
+    'frise après l’annulation'
+  ).toEqual(['hero', 'gob']);
+
+  // 2. Rechargement de la tablette : elle n'a plus rien, le MJ lui rend le tour ET la frise.
+  await player.reload();
+  await waitForApp(player);
+  await expect.poll(() => cartouches(player), { timeout: 8000 }).toEqual(['hero', 'gob']);
+  expect(erreurs).toEqual([]);
+  await context.close();
+});
+
+test('16 — combattant actif sans pion posé : la tablette rechargée retrouve la frise', async ({ browser }) => {
+  const snap = snapshot([pion('hero', 'pc', { a: 4, b: 4 }, 'Héros')]);
+  const { context, gm, player, erreurs } = await monterSession(browser, `frise-sans-pion-${Date.now()}`, snap);
+  await envoyerTour(gm, { ref: 'pnj:absent', order: ['pnj:absent', 'pj:hero'] });
+  await expect.poll(() => cartouches(player), { timeout: 8000 }).toEqual(['?', 'hero']);
+  expect(await gm.evaluate(async () => (await import('../js/state/store.js')).getTurn())).toBeNull();
+
+  await player.reload();
+  await waitForApp(player);
+  await expect.poll(() => cartouches(player), { timeout: 8000 }).toEqual(['?', 'hero']);
+  expect(erreurs).toEqual([]);
+  await context.close();
+});
