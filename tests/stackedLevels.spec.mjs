@@ -907,6 +907,33 @@ test.describe('Lot 2 — Multi-étages empilés (Chantier C, D6-B & D7-A)', () =
     await context.close();
   });
 
+  // Audit du 21/12/2026, C1-6 : murs et portes se dessinent dans la géométrie carrée (D-11) ; en
+  // hexagones, les tester dans le réseau de cases efface un mur de la découpe.
+  test('C1-6 murs côté MJ en hexagones : le mur est testé là où il est dessiné', async ({ browser }) => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    await installerRoutesEmpilees(context);
+    const sessionId = `stack-murs-hexa-${Date.now()}`;
+    const snap = makeStackedSnapshot({ activeLevelId: 'etage-l1' });
+    for (const level of snap.campaign.levels) level.grid = { ...level.grid, type: 'hex' };
+    const l1 = snap.campaign.levels.find((/** @type {any} */ l) => l.id === 'etage-l1');
+    if (!l1) throw new Error('étage L1 absent');
+    // Ce mur se dessine à y = 83 px, contre la façade nord de la découpe (y = 100) : il se trace.
+    // Dans le réseau de cases, il tomberait vers y = 72, hors de portée de la découpe.
+    // Il déborde à l'est du bâtiment, où rien d'autre que lui ne change la couleur.
+    l1.walls = [[{ cellX: 4, cellY: 0.83 }, { cellX: 9, cellY: 0.83 }]];
+    const gm = await context.newPage();
+    await installBrowserTransport(gm, sessionId, snap);
+    await gm.goto(`/gm.html?session=${sessionId}`);
+    await waitForApp(gm);
+    await expect
+      .poll(async () => {
+        await flushFrame(gm);
+        return compterTraits(gm, 820, 83, false);
+      }, { timeout: 5000 })
+      .toBeGreaterThan(10);
+    await context.close();
+  });
+
   test('voile d’altitude D7-A sur gm.html : la cour L0 vue sous L1 est assombrie et désaturée', async ({
     browser,
   }) => {

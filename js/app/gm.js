@@ -466,7 +466,7 @@ export async function bootstrapGMApp(options = {}) {
         const nx = (-dy / len) * 0.25;
         const ny = (dx / len) * 0.25;
         const onCutout = [1, -1].some((sgn) =>
-          isPointInCutoutImage(cutout, grid.mapFromCellPoint({ cellX: mx + sgn * nx, cellY: my + sgn * ny }), extent.width, extent.height)
+          isPointInCutoutImage(cutout, grid.mapFromGeometryPoint({ cellX: mx + sgn * nx, cellY: my + sgn * ny }), extent.width, extent.height)
         );
         if (onCutout) kept.push([p, q]);
       }
@@ -1394,8 +1394,8 @@ export async function bootstrapGMApp(options = {}) {
             ? {
                 ...floorLevel,
                 portals: floorLevel.portals.filter((p) => {
-                  const a = floorGrid.mapFromCellPoint(p.a);
-                  const b = floorGrid.mapFromCellPoint(p.b);
+                  const a = floorGrid.mapFromGeometryPoint(p.a);
+                  const b = floorGrid.mapFromGeometryPoint(p.b);
                   return !isPointOccludedAbove(0, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, stack, floorExtent);
                 }),
               }
