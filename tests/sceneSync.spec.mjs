@@ -1,6 +1,7 @@
 // @ts-check
 import fs from 'node:fs';
 import { test, expect } from '@playwright/test';
+import { createToken } from '../js/core/schema.js';
 import { installBrowserTransport, waitForApp } from './browserTestTransport.mjs';
 
 /**
@@ -246,6 +247,37 @@ test.describe('U-05 — remplacement de scène synchronisé', () => {
     await expect(gm.locator('.scene-library-status')).toContainText('chargée');
     await expect.poll(statutFond).toBe('ready');
     expect(requetesJoueurs, 'le nouvel essai : une requête, par les octets').toEqual(['fetch', 'image', 'fetch']);
+
+    await context.close();
+  });
+
+  // Audit du 21/12/2026, C1-5b : même défaut, pour l'image d'un pion.
+  test('C1-5b — une scène de nouveau reçue retente l’image d’un pion en échec sur la tablette', async ({ browser }) => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+    const sessionId = `scene-pion-${Date.now()}`;
+    let requetes = 0;
+    let echec = true;
+    const player = await openPlayer(context, sessionId);
+    await player.route('**/maps/pion-c15b.webp', (route) => {
+      requetes++;
+      if (echec) return route.abort('failed');
+      return route.fulfill({ status: 200, contentType: 'image/webp', body: fs.readFileSync('maps/minimal.webp') });
+    });
+    const statutPion = () => player.evaluate(
+      () => /** @type {any} */ (window).__RPG_APP__.tokensLayer.imageStatus('maps/pion-c15b.webp')
+    );
+
+    const pion = createToken({ id: 'pj', levelId: 'minimal-level', cell: { a: 2, b: 2 }, imageUrl: 'maps/pion-c15b.webp' });
+    const gm = await context.newPage();
+    await setupGm(gm, sessionId, { scene: { ...SCENE, tokens: [pion] } });
+    await gm.click('.scene-card-load');
+    await expect.poll(statutPion).toBe('error');
+    expect(requetes).toBe(1);
+
+    echec = false;
+    await gm.click('.scene-card-load');
+    await expect.poll(statutPion).toBe('ready');
+    expect(requetes).toBe(2);
 
     await context.close();
   });

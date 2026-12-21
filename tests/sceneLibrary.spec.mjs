@@ -1,5 +1,6 @@
 // @ts-check
 import { test, expect } from '@playwright/test';
+import { createToken } from '../js/core/schema.js';
 
 /**
  * Catalogue de test servi à la place de maps/catalog.json.
@@ -730,4 +731,25 @@ test('E-1 — « Charger » de nouveau une carte dont le fond a échoué retente
   await expect(page.locator('.scene-library-status')).toContainText('chargée');
   await expect.poll(statutFond).toBe('ready');
   expect(requetesFond, 'le nouvel essai : une requête, par les octets').toEqual(['fetch', 'image', 'fetch']);
+});
+
+// Audit du 21/12/2026, C1-5b : même défaut qu'E-1, pour l'image d'un pion.
+test('C1-5b — « Charger » de nouveau une carte retente l’image d’un pion en échec', async ({ page }) => {
+  let echec = true;
+  await page.route('**/maps/pion-c15b.webp', (route) => {
+    if (echec) return route.abort('failed');
+    return route.fulfill({ status: 200, contentType: 'image/png', body: PNG_1PX });
+  });
+  const pion = createToken({ id: 'pj', levelId: 'minimal-level', cell: { a: 3, b: 3 }, imageUrl: 'maps/pion-c15b.webp' });
+  await setupWithCatalog(page, { scene: { ...FAKE_SCENE, tokens: [pion] } });
+  const statutPion = () => page.evaluate(
+    () => /** @type {any} */ (window).__RPG_APP__.tokensLayer.imageStatus('maps/pion-c15b.webp')
+  );
+
+  await page.click('.scene-card-load');
+  await expect.poll(statutPion).toBe('error');
+
+  echec = false;
+  await page.click('.scene-card-load');
+  await expect.poll(statutPion).toBe('ready');
 });

@@ -442,6 +442,7 @@ export async function bootstrapPlayerApp(options = {}) {
     overlayLayer.clearFailures();
     roofLayer.clearFailures();
     roofMaskLayer.clearFailures();
+    tokensLayer.clearFailures();
     for (const layer of cutoutBackgroundLayers.values()) {
       layer.clearFailures();
     }

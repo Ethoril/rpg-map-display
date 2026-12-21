@@ -283,6 +283,19 @@ export class TokensLayer {
     return this.preload(url, { retry: true });
   }
 
+  /**
+   * Oublie les images en échec : la prochaine frame les redemande au réseau. Appelé au chargement
+   * d'une scène, comme `BackgroundLayer.clearFailures`, jamais par une frame — une image
+   * définitivement absente ne boucle donc pas (C1-5b).
+   */
+  clearFailures() {
+    let oubliees = false;
+    for (const [url, entry] of this.imageCache) {
+      if (entry.status === 'error') oubliees = this.imageCache.delete(url);
+    }
+    if (oubliees) this.invalidate();
+  }
+
   /** @param {string|null|undefined} url @returns {'idle'|ImageStatus} */
   imageStatus(url) {
     if (!url) return 'idle';

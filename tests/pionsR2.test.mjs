@@ -183,6 +183,42 @@ test('P-6 couche des pions : jeton au chargement, clé de cache nue, un seul nou
   assert.equal(images[0].sources.length, 2);
 });
 
+test('P-6 bis (C1-5b) image de pion en échec : redemandée après « Charger », jamais par une frame', async () => {
+  /** @type {any[]} */
+  const images = [];
+  let rendus = 0;
+  const layer = new TokensLayer({
+    invalidate: () => { rendus++; },
+    imageFactory: () => {
+      const i = fausseImage();
+      images.push(i);
+      return i;
+    },
+    medallionImageFactory: null,
+    canvasFactory: null,
+  });
+  const ratee = layer.preload('maps/orc.webp');
+  const reussie = layer.preload('maps/loup.webp');
+  void layer.preload('maps/en-cours.webp');
+  images[0].onerror(new Error('coupure'));
+  images[1].onload();
+  await Promise.all([ratee, reussie]);
+
+  // Chaque frame redemande l'image : un échec ne doit pas partir en rafale.
+  void layer.preload('maps/orc.webp');
+  assert.equal(images.length, 3);
+
+  const avant = rendus;
+  layer.clearFailures();
+  assert.equal(rendus, avant + 1, 'une frame est demandée : sans elle, personne ne redemande l’image');
+  assert.equal(layer.imageStatus('maps/loup.webp'), 'ready', 'une image chargée est gardée');
+  assert.equal(layer.imageStatus('maps/en-cours.webp'), 'loading', 'un chargement en cours est gardé');
+  void layer.preload('maps/orc.webp');
+  assert.equal(images.length, 4);
+  images[3].onload();
+  assert.equal(layer.imageStatus('maps/orc.webp'), 'ready');
+});
+
 test('P-7 image d’interface : vignette demandée, un seul nouvel essai sur erreur', async () => {
   const { resoudre } = resolveur();
   /** @type {Array<() => void>} */
