@@ -279,4 +279,96 @@ test('B1 : un pion MJ lâché sur une case occupée reste en place, sans erreur 
   await context.close();
 });
 
+// C1-2 (audit du 21/12/2026) — le trajet marché suit la même règle que la vision courante devant
+// des ténèbres (G-7, lot 2). Il balayait avec les seuls murs et versait l'intérieur du nuage dans
+// l'exploré.
+
+/**
+ * Monte le MJ seul, joue un trajet marché reçu de la table, rend l'alpha de l'exploré du MJ aux
+ * cases demandées, une fois `temoin` (case que seul le TRAJET peut révéler) exploré.
+ * @param {import('@playwright/test').Browser} browser
+ * @param {{ pion: Record<string, any>, zone: Record<string, any>, walls?: any[], path: {a: number, b: number}[],
+ *   temoin: {a: number, b: number}, cases: {a: number, b: number}[] }} scenario
+ */
+async function jouerTrajet(browser, { pion, zone, walls = [], path, temoin, cases }) {
+  const sessionId = `trajet-tenebres-${Date.now()}`;
+  const snap = structuredClone(SNAPSHOT);
+  /** @type {any} */ (snap.campaign.levels[0]).walls = walls;
+  Object.assign(snap.campaign.tokens[0], { cell: path[0] }, pion);
+  /** @type {any[]} */ (snap.campaign.templates).push({
+    id: 'nuage', levelId: 'lvl', shape: 'circle', origin: { x: 0, y: 0 }, radiusCells: 3, directionDeg: 0,
+    color: '#000000', visibleToPlayers: true, ...zone,
+  });
+  const context = await browser.newContext();
+  const gm = await context.newPage();
+  /** @type {string[]} */
+  const erreurs = [];
+  gm.on('pageerror', (err) => erreurs.push(err.message));
+  await installBrowserTransport(gm, sessionId, snap);
+  await gm.goto(`/gm.html?session=${sessionId}`);
+  await waitForApp(gm);
+  await installerSonde(gm);
+  await expect.poll(() => alphaCase(gm, path[0]), { timeout: 8000 }).not.toBeNull();
+  expect(await alphaCase(gm, temoin), 'précondition : témoin pas encore exploré').toBe(0);
+  await gm.evaluate(
+    ({ sessionId, path }) => {
+      const canal = new BroadcastChannel(`rpg-test-${sessionId}`);
+      canal.postMessage({
+        type: 'token.move', by: 'players', at: Date.now(), eventId: crypto.randomUUID(), clientId: 'tablette',
+        payload: { tokenId: 'pc-1', from: path[0], to: path[path.length - 1], path, startedAt: Date.now() },
+      });
+      canal.close();
+    },
+    { sessionId, path }
+  );
+  await expect.poll(() => alphaCase(gm, temoin), { timeout: 8000 }).toBeGreaterThan(0);
+  const alphas = [];
+  for (const c of cases) alphas.push(await alphaCase(gm, c));
+  expect(erreurs).toEqual([]);
+  await context.close();
+  return alphas;
+}
+
+/** Cases de la rangée 8, de `de` à `a` compris. @param {number} de @param {number} a */
+const rangee8 = (de, a) => Array.from({ length: a - de + 1 }, (_, i) => ({ a: de + i, b: 8 }));
+
+for (const mode of ['total', 'partial']) {
+  test(`C1-2 : marcher à côté de ténèbres (${mode}) n’en révèle pas l’intérieur`, async ({ browser }) => {
+    // Nuage centré en (14, 3), rayon 3 ; le PJ longe la rangée 8 avec 12 cases de vision propre.
+    const [centreNuage] = await jouerTrajet(browser, {
+      pion: { visionDim: 12 },
+      zone: { origin: centre({ a: 14, b: 3 }), obscures: mode },
+      path: rangee8(2, 26),
+      temoin: { a: 14, b: 13 },
+      cases: [{ a: 14, b: 3 }],
+    });
+    expect(centreNuage).toBe(0);
+  });
+}
+
+test('C1-2 : un pion parti de l’intérieur de ténèbres totales n’y révèle pas son trajet', async ({ browser }) => {
+  const [dedans] = await jouerTrajet(browser, {
+    pion: { visionDim: 2 },
+    zone: { origin: centre({ a: 14, b: 8 }), radiusCells: 4, obscures: 'total' },
+    path: rangee8(13, 22),
+    temoin: { a: 19, b: 8 },
+    cases: [{ a: 14, b: 8 }],
+  });
+  expect(dedans).toBe(0);
+});
+
+test('C1-2 : le porteur des ténèbres révèle son trajet, la zone marche avec lui', async ({ browser }) => {
+  // (10, 14) ne se voit que depuis (8, 6), à travers la case d'arrivée (10, 10) : le mur la cache à
+  // toutes les autres. Laisser la zone à l'arrivée pendant tout le trajet la masquerait à tort.
+  const [cible] = await jouerTrajet(browser, {
+    pion: { visionDim: 9 },
+    zone: { attachedTo: 'pc-1', radiusCells: 2, obscures: 'total' },
+    walls: [[{ cellX: 10, cellY: 12 }, { cellX: 14, cellY: 12 }]],
+    path: [{ a: 2, b: 2 }, { a: 8, b: 6 }, { a: 9, b: 7 }, { a: 10, b: 8 }, { a: 10, b: 9 }, { a: 10, b: 10 }],
+    temoin: { a: 16, b: 3 },
+    cases: [{ a: 10, b: 14 }],
+  });
+  expect(cible).toBeGreaterThan(0);
+});
+
 

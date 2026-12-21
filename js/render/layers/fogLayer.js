@@ -51,6 +51,59 @@ function sourceDansZone(point, zone) {
   return Math.hypot(point.x - zone.center.x, point.y - zone.center.y) <= zone.radiusPx + 1e-6;
 }
 
+/**
+ * Balayages d'une source de vision posée sur `token.cell`, ténèbres comprises (G-7, lot 2). Règle
+ * unique, servie à la vision courante (`updateVision`) et au trajet marché (`revealAlongMove`,
+ * `js/app/gm.js`) — audit du 21/12, C1-2 : le trajet l'ignorait et versait l'intérieur des ténèbres
+ * dans l'exploré.
+ *
+ * Chaque zone devient un anneau de segments opaques, ajouté au balayage des seules sources qui sont
+ * HORS de la zone. `total` arrête le regard ; `partial` aussi, sauf jusqu'à
+ * `PARTIAL_OBSCURE_SIGHT_CELLS` cases, où un second balayage sans elle le laisse passer. Sans zone,
+ * un seul balayage, avec les segments reçus tels quels.
+ *
+ * Choix du mainteneur du 07/12/2026 : le PORTEUR des ténèbres voit normalement ; tout autre pion
+ * entièrement dans des ténèbres totales perd la vision, et dans des ténèbres partielles ne voit
+ * qu'à `PARTIAL_OBSCURE_SIGHT_CELLS` cases.
+ *
+ * @param {GridAdapter} grid
+ * @param {Token} token
+ * @param {Segment[]} segments Murs et portes de l'étage
+ * @param {ObscuringZone[]} zones Ténèbres de l'étage
+ * @returns {{ center: MapPoint, sweeps: (rangePx: number) => { segments: Segment[], rangePx: number }[] }}
+ */
+export function visionSweeps(grid, token, segments, zones) {
+  // G-1 : le centre du sweep vient de la boîte DESSINÉE (`cellBounds`), jamais d'une
+  // arithmétique sur `mapFromCellPoint` — ce dernier rend un point du réseau de la
+  // grille, pas le centre d'une case (C-5). L'écart mesuré entre les deux : rien en
+  // carré, mais jusqu'à une case entière (100 px en x, 36,6 px en y à 140 px/case) pour
+  // un pion de taille 2 en hexagonal. Sans ce détour, la vision d'une grande créature
+  // part d'un endroit où elle n'est pas dessinée.
+  const bounds = grid.cellBounds({ cellX: token.cell.a, cellY: token.cell.b }, Math.max(1, token.sizeCells || 1));
+  const center = { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
+
+  const etat = tokenObscurity(token, zones.filter((z) => z.porteur !== token.id), grid);
+  if (etat === 'total') return { center, sweeps: () => [] };
+
+  const origin0 = grid.mapFromCellPoint({ cellX: 0, cellY: 0 });
+  const originPartial = grid.mapFromCellPoint({ cellX: PARTIAL_OBSCURE_SIGHT_CELLS, cellY: 0 });
+  const partialPx = Math.hypot(originPartial.x - origin0.x, originPartial.y - origin0.y);
+  const exterieures = zones.filter((z) => !sourceDansZone(center, z));
+  const totales = exterieures.filter((z) => z.mode === 'total');
+  const partielles = exterieures.filter((z) => z.mode === 'partial');
+  const avecTotales = totales.length > 0 ? segments.concat(...totales.map(obscuringRingSegments)) : segments;
+  const obstacles = partielles.length > 0 ? avecTotales.concat(...partielles.map(obscuringRingSegments)) : avecTotales;
+
+  return {
+    center,
+    sweeps: (rangePx) => {
+      const balayages = [{ segments: obstacles, rangePx: etat === 'partial' ? Math.min(rangePx, partialPx) : rangePx }];
+      if (partielles.length > 0) balayages.push({ segments: avecTotales, rangePx: Math.min(rangePx, partialPx) });
+      return balayages;
+    },
+  };
+}
+
 let computeCount = 0;
 
 
@@ -429,44 +482,13 @@ export class FogLayer {
     // désormais, point par point.
     const originMax = grid.mapFromCellPoint({ cellX: VISION_MAX_RANGE_CELLS, cellY: 0 });
     const maxRangePx = Math.hypot(originMax.x - origin0.x, originMax.y - origin0.y);
-    // G-7, lot 2 : ténèbres. Chaque zone devient un anneau de segments opaques, ajouté au balayage
-    // des seules sources qui sont HORS de la zone. `total` arrête le regard ; `partial` aussi,
-    // sauf jusqu'à `PARTIAL_OBSCURE_SIGHT_CELLS` cases, où un second balayage sans elle le laisse
-    // passer. Sans zone, rien ne change : mêmes segments, mêmes balayages qu'avant.
-    const anneaux = zones.map((z) => ({ zone: z, segments: obscuringRingSegments(z) }));
-    const originPartial = grid.mapFromCellPoint({ cellX: PARTIAL_OBSCURE_SIGHT_CELLS, cellY: 0 });
-    const partialPx = Math.hypot(originPartial.x - origin0.x, originPartial.y - origin0.y);
 
     for (const t of pcTokens) {
-      const size = Math.max(1, t.sizeCells || 1);
-      // G-1 : le centre du sweep vient de la boîte DESSINÉE (`cellBounds`), jamais d'une
-      // arithmétique sur `mapFromCellPoint` — ce dernier rend un point du réseau de la
-      // grille, pas le centre d'une case (C-5). L'écart mesuré entre les deux : rien en
-      // carré, mais jusqu'à une case entière (100 px en x, 36,6 px en y à 140 px/case) pour
-      // un pion de taille 2 en hexagonal. Sans ce détour, la vision d'une grande créature
-      // part d'un endroit où elle n'est pas dessinée.
-      const bounds = grid.cellBounds({ cellX: t.cell.a, cellY: t.cell.b }, size);
-      const centerPoint = { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
-
-      // G-7, lot 2 (choix du mainteneur du 07/12/2026) : le PORTEUR des ténèbres voit normalement ;
-      // tout autre pion entièrement dans des ténèbres totales perd la vision, et dans des ténèbres
-      // partielles ne voit qu'à `PARTIAL_OBSCURE_SIGHT_CELLS` cases.
-      const subies = zones.filter((z) => z.porteur !== t.id);
-      const etat = tokenObscurity(t, subies, grid);
-      if (etat === 'total') continue;
-      const portee = etat === 'partial' ? Math.min(maxRangePx, partialPx) : maxRangePx;
-      const exterieures = anneaux.filter((a) => !sourceDansZone(centerPoint, a.zone));
-      const avecTotales = exterieures.some((a) => a.zone.mode === 'total')
-        ? segments.concat(...exterieures.filter((a) => a.zone.mode === 'total').map((a) => a.segments))
-        : segments;
-      const partielles = exterieures.filter((a) => a.zone.mode === 'partial');
-      const obstacles = partielles.length > 0 ? avecTotales.concat(...partielles.map((a) => a.segments)) : avecTotales;
-
-      const los = sweep(centerPoint, obstacles, portee);
-      if (Array.isArray(los) && los.length > 0) losPolygons.push(los);
-      if (partielles.length > 0) {
-        const proche = sweep(centerPoint, avecTotales, Math.min(portee, partialPx));
-        if (Array.isArray(proche) && proche.length > 0) losPolygons.push(proche);
+      // G-7, lot 2 : les ténèbres. La règle vit dans `visionSweeps`, partagée avec le trajet marché.
+      const { center, sweeps } = visionSweeps(grid, t, segments, zones);
+      for (const b of sweeps(maxRangePx)) {
+        const los = sweep(center, b.segments, b.rangePx);
+        if (Array.isArray(los) && los.length > 0) losPolygons.push(los);
       }
 
       // La portée propre du PJ dans le noir. ⛔ Elle ne se fait JAMAIS rogner par
@@ -475,11 +497,9 @@ export class FogLayer {
       if (dimCells > 0) {
         const originDim = grid.mapFromCellPoint({ cellX: dimCells, cellY: 0 });
         const dimPx = Math.hypot(originDim.x - origin0.x, originDim.y - origin0.y);
-        const near = sweep(centerPoint, obstacles, Math.min(dimPx, portee));
-        if (Array.isArray(near) && near.length > 0) nearPolygons.push(near);
-        if (partielles.length > 0) {
-          const procheNoir = sweep(centerPoint, avecTotales, Math.min(dimPx, partialPx));
-          if (Array.isArray(procheNoir) && procheNoir.length > 0) nearPolygons.push(procheNoir);
+        for (const b of sweeps(dimPx)) {
+          const near = sweep(center, b.segments, b.rangePx);
+          if (Array.isArray(near) && near.length > 0) nearPolygons.push(near);
         }
       }
     }

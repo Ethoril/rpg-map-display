@@ -16,7 +16,7 @@ import { LightLayer } from '../render/layers/light.js';
 import { MoveZoneLayer } from '../render/layers/moveZone.js';
 import { MovePlanLayer } from '../render/layers/movePlan.js';
 import { TokensLayer } from '../render/layers/tokens.js';
-import { FogLayer, buildVisionSignature } from '../render/layers/fogLayer.js';
+import { FogLayer, buildVisionSignature, visionSweeps } from '../render/layers/fogLayer.js';
 import { PortalsLayer } from '../render/layers/portals.js';
 import { LinksLayer } from '../render/layers/links.js';
 import { LightMarkersLayer } from '../render/layers/lightMarkers.js';
@@ -1006,30 +1006,27 @@ export async function bootstrapGMApp(options = {}) {
     const originR = grid.mapFromCellPoint({ cellX: rangeCells, cellY: 0 });
     const rangePx = Math.hypot(originR.x - origin0.x, originR.y - origin0.y);
 
-    const size = Math.max(1, token.sizeCells || 1);
-    // G-1 : chaque origine de balayage vient de la boîte DESSINÉE (`cellBounds`), jamais
-    // d'une arithmétique sur `mapFromCellPoint` — ce dernier rend un point du réseau de la
-    // grille, pas le centre d'une case (C-5). L'écart mesuré : rien en carré, mais jusqu'à
-    // une case entière (100 px en x, 36,6 px en y à 140 px/case) pour un pion de taille 2 en
-    // hexagonal. Sans ce détour, le trajet marché révèle le fog depuis un endroit où le pion
-    // n'est pas dessiné.
-    const origins = cells.map((cell) => {
-      const bounds = grid.cellBounds({ cellX: cell.a, cellY: cell.b }, size);
-      return { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
-    });
-
     const exploredFog = getExploredFog(level);
     if (!exploredFog) return 0;
 
-    const balayees = exploredFog.revealPath(
-      origins,
-      extractBlockedSegments(level, grid),
-      rangePx,
-      // Origine du MASQUE, pas du réseau : en hexagonal décalé (D-11) elles diffèrent.
-      { x: grid.maskRect().x, y: grid.maskRect().y },
-      gridScaleX,
-      gridScaleY
-    );
+    const segments = extractBlockedSegments(level, grid);
+    // Origine du MASQUE, pas du réseau : en hexagonal décalé (D-11) elles diffèrent.
+    const { x: maskX, y: maskY } = grid.maskRect();
+    const campaign = store.getRenderSnapshot().campaign;
+    let balayees = 0;
+    for (const cell of cells) {
+      // Audit du 21/12, C1-2 : même règle des ténèbres que la vision courante (`visionSweeps`),
+      // jugée le pion posé sur CETTE case — la zone qu'il porte marche avec lui.
+      const auPas = { ...token, cell };
+      const tokens = (campaign?.tokens ?? []).map((t) => (t.id === token.id ? auPas : t));
+      const zones = obscuringZones(campaign?.templates, tokens, grid, level.id);
+      const { center, sweeps } = visionSweeps(grid, auPas, segments, zones);
+      let vue = 0;
+      for (const b of sweeps(rangePx)) {
+        vue += exploredFog.revealPath([center], b.segments, b.rangePx, { x: maskX, y: maskY }, gridScaleX, gridScaleY);
+      }
+      if (vue > 0) balayees++;
+    }
     if (balayees > 0) {
       // Amendement A1 & A2 : trajet marché par pion, vider l'undo pour cet étage
       gmPanel?.fogTools?.clearUndoStack(level.id);
