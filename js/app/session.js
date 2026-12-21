@@ -300,7 +300,8 @@ export const CLE_REPRISE_HORS_LIGNE = 'rpg_reprise_hors_ligne';
  * Résolveur d'URL d'une page, MJ ou joueurs (QUESTIONS-EN-ATTENTE I-6, lot L3).
  *
  * Les origines des packs viennent du registre du dépôt (`maps/catalog-sources.json`), lu à la
- * première URL `https:` ; un registre illisible n'en donne aucune, donc aucun jeton. Le jeton vient
+ * première URL `https:` ; un registre illisible n'en donne aucune, donc aucun jeton **pour cette
+ * demande-là** : la suivante le relit. Le jeton vient
  * du transport **une fois la connexion établie** : une carte de pack demandée pendant la connexion
  * attend son jeton au lieu de partir sans. Transport absent ou sans `getAccessToken` (mode local,
  * tests) : pas de jeton, et le Worker refusera.
@@ -311,24 +312,26 @@ export const CLE_REPRISE_HORS_LIGNE = 'rpg_reprise_hors_ligne';
  */
 export function creerResolveurDePage(transportPret, options = {}) {
   const sourcesUrl = options.sourcesUrl ?? 'maps/catalog-sources.json';
-  /** @type {Promise<import('../import/catalog.js').CatalogSourcesValidation|null>|null} */
+  /** @type {Promise<import('../import/catalog.js').CatalogSourcesValidation>|null} */
   let registre = null;
-  // Un seul aller-retour pour les deux usages (origines des packs, pack de pions).
-  const lireRegistre = () => (registre ??= (async () => {
-    try {
+  // Un seul aller-retour pour les deux usages (origines des packs, pack de pions). Un échec n'est
+  // jamais gardé : une coupure d'un instant priverait la page de jeton jusqu'au F5 (C1-5a).
+  const lireRegistre = () => {
+    if (registre) return registre;
+    const lecture = (async () => {
       const reponse = await (options.fetchImpl ?? globalThis.fetch)(sourcesUrl, { cache: 'no-cache' });
-      if (!reponse.ok) return null;
+      if (!reponse.ok) throw new Error(`Registre des packs illisible (${reponse.status})`);
       return validateCatalogSources(await reponse.json());
-    } catch {
-      return null;
-    }
-  })());
+    })();
+    registre = lecture;
+    lecture.catch(() => {
+      if (registre === lecture) registre = null;
+    });
+    return lecture;
+  };
   return creerResolveurUrl({
-    origines: async () => {
-      const valide = await lireRegistre();
-      return valide ? originesDesPacks(valide.packs) : [];
-    },
-    pions: async () => (await lireRegistre())?.pions ?? null,
+    origines: async () => originesDesPacks((await lireRegistre()).packs),
+    pions: async () => (await lireRegistre()).pions,
     jeton: async (frais) => {
       const transport = await transportPret;
       return transport?.getAccessToken ? transport.getAccessToken(frais) : null;

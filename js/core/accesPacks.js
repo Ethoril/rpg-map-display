@@ -141,8 +141,8 @@ export function urlAvecJeton(url, origines, jeton) {
  *
  * Une URL qui n'est pas en `https:` absolue (dépôt, `data:`, `blob:`) est rendue telle quelle et
  * **en synchrone** : le chargement des cartes du dépôt ne change pas d'un iota. Une URL `https:`
- * attend le registre des packs (`origines`, demandé à la première URL `https:` puis gardé), puis
- * le jeton si elle en relève.
+ * attend le registre des packs (`origines`, demandé à la première URL `https:` puis gardé — sauf un
+ * échec, redemandé à l'URL suivante ; de même pour `pions`), puis le jeton si elle en relève.
  *
  * Une image de pion de la bibliothèque (`maps/tokens/…`, I-7) part vers le pack de pions du
  * registre (`pions`), avec le jeton. Sans pack de pions déclaré, ou **sans jeton** (poste non
@@ -175,10 +175,11 @@ export function creerResolveurUrl(sources) {
       return (async () => {
         /** @type {PackPions|null} */
         let pack;
+        const lecture = (pionsConnus ??= lirePions());
         try {
-          pionsConnus ??= lirePions();
-          pack = await pionsConnus;
+          pack = await lecture;
         } catch {
+          if (pionsConnus === lecture) pionsConnus = null;
           pack = null;
         }
         if (!pack) return url;
@@ -195,10 +196,11 @@ export function creerResolveurUrl(sources) {
     return (async () => {
       /** @type {ReadonlyArray<string>} */
       let origines;
+      const lecture = (originesConnues ??= sources.origines());
       try {
-        originesConnues ??= sources.origines();
-        origines = await originesConnues;
+        origines = await lecture;
       } catch {
+        if (originesConnues === lecture) originesConnues = null;
         return url;
       }
       if (!estUrlDePack(url, origines)) return url;

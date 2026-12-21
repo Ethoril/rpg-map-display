@@ -114,6 +114,34 @@ test('P-5 résolveur de page : registre lu une seule fois pour les packs et les 
   assert.deepEqual(lus, ['maps/catalog-sources.json']);
 });
 
+test('P-5 bis (C1-5a) registre en échec puis de retour : le pion suivant part vers le bucket', async () => {
+  let lectures = 0;
+  const resoudre = creerResolveurDePage(Promise.resolve(/** @type {any} */ ({ getAccessToken: async () => 'jp' })), {
+    fetchImpl: /** @type {typeof fetch} */ (async () => {
+      lectures++;
+      if (lectures === 1) throw new TypeError('Failed to fetch');
+      return new Response(JSON.stringify({ version: 1, packs: [], pions: PACK }), { status: 200 });
+    }),
+  });
+  assert.equal(await resoudre('maps/tokens/goblin.webp'), 'maps/tokens/goblin.webp');
+  assert.equal(await resoudre('maps/tokens/goblin.webp'), `${BASE}${attendu('goblin.webp')}.webp?t=jp`);
+  assert.equal(await resoudre('maps/tokens/loup.webp'), `${BASE}${attendu('loup.webp')}.webp?t=jp`);
+  assert.equal(lectures, 2);
+});
+
+test('P-5 ter (C1-5a) aucun pack de pions déclaré est une réponse, pas un échec : une seule lecture', async () => {
+  let lectures = 0;
+  const resoudre = creerResolveurDePage(Promise.resolve(null), {
+    fetchImpl: /** @type {typeof fetch} */ (async () => {
+      lectures++;
+      return new Response(JSON.stringify({ version: 1, packs: [] }), { status: 200 });
+    }),
+  });
+  assert.equal(await resoudre('maps/tokens/goblin.webp'), 'maps/tokens/goblin.webp');
+  assert.equal(await resoudre('maps/tokens/loup.webp'), 'maps/tokens/loup.webp');
+  assert.equal(lectures, 1);
+});
+
 /** Image factice : trace les sources posées. */
 function fausseImage() {
   /** @type {any} */

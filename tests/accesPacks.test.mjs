@@ -107,6 +107,44 @@ test('A-5 résolveur de page : registre lu par le dépôt, jeton du transport', 
   assert.deepEqual(forces, [false, true]);
 });
 
+/**
+ * Page dont le registre échoue au premier essai (`panne`), puis répond.
+ * @param {() => Response} panne Rend la réponse en échec, ou lève.
+ */
+function pageAvecPanne(panne) {
+  let lectures = 0;
+  const resoudre = creerResolveurDePage(Promise.resolve(/** @type {any} */ ({ getAccessToken: async () => 'jp' })), {
+    fetchImpl: /** @type {typeof fetch} */ (async () => {
+      lectures++;
+      return lectures === 1 ? panne() : new Response(JSON.stringify(SOURCES), { status: 200 });
+    }),
+  });
+  return { resoudre, lectures: () => lectures };
+}
+
+/** @type {Array<[string, () => Response]>} */
+const PANNES = [
+  ['réseau coupé', () => { throw new TypeError('Failed to fetch'); }],
+  ['503', () => new Response('', { status: 503 })],
+  ['JSON illisible', () => new Response('<html>', { status: 200 })],
+];
+
+for (const [nom, panne] of PANNES) {
+  test(`A-5 bis (C1-5a) registre en échec (${nom}) : l’échec n’est pas gardé, la demande suivante relit`, async () => {
+    const { resoudre, lectures } = pageAvecPanne(panne);
+    // Deux demandes simultanées partagent la lecture en échec : pas de rafale.
+    assert.deepEqual(await Promise.all([resoudre(`${HOTE}/a.webp`), resoudre(`${HOTE}/b.webp`)]), [
+      `${HOTE}/a.webp`,
+      `${HOTE}/b.webp`,
+    ]);
+    assert.equal(lectures(), 1);
+    assert.equal(await resoudre(`${HOTE}/a.webp`), `${HOTE}/a.webp?t=jp`);
+    // La réussite, elle, est gardée.
+    assert.equal(await resoudre(`${HOTE}/b.webp`), `${HOTE}/b.webp?t=jp`);
+    assert.equal(lectures(), 2);
+  });
+}
+
 // ─── fetch : un seul nouvel essai sur 401 ────────────────────────────────────────────────────
 
 /** @param {number[]} statuts */
