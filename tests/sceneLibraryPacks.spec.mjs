@@ -226,3 +226,127 @@ test.describe('L2 — bibliothèque MJ et packs externes', () => {
     expect(deborde).toBe(false);
   });
 });
+
+// C1-4 (audit du 21/12/2026) : une réponse lente n'écrase plus la dernière demande du MJ.
+test.describe('C1-4 — réponses lentes', () => {
+  /**
+   * Retient une réponse JSON jusqu'à l'appel de `lacher`, qui attend qu'elle soit livrée.
+   * @param {import('@playwright/test').Page} page
+   * @param {string} url
+   * @param {any} corps
+   * @param {number} [status]
+   */
+  async function retenir(page, url, corps, status = 200) {
+    /** @type {() => void} */
+    let ouvrir = () => {};
+    const porte = new Promise((ok) => { ouvrir = () => ok(undefined); });
+    await page.route(url, async (route) => {
+      await porte;
+      await route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(corps) });
+    });
+    return async () => {
+      const livree = page.waitForResponse((r) => r.url().endsWith(url.replace('**', '')));
+      ouvrir();
+      await (await livree).finished();
+      await page.waitForTimeout(200);
+    };
+  }
+
+  /** Scène et entrée de catalogue d'une carte de test, chemins relatifs à `dossier`. @param {string} id @param {string} [dossier] */
+  const carte = (id, dossier = 'maps/generated/') => ({
+    entree: {
+      ...LOCAL.maps[0], id, name: `Carte ${id}`,
+      sourceUrl: `${dossier}${id}.uvtt`, sceneUrl: `${dossier}${id}.scene.json`, imageUrl: `${dossier}${id}.webp`,
+    },
+    scene: { ...SCENE_PONT, campaignId: id, levels: [{ ...SCENE_PONT.levels[0], id, name: id, imageUrl: `${dossier}${id}.webp` }] },
+  });
+
+  /** @param {import('@playwright/test').Page} page */
+  const etages = (page) =>
+    page.evaluate(async () => (await import('../js/state/store.js')).getCampaign()?.levels.map((l) => l.id) ?? []);
+
+  /** @param {import('@playwright/test').Page} page */
+  async function monterDeuxCartes(page) {
+    const a = carte('a-lente');
+    const b = carte('b-rapide');
+    await page.route('**/maps/generated/b-rapide.scene.json', (r) =>
+      r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(b.scene) }));
+    LOCAL_DEUX.maps = [a.entree, b.entree];
+    await monter(page);
+    await page.route('**/maps/catalog.json', (r) =>
+      r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(LOCAL_DEUX) }));
+    await page.reload();
+    await page.click('#gm-mode-prep');
+    await page.click('.gm-tab-btn[data-tab="scene-library"]');
+    await expect(page.locator('.scene-card-name')).toHaveText(['Carte a-lente', 'Carte b-rapide']);
+    return a;
+  }
+  /** @type {{ version: number, maps: any[] }} */
+  const LOCAL_DEUX = { version: 1, maps: [] };
+
+  for (const status of [200, 404]) {
+    test(`le dernier pack choisi garde la liste (pack lent : ${status})`, async ({ page }) => {
+      await monter(page);
+      const lacher = await retenir(page, PACK_CATALOG, PACK, status);
+      await page.selectOption('.scene-library-pack', 'rt');
+      await page.selectOption('.scene-library-pack', 'local');
+      await expect(page.locator('.scene-card-name')).toHaveText(['Carte minimale']);
+      await lacher();
+      await expect(page.locator('.scene-card-name')).toHaveText(['Carte minimale']);
+      await expect(page.locator('.scene-library-status')).toHaveText(/1 carte/);
+    });
+  }
+
+  for (const status of [200, 404]) {
+    test(`la dernière carte « Charger » reste chargée (première réponse : ${status})`, async ({ page }) => {
+      const a = await monterDeuxCartes(page);
+      const lacher = await retenir(page, '**/maps/generated/a-lente.scene.json', a.scene, status);
+      await page.locator('.scene-card-load').nth(0).click();
+      await page.locator('.scene-card-load').nth(1).click();
+      await expect.poll(() => etages(page)).toEqual(['b-rapide']);
+      await lacher();
+      expect(await etages(page)).toEqual(['b-rapide']);
+      await expect(page.locator('.scene-library-status')).toContainText('« Carte b-rapide » chargée');
+      // La carte abandonnée se recharge : ses boutons sont rendus.
+      await expect(page.locator('.scene-card-load').nth(0)).toBeEnabled();
+    });
+  }
+
+  test('deux étages ajoutés coup sur coup sont posés tous les deux', async ({ page }) => {
+    const a = await monterDeuxCartes(page);
+    const lacher = await retenir(page, '**/maps/generated/a-lente.scene.json', a.scene);
+    await page.evaluate(async (campagne) => {
+      (await import('../js/state/store.js')).loadCampaign(/** @type {any} */ (campagne));
+    }, carte('socle').scene);
+    await page.locator('.scene-card-add').nth(0).click();
+    await page.locator('.scene-card-add').nth(1).click();
+    await expect.poll(() => etages(page)).toEqual(['socle', 'b-rapide']);
+    await lacher();
+    expect(await etages(page)).toEqual(['socle', 'b-rapide', 'a-lente']);
+  });
+
+  test('changer de pack pendant un chargement ne change pas la règle des chemins', async ({ page }) => {
+    // Pack autonome : la scène et le catalogue portent des chemins relatifs à leur dossier.
+    const c = carte('salle', '');
+    await monter(page);
+    await page.route('**/maps/catalog-sources.json', (r) =>
+      r.fulfill({
+        status: 200, contentType: 'application/json',
+        body: JSON.stringify({ version: 1, packs: [SOURCES.packs[0], { id: 'lan', name: 'Pack du poste', catalogUrl: 'maps/lan/catalog.json', kind: 'maps' }] }),
+      }));
+    await page.route('**/maps/lan/catalog.json', (r) =>
+      r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ version: 1, relativeToCatalog: true, maps: [c.entree] }) }));
+    const lacher = await retenir(page, '**/maps/lan/salle.scene.json', c.scene);
+    await page.reload();
+    await page.click('#gm-mode-prep');
+    await page.click('.gm-tab-btn[data-tab="scene-library"]');
+    await page.selectOption('.scene-library-pack', 'lan');
+    await page.locator('.scene-card', { hasText: 'Carte salle' }).locator('.scene-card-load').click();
+    await page.selectOption('.scene-library-pack', 'local');
+    await expect(page.locator('.scene-card-name')).toHaveText(['Carte minimale']);
+    await lacher();
+    expect(
+      await page.evaluate(async () => (await import('../js/state/store.js')).getActiveLevel()?.imageUrl ?? null)
+    ).toBe('maps/lan/salle.webp');
+  });
+});

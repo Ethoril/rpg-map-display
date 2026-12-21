@@ -183,6 +183,9 @@ export async function createSceneLibrary(container, options = {}) {
   let entrees = [];
   /** Indique si le catalogue actuellement sélectionné résout ses chemins relativement à son dossier. */
   let packCourantRelatif = false;
+  /** Numéro du dernier pack choisi, et du dernier « Charger » : une réponse plus vieille s'abandonne. */
+  let selectionCourante = 0;
+  let chargementCourant = 0;
   /**
    * Dossiers que le MJ a repliés. Ouverts par défaut : c'est le nombre de cartes qui a motivé
    * les dossiers, une liste toute repliée n'aurait rien rangé.
@@ -264,6 +267,14 @@ export async function createSceneLibrary(container, options = {}) {
     loadBtn.disabled = true;
     addBtn.disabled = true;
 
+    // Audit du 21/12, C1-4 : « Charger » remplace la scène, donc périme toute demande plus
+    // ancienne dont la réponse n'est pas arrivée. Un ajout, lui, n'en périme aucune : deux étages
+    // ajoutés coup sur coup sont voulus tous les deux.
+    if (mode === 'load') chargementCourant += 1;
+    const demande = chargementCourant;
+    // Lu AVANT l'attente : le MJ peut changer de pack pendant qu'elle dure.
+    const relativeToCatalog = packCourantRelatif;
+
     try {
       // Lot L3 : jeton ajouté au chargement d'une scène de pack ; `mapEntry.sceneUrl` reste nue.
       const response = await charger(mapEntry.sceneUrl);
@@ -274,10 +285,11 @@ export async function createSceneLibrary(container, options = {}) {
       }
 
       const sceneData = await response.json();
+      if (demande !== chargementCourant) return;
 
       // Lot L2 + J-1 + D4-A : scène de pack (https externe ou autonome local) = chemins relatifs
       // à `sceneUrl` résolus AVANT `validateCampaign()` et AVANT la garde scène/catalogue.
-      resoudreUrlsScene(sceneData, mapEntry.sceneUrl, { relativeToCatalog: packCourantRelatif });
+      resoudreUrlsScene(sceneData, mapEntry.sceneUrl, { relativeToCatalog });
 
       const normalizedData = normalizeCampaign(sceneData);
 
@@ -404,6 +416,8 @@ export async function createSceneLibrary(container, options = {}) {
         btn.classList.remove('gm-flash-ok');
       }, 1500);
     } catch (err) {
+      // L'échec d'une demande périmée ne couvre pas l'état de la dernière.
+      if (demande !== chargementCourant) return;
       const errMsg = err instanceof Error ? err.message : String(err);
       setStatus('error', `✗ « ${mapEntry.name} » non chargée : ${errMsg}`);
     } finally {
@@ -704,6 +718,7 @@ export async function createSceneLibrary(container, options = {}) {
   async function selectionnerPack(id) {
     const pack = packs?.find((p) => p.id === id);
     if (!pack) return;
+    const demande = ++selectionCourante;
     listEl.replaceChildren();
     setStatus('info', `Chargement du pack « ${pack.name} »…`);
 
@@ -716,6 +731,7 @@ export async function createSceneLibrary(container, options = {}) {
       try {
         catalog = await loadCatalog(pack.catalogUrl, undefined, charger);
       } catch (err) {
+        if (demande !== selectionCourante) return;
         const errMsg = err instanceof Error ? err.message : String(err);
         listEl.replaceChildren();
         const refus = /\b(401|403)\b/.exec(errMsg);
@@ -728,6 +744,7 @@ export async function createSceneLibrary(container, options = {}) {
         return;
       }
       cataloguesParPack.set(id, catalog);
+      if (demande !== selectionCourante) return;
     }
 
     entrees = catalog.maps;
