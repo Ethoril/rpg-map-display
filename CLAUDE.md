@@ -17,6 +17,19 @@ Rien d'autre : pas de fiches, pas de dés, pas de tchat.
 
 Ces trois documents normatifs priment sur toute habitude venue d'un autre projet.
 
+## Trouver du code : l'index des symboles d'abord
+
+Avant de parcourir des fichiers pour trouver une fonction, une classe ou un export (calculé à chaque
+appel, donc toujours à jour, < 1 s) :
+
+- `node scripts/index-symboles.mjs <nom>` : fichier:ligne de la définition, puis chaque fichier qui
+  l'importe (ligne de l'import → lignes d'usage), tests compris. Nom inconnu : noms proches.
+- `node scripts/index-symboles.mjs --fichier <chemin>` : symboles du fichier et fichiers qui l'importent.
+- `node scripts/index-symboles.mjs --ecrire` : index complet à l'écran, pour un `grep`.
+
+Ne lire ensuite que les lignes indiquées. Limites : analyse par motifs, pas par AST ; les usages sans
+import (globaux) ne sont pas suivis ; `maps/` n'est jamais lu.
+
 ## Les cinq règles qui ne se discutent pas
 
 1. **Zéro build.** Site statique, ES modules natifs, aucun bundler. JavaScript avec `// @ts-check`
