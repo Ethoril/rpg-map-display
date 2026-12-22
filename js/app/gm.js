@@ -1488,8 +1488,7 @@ export async function bootstrapGMApp(options = {}) {
           floorLevel,
           list,
           false,
-          camera.zoom,
-          isTop ? (gmPanel?.templateTools?.getSelectedTemplateId?.() ?? null) : null
+          camera.zoom
         );
         layerDurations.templates += (typeof performance !== 'undefined' ? performance.now() : Date.now()) - lStart;
       },

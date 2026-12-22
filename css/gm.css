@@ -459,12 +459,6 @@ html, body {
   border-radius: var(--gm-r-lg);
 }
 
-.gm-section--flat {
-  padding: 0;
-  background: transparent;
-  border: 0;
-}
-
 .gm-h {
   margin: 0 0 10px;
   font-size: 11px;
@@ -532,8 +526,7 @@ html, body {
   min-height: 32px;
 }
 
-.gm-field > label,
-.gm-field > .gm-field-label {
+.gm-field > label {
   color: #bdb09c;
   min-width: 0;
 }
@@ -548,18 +541,6 @@ html, body {
   flex: 1 1 auto;
   min-width: 0;
   max-width: 190px;
-}
-
-.gm-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 1px 6px;
-  font-size: 10px;
-  font-weight: 600;
-  color: var(--gm-sur-laiton);
-  background: var(--gm-laiton);
-  border-radius: 4px;
 }
 
 details.gm-disclosure {

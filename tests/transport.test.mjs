@@ -28,7 +28,6 @@ import {
 import { LocalSocketTransport } from '../js/transport/LocalSocketTransport.js';
 import { createCampaign, TOKEN_IMAGE_MAX_BYTES } from '../js/core/schema.js';
 import {
-    checkBuildMismatch,
     listBuildMismatches,
     listOtherGmClients,
     clearPresence,
@@ -551,7 +550,7 @@ test('le store de présence ignore les entrées invalides, expirées et le clien
     });
 
     assert.deepEqual(getPresenceList().map((presence) => presence.clientId).sort(), ['self', 'tablet']);
-    assert.equal(checkBuildMismatch(34, 'self').remoteBuild, 35);
+    assert.equal(listBuildMismatches(34, 'self')[0]?.build, 35);
     clearPresence();
 });
 
@@ -573,7 +572,7 @@ test('une présence datée dans le futur se périme au lieu de survivre indéfin
 test('listBuildMismatches les rend tous, du plus en retard au plus avancé', () => {
     clearPresence();
     const now = Date.now();
-    // Plusieurs écrans divergents : `checkBuildMismatch` n'en renvoyait qu'un, au gré de
+    // Plusieurs écrans divergents : l'ancienne lecture n'en renvoyait qu'un, au gré de
     // l'ordre d'itération — d'où un numéro de build qui sautait de 91 à 90 sans raison
     // apparente, et un diagnostic qu'on ne pouvait pas suivre.
     setPresenceMap({

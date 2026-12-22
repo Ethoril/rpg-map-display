@@ -293,10 +293,9 @@ export class TemplatesLayer {
    *   (`findHitTemplate`). ⛔ Pas le zoom du contexte (audit du 22/09, E6) : `ctx.getTransform()`
    *   inclut la résolution de la scène (jusqu'à 1,5 sur la tablette), et la poignée se dessinait
    *   1,5 fois plus petite que la zone qui réagit au doigt.
-   * @param {string|null} [selectedTemplateId] Gabarit MJ dont la poignée de translation est mise en évidence
    * @returns {number} Nombre de gabarits rendus
    */
-  render(ctx, grid, level, templates, isPlayerView = false, cameraZoom, selectedTemplateId = null) {
+  render(ctx, grid, level, templates, isPlayerView = false, cameraZoom) {
     if (!ctx || !grid || !level || !Array.isArray(templates) || templates.length === 0) {
       return 0;
     }

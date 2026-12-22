@@ -175,11 +175,6 @@ export class MovePlanningController {
     return { ok: true, reason: null };
   }
 
-  /** @param {string} levelId */
-  clearIfLevelDiffers(levelId) {
-    if (this.plan && this.plan.levelId !== levelId) this.cancel();
-  }
-
   /**
    * Annule la préparation si son étage ne figure plus parmi les étages visibles (vue empilée D6-B).
    * @param {Iterable<string>} allowedLevelIds

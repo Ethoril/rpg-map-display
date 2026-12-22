@@ -21,7 +21,7 @@ const version = pkg.version || '0.1.0';
 // Sans `RPG_BUILD` : mode local historique — le compteur de `package.json` est
 // incrémenté et réécrit. C'est un geste manuel, et c'est précisément ce qui a laissé
 // l'estampille périmée pendant plusieurs déploiements : le numéro de build ne changeant
-// plus, `checkBuildMismatch` (js/state/presence.js) comparait deux fois la même valeur
+// plus, `listBuildMismatches` (js/state/presence.js) comparait deux fois la même valeur
 // et l'avertissement d'écart de build ne pouvait plus se déclencher.
 //
 // Avec `RPG_BUILD` : le numéro est imposé par l'appelant (la CI le dérive du nombre de

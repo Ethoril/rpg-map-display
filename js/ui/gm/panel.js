@@ -11,7 +11,6 @@ import { createLinkEditor } from './linkEditor.js';
 import { createTemplateTools } from './templateTools.js';
 import { createDrawingTools } from './drawingTools.js';
 import { createLevelSelector } from './levelSelector.js';
-import { VERSION } from '../../core/version.js';
 import {
   GM_SESSION_STORAGE_KEY,
   STATUS_MARKER_IDS,
@@ -29,6 +28,7 @@ import {
 import { cellDimensionsForGridType, hexShiftXForGridType, footprintsAdjacent, gridFor } from '../../grid/index.js';
 import { tokenRingColor } from '../../render/layers/tokens.js';
 import { attachedTemplateOrigin } from '../../render/layers/templates.js';
+import { isAmbientLit } from '../../render/layers/fogLayer.js';
 import { exactTokenAtCell } from '../../input/tokenHit.js';
 import { visibleReserve, combatantsOf } from '../../state/selection.js';
 import { mountGMVersionBadge } from '../versionBadge.js';
@@ -2661,13 +2661,13 @@ export function createGMPanel(container, options = {}) {
     const level = store.getRenderSnapshot().activeLevel;
     const baked = Boolean(level?.ambient?.baked);
     // ⛔ **Le prédicat du moteur, et pas un autre** : `fogLayer.isAmbientLit` rend
-    // `baked || level > 0`. Une campagne enregistrée avec `ambient.level: 0.35` vaut donc
+    // `level > 0`. Une campagne enregistrée avec `ambient.level: 0.35` vaut donc
     // « jour », et c'est ce qu'il faut afficher — la lecture continue d'accepter les valeurs
     // fractionnaires, seule l'écriture devient binaire.
     // ⛔ Plus de `baked` dans ce prédicat : il vaut `true` en toutes circonstances chez
     // Dungeon Alchemist, et il faisait afficher « Jour » sur un étage que le MJ venait de
     // régler sur « Nuit ». Le store disait 0, la barre disait Jour, et rien ne s'assombrissait.
-    const isDay = Number(level?.ambient?.level) > 0;
+    const isDay = Boolean(level && isAmbientLit(level));
     // ⛔ **Le verrou sur `baked` est retiré le 27/08/2026, et c'est une correction, pas un
     // assouplissement.**
     //
