@@ -28,7 +28,7 @@ tient dans `65 × 8` par `71 × 8` = **520 × 568 pixels**. Le tampon est **plus
 plus grand que ce qu'il porte**.
 
 ⭐ **Ce défaut a déjà été corrigé une fois, sur la couche voisine.**
-`CORRECTIF-COUT-DU-MASQUE-JOUEURS.md` (04/08) l'a mesuré à 848 ms par image sur les **pions**, et
+`archive/CORRECTIF-COUT-DU-MASQUE-JOUEURS.md` (04/08) l'a mesuré à 848 ms par image sur les **pions**, et
 son §3 écrit noir sur blanc : « la couche de fog n'est pas touchée ». Le jumeau est resté en place.
 
 ---

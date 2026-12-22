@@ -4,7 +4,7 @@ Date : 4 octobre 2026. Statut : choix fonctionnels confirmés par le mainteneur,
 
 Ce complément décrit quatre améliorations demandées après une partie : déplacer les gabarits de façon fiable côté MJ, permettre aux joueurs de pinguer, renforcer la visibilité des cases accessibles en projection et préparer un déplacement avant de le valider. Les règles et possibilités de mouvement existantes sont conservées ; leur utilisation dans l’interface change.
 
-Le document complète le [cahier des charges principal](CAHIER-DES-CHARGES.md). Le nouveau parcours de déplacement remplace sa validation immédiate par tap sur une destination. L’émission de pings par les joueurs remplace la restriction au MJ décrite dans le [chantier ping](CHANTIER-X-PING.md). Ces amendements seront reportés dans les documents de référence lors de l’implémentation.
+Le document complète le [cahier des charges principal](CAHIER-DES-CHARGES.md). Le nouveau parcours de déplacement remplace sa validation immédiate par tap sur une destination. L’émission de pings par les joueurs remplace la restriction au MJ décrite dans le [chantier ping](archive/CHANTIER-X-PING.md). Ces amendements seront reportés dans les documents de référence lors de l’implémentation.
 
 ## 1. Périmètre et choix confirmés
 

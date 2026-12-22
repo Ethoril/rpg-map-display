@@ -78,7 +78,7 @@ suspects :
   chaque image indépendamment de l'échelle ;
 - **coût variable** avec le facteur d'échelle → c'est le rééchantillonnage du fond.
 
-Le raisonnement est celui déjà écrit dans `CORRECTIF-COUT-DU-MASQUE-JOUEURS.md` pour le défaut
+Le raisonnement est celui déjà écrit dans `archive/CORRECTIF-COUT-DU-MASQUE-JOUEURS.md` pour le défaut
 jumeau des pions : *une composition coûte en proportion de sa surface de destination.*
 
 ### M2 — le champ lumineux à la résolution du masque
@@ -103,7 +103,7 @@ rendre aucun verdict : le vidage de pipeline coûtait plus cher que l'opération
 30 cycles au lieu d'être retranché à chaque image, cycle chronométré **entier** au lieu de ses deux
 moitiés (séparées, elles totalisaient 0,19 ms quand leur enchaînement en coûtait 1,63), et
 destination prise sur **l'écran réel** au lieu d'un 640×480 figé. Détail et preuves par mutation :
-`JOURNAL-AUTONOME.md`, 26/08.
+`archive/JOURNAL-AUTONOME.md`, 26/08.
 
 **Relevé sur le poste Windows** — Village étage 00, 93 sources réellement lues, masque 336×336 :
 
@@ -220,7 +220,7 @@ devient proportionnel à l'information plutôt qu'à la surface.
 
 Ce qui rend ce point sérieux n'est pas l'audit, c'est le dépôt : **c'est le défaut déjà mesuré et
 corrigé sur la couche des pions le 04/08** — 848 ms par image, « seize fois le budget » — et
-`CORRECTIF-COUT-DU-MASQUE-JOUEURS.md` §3 écrit noir sur blanc « la couche de fog n'est pas touchée ».
+`archive/CORRECTIF-COUT-DU-MASQUE-JOUEURS.md` §3 écrit noir sur blanc « la couche de fog n'est pas touchée ».
 Le correctif a laissé le jumeau en place.
 
 > ⚠ **Où un bug se cachera :** le chemin des polygones dessine en **pixels carte**. Il faut le porter

@@ -94,4 +94,5 @@ Trois lignes : le mécanisme, la mutation appliquée, ce qui s'est passé. Si un
 - Une **mesure** de performance : elle dépend de la machine, elle n'entre pas dans la porte. Séparer
   le calcul (assertable, déterministe) de la lecture (dépendante du matériel), et n'asserter que le
   calcul.
-- Le **geste réel** : `pnpm run test:manuel` est hors porte, et rien n'y supplée.
+- Le **geste réel** sur la tablette : `test:gestes` (la même commande que `test:manuel`) est dans la
+  porte, mais dans un navigateur de bureau ; rien n'y supplée le vrai matériel.

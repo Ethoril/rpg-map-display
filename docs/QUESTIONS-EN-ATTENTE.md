@@ -694,7 +694,7 @@ qui va plus loin que ce que j'avais compris :
 `store.addLevel` sélectionne l'étage qu'il ajoute, donc la table basculait sur la nouvelle carte à
 la seconde où le MJ validait. La règle retenue est qu'`addLevel` ne sélectionne que **s'il n'y avait
 pas d'étage actif** — l'initialisation d'une campagne, le seul cas où quelqu'un doit bien être
-choisi. Voir UX-01 dans `BRIEF-GEMINI-UX-MJ.md`.
+choisi. Voir UX-01 dans `archive/BRIEF-GEMINI-UX-MJ.md`.
 
 ### ⛔ « La réserve » n'existe pas, et c'est le cœur du chantier
 
@@ -1122,7 +1122,7 @@ observateur — et c'est la ligne de vue du PJ **vers chaque point** qui décide
 
 Le halo derrière un angle n'est donc plus révélé, et l'approximation n'a plus de support. ⭐ La
 question ne se ferme pas par un arbitrage : **elle disparaît avec le code qui la portait.** Voir
-`docs/CHANTIER-Z-ECLAIRAGE-REEL.md` §4.6, et le §12 du cahier des charges, qui fait foi.
+`docs/archive/CHANTIER-Z-ECLAIRAGE-REEL.md` §4.6, et le §12 du cahier des charges, qui fait foi.
 
 ⚠ Consigné le 09/09/2026 — le journal du 27/08 relevait déjà que ce document ne le reflétait pas.
 
@@ -1781,7 +1781,7 @@ autorisation, et la licence des cartes reste le domaine du mainteneur.
 
 ## TJ. Tour de jeu, portes et liaisons côté joueurs
 
-> Arbitré par le mainteneur le 22/11/2026 (sept sélecteurs). Spécification : `docs/CADRAGE-TOUR-DE-JEU-2026-11-22.md`. Plan : `docs/PLAN-TOUR-DE-JEU-2026-11-22.md`. Les deux noms d'événements réseau arrêtés pour le §7 du cahier des charges sont `turn.select` (MJ → tablette, `{ tokenId: string|null, spentCells?: number }`) et `turn.undo` (tablette → MJ, `{ tokenId: string }`).
+> Arbitré par le mainteneur le 22/11/2026 (sept sélecteurs). Spécification : `docs/CADRAGE-TOUR-DE-JEU-2026-11-22.md`. Plan : `docs/archive/PLAN-TOUR-DE-JEU-2026-11-22.md`. Les deux noms d'événements réseau arrêtés pour le §7 du cahier des charges sont `turn.select` (MJ → tablette, `{ tokenId: string|null, spentCells?: number }`) et `turn.undo` (tablette → MJ, `{ tokenId: string }`).
 
 ### TJ-1 ✅ TRANCHÉ le 22/11/2026 — Prise d'une liaison par un bouton
 

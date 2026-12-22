@@ -4,7 +4,7 @@ Chantier arbitré le 22/11/2026 par le mainteneur (sept sélecteurs, traces dans
 `QUESTIONS-EN-ATTENTE.md` section TJ). Il porte sur la **vue joueurs** ; la vue MJ ne change
 que là où c'est dit.
 
-Ce document dit le **quoi**. Le comment est dans `PLAN-TOUR-DE-JEU-2026-11-22.md`.
+Ce document dit le **quoi**. Le comment est dans `archive/PLAN-TOUR-DE-JEU-2026-11-22.md`.
 
 ---
 

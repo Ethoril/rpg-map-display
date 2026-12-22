@@ -78,11 +78,9 @@ Le mainteneur ne doit pas :
 
 Le serveur local héberge les artefacts placés dans `maps/`, et le catalogue permet à
 l’application de connaître leur liste car un site statique ne peut pas parcourir directement un
-répertoire. Le paquet GitHub Pages construit par R1-06 les exclut provisoirement : aucune carte du
-dépôt ne possède encore une provenance et une autorisation de diffusion documentées. Pour publier
-un asset autorisé, ajouter explicitement ses fichiers à la liste blanche de
-`scripts/build-site.mjs`, conserver son entrée dans le catalogue construit et compléter
-`attributions.html`. Les **sources** d’export, elles, ne sont jamais nécessaires à l’exécution.
+répertoire. Le paquet GitHub Pages publie le catalogue préparé **en entier** : il n'y a plus de
+liste blanche par carte dans `scripts/build-site.mjs`, le mainteneur se porte garant des droits de
+diffusion depuis le 11/08/2026. Les **sources** d’export, elles, ne sont jamais nécessaires à l’exécution.
 
 ### Les deux façons de préparer
 

@@ -525,7 +525,7 @@ Mis à jour le 29/07 au soir, l'ordre initial ayant été bousculé par les déc
 
 1. **Couleur ARGB des lumières** (§8) — bug franc et silencieux, déjà présent dans les
    données du dépôt : `maps/minimal.json` porte `"color": "ffffffff"` et `validateCampaign`
-   l'accepte. Brief prêt : `CHANTIER-G-COULEURS.md`.
+   l'accepte. Brief prêt : `archive/CHANTIER-G-COULEURS.md`.
 2. **Diagnostics d'import** (§10) — filet pour les cartes hors convention, désormais le seul
    garde-fou puisque les conventions du §0 ne protègent que les cartes du MJ.
 3. **Décodage JPEG** (§7.2) — **rétrogradé** : la convention d'export à 150 ppg le rend

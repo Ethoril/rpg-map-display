@@ -6,7 +6,7 @@ description: Ouvre une séance de travail sur ce dépôt — synchronisation git
 # Reprise de séance
 
 Le crochet `SessionStart` signale déjà l'écart avec `origin`. Ce skill va plus loin : il établit
-**où en est le projet** et **ce qui attend une décision**, sans lire les 1 800 lignes de `ETAT.md`.
+**où en est le projet** et **ce qui attend une décision**, sans lire tout `ETAT.md`.
 
 ## 1. Git, dans les deux sens
 
@@ -36,8 +36,10 @@ Lire, dans cet ordre :
 
 ## 3. La porte, si on va toucher au code
 
+Elle tourne sur GitHub, par une demande de fusion vers `main` (`CLAUDE.md`, « La porte »). En local :
+
 ```bash
-pnpm run verify
+pnpm run typecheck && pnpm run check-deps && pnpm run test:unit && pnpm run test:gestes
 ```
 
 ⚠ Un unitaire s'ignore **selon la machine** : `realUvtt.test.mjs` s'auto-ignore quand
