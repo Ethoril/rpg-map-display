@@ -57,30 +57,32 @@ pnpm run verify
 **Elle tourne sur GitHub** (choix de David du 22/12/2026) : une branche, une demande de fusion vers
 `main`, et `deploy.yml` lance `verify` ; on ne fusionne qu'au vert, et sur feu vert. En local, avant de
 pousser la branche : `pnpm run typecheck`, `pnpm run check-deps`, `pnpm run test:unit`,
-`pnpm run test:gestes` et les specs du sujet (`docs/CONVENTIONS.md` §8 n° 17).
+`pnpm run test:gestes` et les specs du sujet (`docs/CONVENTIONS.md` §8 n° 17). Pendant le travail :
+les tests ciblés seulement, une fois par modification ; cette série, une seule fois, à la fin.
 
-typecheck → `check-deps` → unitaires → e2e Playwright → gestes. ⭐ **Les gestes SONT dans la
-porte** : `test:gestes` et `test:manuel` sont la même commande, et `verify` lance la première.
-⚠ Ce qui reste dehors est `tests/mesures/` — et c'est voulu, voir ci-dessous.
-
-**Ce qui entre dans la porte** : un jugement reproductible. **Ce qui n'y entre pas** : une mesure —
-elle dépend de la machine, donc elle serait instable, donc désactivée un jour. Les invariants
+**Ce qui entre dans la porte** : un jugement reproductible, gestes compris. **Ce qui n'y entre pas** :
+une mesure (`tests/mesures/`), parce qu'elle dépend de la machine. Les invariants
 d'architecture sont déjà des tests (`tests/architecture.test.mjs` : `pxPerCell` hors `GridAdapter`,
 imports interdits, URL CDN, fichiers hors manifeste).
 
 ## Vérifier, jamais croire
 
-Le code de ce projet est en partie écrit par un autre modèle, et **chaque livraison relue dans
-l'arbre de travail a révélé au moins un écart avec son compte rendu**. Un test vert ne prouve rien
+Un compte rendu de livraison se vérifie dans l'arbre de travail. Un test vert ne prouve rien
 tant qu'on n'a pas cassé le mécanisme qu'il prétend couvrir et vu le rouge : `/muter`.
 
 ⚠ **Muter l'effet, pas l'étiquette.** Un test qui relève un drapeau au lieu du comportement passe au
-vert sur une panne réelle. Douze faux verts ont déjà été attrapés ainsi.
+vert sur une panne réelle.
+
+Contre-vérification : deux tours au plus. Ce qui reste ouvert après le second est rapporté à David,
+sans troisième tour. Effort moyen par défaut ; élevé pour le moteur partagé (vision, brouillard,
+grille), la synchronisation et les migrations. Tout bug détecté en passant est corrigé, sans
+redemander, sauf si le corriger demande une décision qu'un document normatif réserve à David.
 
 ## Interdictions courantes
 
 - **Vue joueurs** : pas de drag & drop de pion (un doigt qui glisse = pan de carte), aucune UI hors
-  overlay transitoire. Le drag tactile a été testé puis **aboli** — le remettre est une régression.
+  des dérogations listées dans `docs/CONVENTIONS.md` §8 n° 2. Le drag tactile a été testé
+  puis **aboli** — le remettre est une régression.
 - **Réseau** : rien publié pendant un drag MJ avant `pointerup` ; positions en RTDB, jamais en
   Firestore. Sur le réseau et en persistance ne circulent que des coordonnées de cellule.
 - **Performance** : aucun critère de perf coché sans mesure sur le matériel physique.
@@ -90,8 +92,7 @@ vert sur une panne réelle. Douze faux verts ont déjà été attrapés ainsi.
 ## Git
 
 Deux machines (Mac et poste Windows) synchronisées **par git seulement** : ce qui n'est pas poussé
-n'existe pour aucune autre. `git fetch` puis lire **les deux sens** avant toute analyse — il y a déjà
-eu 11 commits de retard d'un côté et 4 non poussés, donc non vérifiés, de l'autre.
+n'existe pour aucune autre. `git fetch` puis lire **les deux sens** avant toute analyse.
 
 Commits **sur demande**, pas spontanés — ⭐ **sauf sur un chantier déjà arbitré**, où le mainteneur
 a ouvert l'autonomie le 10/09/2026 : concevoir, faire écrire, **vérifier soi-même par mutation**,
