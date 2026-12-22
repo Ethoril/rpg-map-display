@@ -29,6 +29,8 @@ import {
 import { FogLayer } from '../js/render/layers/fogLayer.js';
 import { gridFor } from '../js/grid/index.js';
 import { turnOrderForDisplay } from '../js/app/turnOrder.js';
+import { createStackView } from '../js/app/stackView.js';
+import { LightLayer } from '../js/render/layers/light.js';
 
 /**
  * Construit une pile standard L0 → L1 → L2 parfaitement alignée.
@@ -560,4 +562,60 @@ test('Lot 2 turnOrderForDisplay : PNJ visible sur L0 affiché, PNJ occulté sous
     isTokenDisplayed: (token) => token.id === 'gob-cour',
   });
   assert.deepEqual(displayed?.order, ['pj', 'gob-cour', null]);
+});
+
+// ── 8. Mécanique commune aux deux vues (`js/app/stackView.js`) ───────────────────────────────
+
+/** @param {Partial<Parameters<typeof createStackView>[0]>} [options] */
+function vueDePile(options = {}) {
+  const topLightLayer = new LightLayer();
+  const topFogLayer = new FogLayer();
+  const vue = createStackView({
+    canvas: /** @type {any} */ ({ width: 100, height: 100 }),
+    topLightLayer,
+    topFogLayer,
+    imageLayers: [],
+    invalidate: () => {},
+    ...options,
+  });
+  return { ...vue, topLightLayer, topFogLayer };
+}
+
+test('stackView : une couche par étage inférieur, gardée d’une image à l’autre ; l’étage affiché garde la sienne', () => {
+  const vue = vueDePile();
+  assert.equal(vue.getLightLayerForFloor('l1', true), vue.topLightLayer);
+  assert.equal(vue.getFogLayerForFloor('l1', true), vue.topFogLayer);
+  const l0 = vue.getFogLayerForFloor('l0', false);
+  assert.notEqual(l0, vue.topFogLayer);
+  assert.equal(vue.getFogLayerForFloor('l0', false), l0);
+  assert.notEqual(vue.getFogLayerForFloor('l2', false), l0);
+  assert.equal(vue.getLightLayerForFloor('l0', false), vue.getLightLayerForFloor('l0', false));
+  assert.equal(vue.getCutoutLayer('l1'), vue.getCutoutLayer('l1'));
+});
+
+test('stackView : une découpe en échec ou un fond animé replie la pile sur l’étage affiché ; « Charger » la retente', () => {
+  const { l1, levels } = makeAlignedStack();
+  const campaign = createCampaign({ levels });
+  /** @type {string[]} */
+  const erreurs = [];
+  let oublis = 0;
+  const vue = vueDePile({
+    imageLayers: [{ clearFailures: () => { oublis += 1; } }],
+    onCutoutError: (levelId, url) => erreurs.push(`${levelId} ${url}`),
+  });
+  const ids = (/** @type {any} */ level) => vue.getEffectiveStack(campaign, level).map((l) => l.id);
+  assert.deepEqual(ids(l1), ['l0-ext', 'l1-etage1']);
+  assert.deepEqual(ids({ ...l1, videoUrl: 'maps/generated/l1.webm' }), ['l1-etage1']);
+
+  const decoupe = vue.getCutoutLayer('l1-etage1');
+  decoupe.currentUrl = l1.cutoutImageUrl ?? null;
+  decoupe.status = 'error';
+  assert.deepEqual(ids(l1), ['l1-etage1']);
+  decoupe.onError(String(l1.cutoutImageUrl), new Error('404'));
+  assert.deepEqual(erreurs, ['l1-etage1 maps/generated/l1-cutout.webp']);
+
+  let oubliDecoupe = 0;
+  decoupe.clearFailures = () => { oubliDecoupe += 1; };
+  vue.clearAllBackgroundFailures();
+  assert.deepEqual([oublis, oubliDecoupe], [1, 1]);
 });

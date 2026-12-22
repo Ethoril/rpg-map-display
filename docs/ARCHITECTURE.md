@@ -251,6 +251,8 @@ rpg-map-display/                  racine du dépôt — les deux postes de déve
 │       │                          et payload du `turn.select` étendu (D3a)
 │       ├─ runtimeConfig.js       [1a] résolution de la configuration Firebase Web publique
 │       ├─ session.js             [1a] authentification et connexion d'une page
+│       ├─ stackView.js           [C] pile d'étages empilés commune aux deux vues : couches de toit et de
+│       │                          découpe, lumière et brouillard par étage, occlusion (22/12/2026)
 │       ├─ networkEvents.js       [1a] application idempotente des NetEvent au store
 │       ├─ gm.js                  [1a] point d'entrée vue MJ
 │       ├─ player.js              [1a] point d'entrée vue joueurs (+ verrous mobiles, bouton plein écran)

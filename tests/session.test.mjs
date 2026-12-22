@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { createSessionCode, createSnapshotSaver, normalizeSessionId } from '../js/app/session.js';
+import { createResumeRetry, createSessionCode, createSnapshotSaver, normalizeSessionId } from '../js/app/session.js';
 
 /** Caractères bannis parce que confondus à la lecture ou à la dictée. */
 const AMBIGUS = ['0', '1', 'I', 'L', 'O', 'U'];
@@ -116,4 +116,37 @@ test('createSnapshotSaver : capture nulle = aucune écriture ; stop coupe aussi 
   /** @type {any} */ (relacher)();
   await tick(10);
   assert.equal(ecritures, 1, 'après stop, l’écriture qui attendait ne part pas');
+});
+
+test('createResumeRetry : un seul réessai à la fois, délai doublé de 2 s à 30 s, remis à 2 s après succès', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let essais = 0;
+  const reprise = createResumeRetry(() => { essais += 1; });
+  reprise.schedule();
+  reprise.schedule(); // déjà un réessai en attente : ignoré, et le délai suivant ne double pas deux fois
+  for (const delai of [2000, 4000, 8000, 16_000, 30_000, 30_000]) {
+    const avant = essais;
+    t.mock.timers.tick(delai - 1);
+    assert.equal(essais, avant, `rien avant ${delai} ms`);
+    t.mock.timers.tick(1);
+    assert.equal(essais, avant + 1, `réessai à ${delai} ms`);
+    reprise.schedule();
+  }
+  t.mock.timers.tick(30_000);
+  reprise.reset();
+  reprise.schedule();
+  const avant = essais;
+  t.mock.timers.tick(2000);
+  assert.equal(essais, avant + 1, 'délai revenu à 2 s');
+});
+
+test('createResumeRetry : page fermée ou poste congédié, plus aucun réessai ne part', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let essais = 0;
+  const reprise = createResumeRetry(() => { essais += 1; });
+  reprise.schedule();
+  reprise.stop();
+  reprise.schedule();
+  t.mock.timers.tick(60_000);
+  assert.equal(essais, 0);
 });
