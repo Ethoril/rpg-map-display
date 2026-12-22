@@ -468,6 +468,39 @@ export function createSnapshotSaver({ capture, save, onError, delayMs = 250 }) {
 }
 
 /**
+ * Réessai d'une reprise ÉCHOUÉE (audit du 22/09, C5), commun aux deux vues : un seul réessai en
+ * attente à la fois, délai doublé à chaque échec, de 2 s à 30 s. `reset` ramène le délai à 2 s
+ * après une reprise aboutie ; `stop` à la fermeture de la page : plus rien ne part.
+ *
+ * @param {() => void} run
+ * @returns {{ schedule: () => void, reset: () => void, stop: () => void }}
+ */
+export function createResumeRetry(run) {
+  /** @type {ReturnType<typeof setTimeout>|null} */
+  let minuterie = null;
+  let delai = 2000;
+  let arrete = false;
+  return {
+    schedule() {
+      if (arrete || minuterie !== null) return;
+      minuterie = setTimeout(() => {
+        minuterie = null;
+        run();
+      }, delai);
+      delai = Math.min(30_000, delai * 2);
+    },
+    reset() {
+      delai = 2000;
+    },
+    stop() {
+      arrete = true;
+      if (minuterie !== null) clearTimeout(minuterie);
+      minuterie = null;
+    },
+  };
+}
+
+/**
  * Attend que le SDK Firebase redevienne joignable (A13) : une requête de sonde, sans cache, sur
  * l'adresse que l'import map donne à `firebase/app` — aucune URL écrite ici (test d'architecture
  * n°7). Retentée de 2 s à 30 s, et aussitôt au retour du réseau (`online`).

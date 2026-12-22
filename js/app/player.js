@@ -9,7 +9,6 @@ import {
   decodedImageMemory,
   thumbUrlForLevel,
   drawImageAligned,
-  isPointInCutoutImage,
   stackImageRequests,
 } from '../render/layers/background.js';
 import { VideoBackdrop } from '../render/videoBackdrop.js';
@@ -38,12 +37,8 @@ import { isPlayerManipulableToken } from '../input/tokenHit.js';
 import { withTemplatePreview } from '../input/templateHit.js';
 import { mountPlayerVersionBadge } from '../ui/versionBadge.js';
 import { mountImageShareOverlay } from '../ui/player/imageShareOverlay.js';
-import {
-  VISION_REQUEST_EVENT,
-  STACK_BELOW_DESATURATION_ALPHA,
-  STACK_BELOW_VEIL_ALPHA,
-} from '../core/constants.js';
-import { isLinkedToken, resolveLevelStack, overlayImageUrlFor, roofImageUrlFor, roofMaskUrlFor, stackUnderRoofs } from '../core/schema.js';
+import { VISION_REQUEST_EVENT } from '../core/constants.js';
+import { isLinkedToken, overlayImageUrlFor } from '../core/schema.js';
 import {
   createNetworkStatus,
   connectSession,
@@ -53,7 +48,9 @@ import {
   createSnapshotSaver,
   CONNEXION_DEADLINE_MS,
   creerResolveurDePage,
+  createResumeRetry,
 } from './session.js';
+import { createStackView } from './stackView.js';
 import { applyNetworkEvent, createSnapshotPayload } from './networkEvents.js';
 import * as store from '../state/store.js';
 import { listOtherGmClients } from '../state/presence.js';
@@ -343,37 +340,6 @@ export async function bootstrapPlayerApp(options = {}) {
   });
   const resoudreUrl = creerResolveurDePage(transportPret);
   const backgroundLayer = new BackgroundLayer({ invalidate: requestRender, resolveUrl: resoudreUrl });
-  // J-11 : intérieur du rez-de-chaussée posé sur un habillage « toits » (base de la pile seulement).
-  const overlayLayer = new BackgroundLayer({ invalidate: requestRender, resolveUrl: resoudreUrl });
-  // J-13 : vue toits de la base et emprise de ses bâtiments, quand la table est à un étage supérieur.
-  const roofLayer = new BackgroundLayer({ invalidate: requestRender, resolveUrl: resoudreUrl });
-  const roofMaskLayer = new BackgroundLayer({ invalidate: requestRender, resolveUrl: resoudreUrl });
-
-  /**
-   * Vrai quand la base de la pile se peint en vue toits (J-13) : la table est au-dessus d'elle,
-   * la variante active déclare ses toits, et l'image comme l'emprise sont lisibles. Un toit
-   * introuvable (404) rend faux : la pile s'affiche entière, comme avant, sans écran noir.
-   *
-   * @param {import('../core/types.js').Level[]} stack
-   * @returns {boolean}
-   */
-  function isRoofStack(stack) {
-    if (stack.length < 2) return false;
-    const base = stack[0];
-    const url = roofImageUrlFor(base);
-    const mask = roofMaskUrlFor(base);
-    if (!url || !mask) return false;
-    void roofLayer.load(url, { contextKey: base.id });
-    // O3 : l'emprise ne sert qu'au test d'occlusion — son masque se prépare hors fil. Lot 2 :
-    // jamais tracée, elle ne garde aucun niveau de pyramide (`maskOnly`).
-    void roofMaskLayer.load(mask, { contextKey: base.id, crossOrigin: 'anonymous', alphaMask: true, maskOnly: true });
-    return (
-      roofLayer.status !== 'error' &&
-      roofMaskLayer.status !== 'error' &&
-      roofLayer.getReadyImage() !== null &&
-      roofMaskLayer.getReadyImage() !== null
-    );
-  }
   const videoBackdrop = new VideoBackdrop({
     resolveUrl: resoudreUrl,
     invalidate: requestRender,
@@ -414,171 +380,28 @@ export async function bootstrapPlayerApp(options = {}) {
   let currentPing = null;
   const tokensLayer = new TokensLayer({ invalidate: requestRender, resolveUrl: resoudreUrl });
   const fogLayer = new FogLayer();
-  // Chantier C (Lot 2) : couches par étage pour la pile empilée + tampon hors écran unique à la
-  // taille du viewport (budget mémoire borné sur Galaxy Tab S9 FE).
-  /** @type {Map<string, BackgroundLayer>} */
-  const cutoutBackgroundLayers = new Map();
-  /** @type {Map<string, LightLayer>} */
-  const stackLightLayers = new Map();
-  /** @type {Map<string, FogLayer>} */
-  const stackFogLayers = new Map();
-  /** @type {HTMLCanvasElement|null} */
-  let stackScratchCanvas = null;
-  /** @type {CanvasRenderingContext2D|null} */
-  let stackScratchCtx = null;
-
-  /** @param {string} levelId */
-  function getCutoutLayer(levelId) {
-    let layer = cutoutBackgroundLayers.get(levelId);
-    if (!layer) {
-      layer = new BackgroundLayer({ invalidate: requestRender, resolveUrl: resoudreUrl });
-      cutoutBackgroundLayers.set(levelId, layer);
-    }
-    return layer;
-  }
-
-  function clearAllBackgroundFailures() {
-    backgroundLayer.clearFailures();
-    overlayLayer.clearFailures();
-    roofLayer.clearFailures();
-    roofMaskLayer.clearFailures();
-    tokensLayer.clearFailures();
-    for (const layer of cutoutBackgroundLayers.values()) {
-      layer.clearFailures();
-    }
-  }
-
-  /** @param {string} levelId @param {boolean} isTop */
-  function getLightLayerForFloor(levelId, isTop) {
-    if (isTop) return lightLayer;
-    let layer = stackLightLayers.get(levelId);
-    if (!layer) {
-      layer = new LightLayer();
-      stackLightLayers.set(levelId, layer);
-    }
-    return layer;
-  }
-
-  /** @param {string} levelId @param {boolean} isTop */
-  function getFogLayerForFloor(levelId, isTop) {
-    if (isTop) return fogLayer;
-    let layer = stackFogLayers.get(levelId);
-    if (!layer) {
-      layer = new FogLayer();
-      stackFogLayers.set(levelId, layer);
-    }
-    return layer;
-  }
-
-  function ensureStackScratch() {
-    if (typeof document === 'undefined') return null;
-    const w = Math.max(1, stage.canvas.width);
-    const h = Math.max(1, stage.canvas.height);
-    if (!stackScratchCanvas) {
-      stackScratchCanvas = document.createElement('canvas');
-      stackScratchCanvas.width = w;
-      stackScratchCanvas.height = h;
-      stackScratchCtx = stackScratchCanvas.getContext('2d');
-    } else if (stackScratchCanvas.width !== w || stackScratchCanvas.height !== h) {
-      stackScratchCanvas.width = w;
-      stackScratchCanvas.height = h;
-      stackScratchCtx = stackScratchCanvas.getContext('2d');
-    }
-    return stackScratchCanvas && stackScratchCtx
-      ? { canvas: stackScratchCanvas, ctx: stackScratchCtx }
-      : null;
-  }
-
-  /**
-   * Résout la pile d'étages effectivement empilée pour l'étage actif (Chantier C / Lot 2).
-   *
-   * @param {import('../core/types.js').Campaign|null|undefined} campaign
-   * @param {import('../core/types.js').Level|null|undefined} activeLevel
-   * @returns {import('../core/types.js').Level[]}
-   */
-  function getEffectiveStack(campaign, activeLevel) {
-    if (!campaign || !activeLevel) return [];
-    const resolved = resolveLevelStack(campaign, activeLevel.id);
-    if (resolved.length <= 1) return resolved;
-    if (activeLevel.videoUrl) return [activeLevel];
-    for (let i = 1; i < resolved.length; i++) {
-      const layer = cutoutBackgroundLayers.get(resolved[i].id);
-      if (
-        layer &&
-        layer.currentUrl === resolved[i].cutoutImageUrl &&
-        layer.status === 'error' &&
-        !layer.getReadyImage()
-      ) {
-        return [activeLevel];
-      }
-    }
-    // J-13 : au-dessus de la base, les étages intermédiaires disparaissent sous leurs toits.
-    return isRoofStack(resolved) ? stackUnderRoofs(resolved) : resolved;
-  }
-
-  /**
-   * Teste si `mapPos` est recouvert par un pixel opaque d'une découpe d'étage supérieur (D6-B).
-   *
-   * @param {number} floorIndex
-   * @param {{ x: number, y: number }} mapPos
-   * @param {import('../core/types.js').Level[]} stack
-   * @param {{ width: number, height: number }} mapExtent
-   * @returns {boolean}
-   */
-  function isPointOccludedAbove(floorIndex, mapPos, stack, mapExtent) {
-    // J-13 : sous un toit de la base, un pion est caché et ne se saisit pas.
-    if (floorIndex === 0 && isRoofStack(stack)) {
-      const emprise = roofMaskLayer.getReadyImage();
-      if (emprise && isPointInCutoutImage(emprise, mapPos, mapExtent.width, mapExtent.height)) return true;
-    }
-    for (let u = floorIndex + 1; u < stack.length; u++) {
-      const cutoutImg = cutoutBackgroundLayers.get(stack[u].id)?.getReadyImage() ?? null;
-      if (cutoutImg && isPointInCutoutImage(cutoutImg, mapPos, mapExtent.width, mapExtent.height)) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  /**
-   * Teste si un pion d'étage inférieur est entièrement occulté par un étage empilé supérieur (D6-B).
-   *
-   * @param {number} floorIndex
-   * @param {import('../core/types.js').Token} token
-   * @param {import('../grid/GridAdapter.js').GridAdapter} floorGrid
-   * @param {import('../core/types.js').Level[]} stack
-   * @param {{ width: number, height: number }} mapExtent
-   * @returns {boolean}
-   */
-  function isTokenOccludedAbove(floorIndex, token, floorGrid, stack, mapExtent) {
-    if (floorIndex >= stack.length - 1) return false;
-    const cells = floorGrid.cellsOccupied(token.cell, token.sizeCells || 1);
-    return cells.every((c) => isPointOccludedAbove(floorIndex, floorGrid.cellCenter(c), stack, mapExtent));
-  }
-
-  /**
-   * Applique le léger voile / désaturation d'altitude sur les étages `< actif` (décision D7-A).
-   *
-   * @param {CanvasRenderingContext2D} ctx
-   * @param {number} width
-   * @param {number} height
-   * @param {boolean} videoSuppressed
-   */
-  function applyAltitudeVeil(ctx, width, height, videoSuppressed) {
-    if (width <= 0 || height <= 0) return;
-    ctx.save();
-    if (!videoSuppressed) {
-      ctx.globalCompositeOperation = 'saturation';
-      ctx.fillStyle = `rgba(128, 128, 128, ${STACK_BELOW_DESATURATION_ALPHA})`;
-      ctx.fillRect(0, 0, width, height);
-    }
-    // Noir pur pour préserver exactement #000000 dans les zones non explorées de l'étage inférieur
-    // (aucune silhouette fantôme entre fog L0 et fog L1 sur écran sombre / TV OLED).
-    ctx.globalCompositeOperation = 'source-over';
-    ctx.fillStyle = `rgba(0, 0, 0, ${STACK_BELOW_VEIL_ALPHA})`;
-    ctx.fillRect(0, 0, width, height);
-    ctx.restore();
-  }
+  // Pile d'étages empilés (Chantier C) : mécanique commune aux deux vues, `stackView.js`.
+  const {
+    overlayLayer,
+    roofLayer,
+    isRoofStack,
+    getCutoutLayer,
+    clearAllBackgroundFailures,
+    getLightLayerForFloor,
+    getFogLayerForFloor,
+    ensureStackScratch,
+    getEffectiveStack,
+    isPointOccludedAbove,
+    isTokenOccludedAbove,
+    applyAltitudeVeil,
+  } = createStackView({
+    canvas: stage.canvas,
+    topLightLayer: lightLayer,
+    topFogLayer: fogLayer,
+    imageLayers: [backgroundLayer, tokensLayer],
+    invalidate: requestRender,
+    resolveUrl: resoudreUrl,
+  });
   // Passive, comme côté MJ : aucun timer ni rAF ne vient entretenir la tablette au repos. Lot 2 :
   // elle lit aussi la mémoire des cartes décodées (`?probe=1`, ligne « Cartes décodées »).
   const frameProbe = new FrameProbe(64, { imageMemory: decodedImageMemory });
@@ -1856,20 +1679,10 @@ export async function bootstrapPlayerApp(options = {}) {
   // l'écoute sans relire l'état laisserait perdus les événements manqués. Délai doublé à chaque
   // échec, de 2 s à 30 s ; un simple dépassement d'échéance n'en déclenche pas, la reprise
   // continuant alors sa route.
-  /** @type {ReturnType<typeof setTimeout>|null} */
-  let repriseDiffereeTimer = null;
-  let delaiReprise = 2000;
   // Vrai quand la reprise précédente a écarté son instantané parce que la table jouait pendant
   // l'attente (A8) : le bail est alors rafraîchi, mais l'état manqué reste à relire.
   let relectureDue = false;
-  const planifierNouvelleReprise = () => {
-    if (repriseDiffereeTimer !== null) return;
-    repriseDiffereeTimer = setTimeout(() => {
-      repriseDiffereeTimer = null;
-      void onVisibilityRestored();
-    }, delaiReprise);
-    delaiReprise = Math.min(30_000, delaiReprise * 2);
-  };
+  const nouvelleReprise = createResumeRetry(() => void onVisibilityRestored());
 
   const onVisibilityRestored = async () => {
     if (typeof document !== 'undefined' && document.hidden) return;
@@ -1911,8 +1724,8 @@ export async function bootstrapPlayerApp(options = {}) {
       reprise.then(
         // Relecture écartée (A8) : on retente seul, sans attendre un nouveau réveil — la tablette
         // castée ne se masque jamais.
-        () => { if (relectureDue) planifierNouvelleReprise(); else delaiReprise = 2000; },
-        () => planifierNouvelleReprise()
+        () => { if (relectureDue) nouvelleReprise.schedule(); else nouvelleReprise.reset(); },
+        () => nouvelleReprise.schedule()
       );
       try {
         await withDeadline(reprise, 'resynchro au réveil');
@@ -2041,7 +1854,7 @@ export async function bootstrapPlayerApp(options = {}) {
 
   const destroy = () => {
     if (typeof document !== 'undefined') document.removeEventListener('keydown', onKeyDown);
-    if (repriseDiffereeTimer !== null) clearTimeout(repriseDiffereeTimer);
+    nouvelleReprise.stop();
     refreshTokenVisibility = () => {};
     playerControls.detach();
     movePlanning.dispose();
