@@ -124,7 +124,7 @@ test('imports collés, plusieurs par ligne : usages vus', () => {
   writeFileSync(join(r, 'b.js'), "import{un}from'./a.js';import{deux as d}from'./a.js';\nun + d;\n");
   const i = construireIndex(r);
   rmSync(r, { recursive: true, force: true });
-  const usages = (nom) => i.symboles.find((s) => s.nom === nom)?.utilisateurs;
+  const usages = (/** @type {string} */ nom) => i.symboles.find((s) => s.nom === nom)?.utilisateurs;
   assert.deepEqual(usages('un'), [{ fichier: 'b.js', ligneImport: 1, lignes: [2] }]);
   assert.deepEqual(usages('deux'), [{ fichier: 'b.js', ligneImport: 1, lignes: [2] }]);
 });

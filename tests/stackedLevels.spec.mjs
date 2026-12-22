@@ -934,6 +934,46 @@ test.describe('Lot 2 — Multi-étages empilés (Chantier C, D6-B & D7-A)', () =
     await context.close();
   });
 
+  // Contre-vérification du 22/12/2026 : le même défaut sur les portes, qui n'avait pas son test.
+  test('C1-6 portes côté MJ en hexagones : la porte est testée sous le toit là où elle est dessinée', async ({ browser }) => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    await installerRoutesEmpilees(context);
+    const sessionId = `stack-portes-hexa-${Date.now()}`;
+    const snap = makeToitsSnapshot('etage-l2');
+    for (const level of snap.campaign.levels) level.grid = { ...level.grid, type: 'hex' };
+    const l0 = /** @type {any} */ (snap.campaign.levels.find((/** @type {any} */ l) => l.id === 'ext-l0'));
+    // La première se dessine à y = 650 px, dans la cour, au sud du toit (qui finit à y = 606) ; dans le
+    // réseau de cases elle tomberait à y = 563, sous le toit, et disparaîtrait. La seconde est dessous.
+    l0.portals = [
+      { id: 'porte-cour', a: { cellX: 4, cellY: 6.5 }, b: { cellX: 5, cellY: 6.5 }, state: 'closed', freestanding: false },
+      { id: 'porte-toit', a: { cellX: 5.5, cellY: 4 }, b: { cellX: 6.5, cellY: 4 }, state: 'closed', freestanding: false },
+    ];
+    const gm = await context.newPage();
+    await installBrowserTransport(gm, sessionId, snap);
+    await gm.goto(`/gm.html?session=${sessionId}`);
+    await waitForApp(gm);
+    /** Tirets rouges d'une porte fermée : l'ombre qu'elle porte ferait aussi un contraste, pas du rouge. */
+    const traitsDePorte = (/** @type {number} */ mx, /** @type {number} */ my) =>
+      gm.evaluate(({ mx, my }) => {
+        const app = /** @type {any} */ (window).__RPG_APP__;
+        const canvas = /** @type {HTMLCanvasElement} */ (document.getElementById('board'));
+        const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));
+        const sc = app.camera.mapToScreen({ x: mx, y: my });
+        const k = canvas.width / Math.max(1, canvas.getBoundingClientRect().width);
+        const d = ctx.getImageData(Math.round(sc.screenX * k) - 15, Math.round(sc.screenY * k) - 8, 30, 16).data;
+        let rouges = 0;
+        for (let i = 0; i < d.length; i += 4) if (d[i] > d[i + 1] + 25 && d[i] > d[i + 2] + 25) rouges += 1;
+        return rouges > 5;
+      }, { mx, my });
+    await expect
+      .poll(async () => {
+        await flushFrame(gm);
+        return { cour: await traitsDePorte(425, 650), toit: await traitsDePorte(575, 400) };
+      }, { timeout: 5000 })
+      .toEqual({ cour: true, toit: false });
+    await context.close();
+  });
+
   test('voile d’altitude D7-A sur gm.html : la cour L0 vue sous L1 est assombrie et désaturée', async ({
     browser,
   }) => {
