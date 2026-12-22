@@ -157,6 +157,12 @@ test('5. Manifeste respecté (tout fichier de js/ et scripts/ figure dans ARCHIT
     .filter((rel) => /\.(?:js|mjs)$/.test(rel))
     .filter((rel) => !listes.has(rel));
   assert.deepEqual(hors, [], `Fichiers hors du manifeste ARCHITECTURE.md §1 : ${hors.join(', ')}`);
+
+  // Et l'inverse (audit du 21/12/2026) : `tokenSocket.js`, supprimé le 06/11, y figurait encore.
+  const disparus = [...listes]
+    .filter((rel) => /^(?:js|scripts)\/.+\.(?:js|mjs)$/.test(rel))
+    .filter((rel) => !fs.existsSync(path.join(rootDir, rel)));
+  assert.deepEqual(disparus, [], `Fichiers du manifeste qui n'existent plus : ${disparus.join(', ')}`);
 });
 
 test("6. Règles d'importation (tableau §2 d'ARCHITECTURE.md vérifié fichier par fichier)", () => {

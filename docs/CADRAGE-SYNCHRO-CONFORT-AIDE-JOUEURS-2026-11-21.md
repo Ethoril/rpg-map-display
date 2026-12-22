@@ -1,6 +1,6 @@
 # Suite tablette — synchronisation, confort de jeu et aide visuelle
 
-Le [premier chantier tactile](PLAN-UX-TABLETTE-2026-11-21.md) a déjà été transmis. Ce document cadre trois suites possibles. Les deux défauts de synchronisation ci-dessous ont été reproduits en local. La cause des encadrés rouges aperçus pendant la partie du 20 novembre reste inconnue. Les choix d’interface sont des propositions pour la prochaine instance.
+Le [premier chantier tactile](archive/PLAN-UX-TABLETTE-2026-11-21.md) a déjà été transmis. Ce document cadre trois suites possibles. Les deux défauts de synchronisation ci-dessous ont été reproduits en local. La cause des encadrés rouges aperçus pendant la partie du 20 novembre reste inconnue. Les choix d’interface sont des propositions pour la prochaine instance.
 
 **Configuration réelle de la table.** Plusieurs postes MJ peuvent être connectés simultanément, notamment pendant les essais sur PC et Mac. Une seule tablette physique utilise la vue joueurs à la fois. La diffusion sur la TV recopie l’écran de cette tablette.
 

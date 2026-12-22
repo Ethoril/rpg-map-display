@@ -2456,7 +2456,6 @@ const LESSON_PORTAL = {
     let arianeSelected = false;
     let renderedDoorButtons = 0;
     let openedOnce = false;
-    let finished = false;
 
     const surface = createHelpCanvasSurface(ctx.stage, 'Carte d’ouverture de porte', () => {
       if (!practicing) renderDemoStep(demoStep);
@@ -2621,7 +2620,6 @@ const LESSON_PORTAL = {
         } else if (portal.state === 'open') {
           portal.state = 'closed';
           if (openedOnce) {
-            finished = true;
             ctx.setCaption('Parfait ! Tu as ouvert puis refermé la porte par son bouton, sans déplacer Ariane.');
           }
           render();
@@ -2641,7 +2639,6 @@ const LESSON_PORTAL = {
       }
 
       if (portal.state === 'locked') {
-        finished = true;
         ctx.setCaption('Cette porte est verrouillée : aucun bouton n’apparaît et elle reste fermée. Demande au MJ pour l’ouvrir.');
         render();
         return;
@@ -2665,7 +2662,6 @@ const LESSON_PORTAL = {
       trial = nextTrial;
       arianeSelected = false;
       openedOnce = false;
-      finished = false;
       lockInset.hidden = true;
       portal.state = trial === 'locked' ? 'locked' : 'closed';
       surface.setGestureMarkup('');
@@ -3195,8 +3191,7 @@ const LESSON_TEMPLATE = {
         level,
         withTemplatePreview(templates, dragPreview),
         true,
-        surface.camera.zoom,
-        null
+        surface.camera.zoom
       );
     }
 

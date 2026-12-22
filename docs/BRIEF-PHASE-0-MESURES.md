@@ -49,7 +49,7 @@ suspects :
 | `fog` **plat**, identique zoomé et dézoomé | c'est le composite du fog : il balaie la carte entière quel que soit le zoom |
 | `background` **variable** avec l'échelle | c'est le rééchantillonnage du fond, et le tuilage serait alors pertinent |
 
-Le raisonnement est celui déjà écrit dans `CORRECTIF-COUT-DU-MASQUE-JOUEURS.md` pour le défaut
+Le raisonnement est celui déjà écrit dans `archive/CORRECTIF-COUT-DU-MASQUE-JOUEURS.md` pour le défaut
 jumeau des pions : *une composition coûte en proportion de sa surface de destination.*
 
 ⛔ **Ne rien conclure d'un relevé fait sur une petite carte.** Le défaut, s'il existe, est

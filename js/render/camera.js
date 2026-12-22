@@ -93,21 +93,6 @@ export class Camera {
     ctx.scale(this.zoom, this.zoom);
     ctx.translate(-this.x, -this.y);
   }
-
-  /**
-   * Fait converger progressivement la caméra vers une cible.
-   *
-   * @param {{ x: number, y: number, zoom?: number }} target
-   * @param {number} [factor=0.2]
-   */
-  convergeTo(target, factor = 0.2) {
-    this.x += (target.x - this.x) * factor;
-    this.y += (target.y - this.y) * factor;
-    if (target.zoom !== undefined) {
-      const newZoom = this.zoom + (target.zoom - this.zoom) * factor;
-      this.setZoom(newZoom);
-    }
-  }
 }
 
 /**

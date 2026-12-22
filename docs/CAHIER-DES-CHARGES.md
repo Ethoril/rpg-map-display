@@ -65,7 +65,7 @@ progressivement et non spécifié d'un bloc à l'avance.
 > **Amendement du 06/08/2026 — les points de vie entrent, et l'interdiction se scinde.**
 > Cette liste portait « Pas de points de vie. Si le besoin apparaît, la version 10 % est un
 > unique état *blessé / à terre* via `markers`, jamais une barre. » Le mainteneur a tranché
-> l'inverse ; ce qui suit est la borne exacte de l'ajout (`CHANTIER-Q-POINTS-DE-VIE.md`).
+> l'inverse ; ce qui suit est la borne exacte de l'ajout (`archive/CHANTIER-Q-POINTS-DE-VIE.md`).
 >
 > **Ce qui existe** — trois briques, et pas une de plus :
 > - un **compteur `courant/max`** saisi à la main par le MJ. C'est le chiffre qu'il tenait
@@ -952,7 +952,7 @@ réécrit par `saveSnapshot` à chaque mutation.
 > tomberait sous `assertNoTransientAssetUrls`, qui refuse toute chaîne `data:` au-delà de
 > `TOKEN_IMAGE_MAX_BYTES` (24 Kio) sur **chaque** événement. Sans lui, plus rien ne la borne :
 > `vision/fog.js` porte donc son propre plafond, `FOG_MAX_ENCODED_BYTES`. Voir
-> `TRANCHE-L04-FOG-PERSISTANT.md` §6.
+> `archive/TRANCHE-L04-FOG-PERSISTANT.md` §6.
 
 ---
 
@@ -1663,7 +1663,7 @@ Critères :
 - [x] Les cases atteignables en hexagone sont à coût uniforme 1 et respectent les murs. ✅ **Coché sur lecture du mainteneur le 10/09/2026** (A-3). ⚠ Le rendu de cette zone était faux jusqu'au 09/09 — damier de rectangles, voir C-5 — et se peint désormais en vrais hexagones.
 - [x] Mesurer une distance sans quitter le Zero-UI. ✅ **Coché sur lecture du mainteneur le 10/09/2026** (A-3).
 - [x] Un ping est visible sur les trois postes en < 500 ms. **Livré le 12/08/2026, chantier X**
-      (`CHANTIER-X-PING.md`). Émission MJ par bouton armé, affichage sur les trois postes,
+      (`archive/CHANTIER-X-PING.md`). Émission MJ par bouton armé, affichage sur les trois postes,
       horodatage réhorodaté à la réception. ⚠ Le budget est éprouvé sur transport local : les
       500 ms réels restent à constater à la table.
 - [x] Undo restaure l'état fog précédent.
@@ -1796,7 +1796,7 @@ Critères :
    > dans un champ dont toute la validation suppose l'inverse. Ne pas lire « 14 + 3 = 17 » :
    > ce sont deux vocabulaires clos, portés par deux champs, et un quinzième **marqueur**
    > rouvrirait Q7 exactement comme avant.
-8. ~~**Gabarits manipulables par les joueurs ?**~~ **Tranchée le 04/08/2026 : MJ seul au lot 2** (Voir `TRANCHE-L08-GABARITS.md` §10). **Rouverte et amendée le 05/08/2026 (L-10)** : Les joueurs manipulent (déplacer, pivoter) les gabarits visibles (`visibleToPlayers`), avec autorisation à l'émission. La pose, l'effacement et le réglage restent réservés au MJ. Voir `TRANCHE-L10-GABARITS-LIBRES.md`.
+8. ~~**Gabarits manipulables par les joueurs ?**~~ **Tranchée le 04/08/2026 : MJ seul au lot 2** (Voir `archive/TRANCHE-L08-GABARITS.md` §10). **Rouverte et amendée le 05/08/2026 (L-10)** : Les joueurs manipulent (déplacer, pivoter) les gabarits visibles (`visibleToPlayers`), avec autorisation à l'émission. La pose, l'effacement et le réglage restent réservés au MJ. Voir `archive/TRANCHE-L10-GABARITS-LIBRES.md`.
 9. ~~**Une lumière vue révèle-t-elle tout ce qu'elle éclaire, ou seulement ce que le PJ voit ?**~~
    ✅ **SANS OBJET depuis la tranche Z-05, le 26/08/2026 — et ce n'est pas « tranchée ».**
 
@@ -1812,7 +1812,7 @@ Critères :
    jusqu'au seul centre de la source — le halo derrière un angle n'est plus révélé, et
    l'approximation n'a plus de support pour exister.
 
-   ⭐ Une lampe éclaire qu'on la regarde ou non. Voir `docs/CHANTIER-Z-ECLAIRAGE-REEL.md` §4.6.
+   ⭐ Une lampe éclaire qu'on la regarde ou non. Voir `docs/archive/CHANTIER-Z-ECLAIRAGE-REEL.md` §4.6.
    ⚠ Consigné ici le 09/09/2026 : la question était restée ouverte dans ce document quinze jours
    après que son objet avait disparu du code.
 

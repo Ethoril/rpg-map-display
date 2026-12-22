@@ -205,7 +205,7 @@ Réaliser une session courte avec le poste MJ, la tablette et le vidéoprojecteu
 
 ## 6. Documentation et suivi
 
-À la fin du chantier, mettre en cohérence `docs/CAHIER-DES-CHARGES.md`, `docs/CONVENTIONS.md`, `docs/ARCHITECTURE.md`, `docs/CHANTIER-X-PING.md`, `docs/ETAT.md` et `README.md`. Reporter dans le cahier des charges du retour de session les valeurs de rendu retenues après projection. Corriger la description ancienne des liaisons dans le cahier principal pour refléter le code existant, sans changer les gestes de franchissement.
+À la fin du chantier, mettre en cohérence `docs/CAHIER-DES-CHARGES.md`, `docs/CONVENTIONS.md`, `docs/ARCHITECTURE.md`, `docs/archive/CHANTIER-X-PING.md`, `docs/ETAT.md` et `README.md`. Reporter dans le cahier des charges du retour de session les valeurs de rendu retenues après projection. Corriger la description ancienne des liaisons dans le cahier principal pour refléter le code existant, sans changer les gestes de franchissement.
 
 Arbitrage confirmé : l’annulation utilise un clic hors de la zone de déplacement ; le second clic désélectionne. Sans préparation, un clic hors zone désélectionne directement. Le clic sur le personnage et le fonctionnement des escaliers et autres liaisons restent ceux du code actuel. Aucun arbitrage fonctionnel ne reste ouvert sur ce point.
 

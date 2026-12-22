@@ -81,7 +81,7 @@ export function getPresenceList() {
 /**
  * Liste **tous** les clients dont la build diffère de la build locale.
  *
- * `checkBuildMismatch` s'arrête au premier trouvé : quand plusieurs écrans divergent, le
+ * S'arrêter au premier trouvé ne suffit pas : quand plusieurs écrans divergeaient, le
  * numéro affiché sautait de l'un à l'autre au gré de l'ordre d'itération, ce qui donnait
  * l'impression d'un diagnostic erratique. Pour dire *qui* recharger, il faut les voir tous.
  *
@@ -112,37 +112,6 @@ export function listOtherGmClients(selfClientId = '') {
   return getPresenceList()
     .filter((client) => client.role === 'gm' && client.clientId !== selfClientId)
     .sort((a, b) => a.at - b.at);
-}
-
-/**
- * Vérifie si une désynchronisation de build existe par rapport au build local.
- *
- * @param {number} localBuild Build du client local
- * @param {string} [selfClientId] Exclure optionnellement son propre clientId
- * @returns {{ hasMismatch: boolean, localBuild: number, remoteBuild: number|null, remoteRole: string|null, remoteLabel: string|null }}
- */
-export function checkBuildMismatch(localBuild, selfClientId = '') {
-  for (const client of getPresenceList()) {
-    if (selfClientId && client.clientId === selfClientId) {
-      continue;
-    }
-    if (typeof client.build === 'number' && client.build !== 0 && client.build !== localBuild) {
-      return {
-        hasMismatch: true,
-        localBuild,
-        remoteBuild: client.build,
-        remoteRole: client.role,
-        remoteLabel: client.label || String(client.build),
-      };
-    }
-  }
-  return {
-    hasMismatch: false,
-    localBuild,
-    remoteBuild: null,
-    remoteRole: null,
-    remoteLabel: null,
-  };
 }
 
 /**

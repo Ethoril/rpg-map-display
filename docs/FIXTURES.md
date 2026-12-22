@@ -125,8 +125,9 @@ fichiers de `scenes/`, `exports/` et `videos/` ont été repris de l'historique 
 ils ne sont **pas régénérés** et ne suivent plus les cartes dont ils viennent — c'est voulu, une
 fixture qui bouge avec le pool n'en est pas une.
 
-Exceptions assumées, parce qu'elles ne sont pas des cartes : `maps/minimal.json`,
-`maps/minimal.webp` et `maps/tokens/goblin.webp`, fixtures historiques versionnées sous `maps/`.
+Exceptions assumées, parce qu'elles ne sont pas des cartes : `maps/minimal.json` et
+`maps/minimal.webp`, fixtures historiques versionnées sous `maps/`. L'ancien `maps/tokens/goblin.webp`
+n'est plus suivi par git : sa copie figée est `fixtures/images/pion-goblin.webp`.
 `tests/sitePackage.test.mjs` lit aussi le vrai `maps/catalog.json`, et c'est son sujet : il vérifie
 que le paquet publié contient tout ce que le catalogue publié référence.
 

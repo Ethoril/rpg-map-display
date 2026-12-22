@@ -173,7 +173,7 @@ Vérifié sur la plage réelle, `pxPerCell` 140 :
 catégorie dédoublonnés disent « il est blessé *et* entravé » sans prétendre dire lequel — un
 pion empoisonné, en flammes et hémorragique n'affiche qu'un seul point rouge, parce que la
 place disponible ne permet pas d'en dire plus honnêtement. Les couleurs sont celles déjà
-arrêtées par `PROMPTS-ICONES-ETATS.md` :
+arrêtées par `archive/PROMPTS-ICONES-ETATS.md` :
 
 | Catégorie | Couleur | États |
 |---|---|---|

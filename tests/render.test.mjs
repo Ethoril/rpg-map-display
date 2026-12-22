@@ -16,18 +16,6 @@ test('Camera: conversion carte <-> écran et roundtrip', () => {
   assert.ok(Math.abs(result.y - source.y) < 1e-6);
 });
 
-test('Camera: convergence progressive vers cible', () => {
-  const camera = new Camera(800, 600);
-  camera.setPan(0, 0);
-  camera.setZoom(1);
-  for (let index = 0; index < 15; index++) {
-    camera.convergeTo({ x: 200, y: 100, zoom: 2 }, 0.3);
-  }
-  assert.ok(Math.abs(camera.x - 200) < 1);
-  assert.ok(Math.abs(camera.y - 100) < 1);
-  assert.ok(Math.abs(camera.zoom - 2) < 0.05);
-});
-
 test('Camera: application des transformations au contexte Canvas 2D', () => {
   const camera = new Camera(1000, 800);
   camera.setPan(50, 50);

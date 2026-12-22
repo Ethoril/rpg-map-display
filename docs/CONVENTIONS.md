@@ -442,7 +442,7 @@ violation constitue une **régression fonctionnelle** même si le code fonctionn
     question. Si le vrai composant est indisponible dans l'environnement de test, c'est
     l'environnement qu'on change — pas le composant.
 17. **Ne jamais exécuter de commande git de sa propre initiative** : ni `commit`, ni `add`, ni
-    `push`, ni `stash`. Les modifications restent dans l'arbre de travail (cf. `TASKS-lot1a.md`),
+    `push`, ni `stash`. Les modifications restent dans l'arbre de travail (cf. `archive/TASKS-lot1a.md`),
     où le mainteneur les relit avant qu'elles n'entrent dans l'historique. C'est la raison de la
     règle, et elle ne change pas : **l'arbre de travail est le lieu de la revue.**
 
@@ -453,9 +453,16 @@ violation constitue une **régression fonctionnelle** même si le code fonctionn
 
     **Trois choses restent interdites même sur demande, parce qu'elles détruisent ce que la revue
     protège** : réécrire un commit déjà poussé (`--amend` après push, `push --force`), sauter les
-    crochets (`--no-verify`), et pousser sans que la porte de vérification soit passée en local.
+    crochets (`--no-verify`), et mettre `main` à jour sans que la porte de vérification soit verte.
     Corriger le **message** d'un commit non encore poussé est en revanche permis — c'est la seule
     fenêtre où l'historique n'appartient encore à personne d'autre.
+
+    **Amendement du 22/12/2026 (choix de David) : la porte complète tourne sur GitHub, plus sur le
+    poste.** Chaque lot passe par une branche et une demande de fusion vers `main` ; `deploy.yml` y
+    lance déjà `pnpm run verify`. On fusionne seulement quand elle est verte **et** que David l'a
+    demandé : la fusion met en ligne. En local, avant de pousser la branche : `typecheck`,
+    `check-deps`, `test:unit`, `test:gestes` et les specs e2e du sujet. Raison : 7 min 25 s sur
+    GitHub contre plus de 14 minutes sur un poste chargé, pour exactement la même suite.
 18. **Ne jamais installer les dépendances autrement qu'avec
     `corepack pnpm install --frozen-lockfile`.** Sont interdits `pnpm install` nu, `pnpm
     update`, `pnpm add`, et toute commande qui réécrit `pnpm-lock.yaml` sans que le
@@ -479,7 +486,8 @@ violation constitue une **régression fonctionnelle** même si le code fonctionn
 
 Une tâche n'est terminée que si **les cinq** conditions sont réunies :
 
-1. `pnpm run verify` ne rapporte aucune erreur, code de sortie 0.
+1. `pnpm run verify` ne rapporte aucune erreur, code de sortie 0, sur la demande de fusion du lot
+   (GitHub, §8 n° 17).
    Cette commande enchaîne `typecheck`, `test:unit` puis `test:e2e` et s'arrête à
    la première défaillance. **Les trois doivent passer**, y compris les tests
    navigateur : un lot déclaré terminé sans avoir lancé `test:e2e` n'est pas un
@@ -490,7 +498,7 @@ Une tâche n'est terminée que si **les cinq** conditions sont réunies :
 2. Le parcours utilisateur ajouté ou modifié a été **réellement exercé** — bouton
    cliqué, page rechargée — et non seulement compilé. Un test qui monte un
    composant sans déclencher son action principale ne couvre pas cette condition.
-3. La vérification d'acceptation propre à la tâche passe (cf. `docs/TASKS-lot1a.md`).
+3. La vérification d'acceptation propre à la tâche passe (cf. `docs/archive/TASKS-lot1a.md`).
 4. Aucune interdiction de la §8 n'est violée.
 5. Aucun fichier hors manifeste n'a été créé.
 

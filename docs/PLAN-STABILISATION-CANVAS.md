@@ -731,7 +731,7 @@ Une interaction ne doit jamais être simultanément `panning` et `gmTokenDrag`.
 - `docs/STACK.md`
 - `docs/ARCHITECTURE.md`
 - `docs/CONVENTIONS.md`
-- `docs/TASKS-lot1a.md`
+- `docs/archive/TASKS-lot1a.md`
 
 ### Travail
 

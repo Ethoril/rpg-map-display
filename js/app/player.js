@@ -1118,7 +1118,7 @@ export async function bootstrapPlayerApp(options = {}) {
         );
         templatesLayer.render(
           targetCtx, floorGrid, floorLevel,
-          withTemplatePreview(posees, templateDragPreview), true, camera.zoom, null
+          withTemplatePreview(posees, templateDragPreview), true, camera.zoom
         );
         layerDurations.templates += (typeof performance !== 'undefined' ? performance.now() : Date.now()) - lStart;
       },

@@ -947,21 +947,6 @@ export function displayImageUrl(token) {
 }
 
 /**
- * Refuse explicitement une URL d'asset non persistable.
- *
- * @param {unknown} value
- * @param {string} [fieldName]
- * @returns {asserts value is string}
- */
-export function assertPersistableAssetUrl(value, fieldName = 'imageUrl') {
-  if (!isPersistableAssetUrl(value)) {
-    throw new Error(
-      `${fieldName} doit être vide, une URL relative ou une URL HTTPS persistante (data: et blob: interdits)`
-    );
-  }
-}
-
-/**
  * Valide la structure et la conformité d'un document de campagne.
  * Retourne un tableau contenant la liste des erreurs explicites (tableau vide si valide).
  *
@@ -1700,21 +1685,6 @@ export function terrainCostRecordToMap(record) {
     map.set(key, cost);
   }
   return map;
-}
-
-/**
- * Convertit un Map<string, number> de l'exécution en Record<cellKey, number> pour la persistance.
- * @param {Map<string, number>|null|undefined} map
- * @returns {Record<string, number>|null}
- */
-export function terrainCostMapToRecord(map) {
-  if (!map || map.size === 0) return null;
-  /** @type {Record<string, number>} */
-  const record = {};
-  for (const [key, cost] of map.entries()) {
-    record[key] = cost;
-  }
-  return record;
 }
 
 /**

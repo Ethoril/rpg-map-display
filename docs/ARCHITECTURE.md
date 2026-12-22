@@ -154,9 +154,6 @@ rpg-map-display/                  racine du dépôt — les deux postes de déve
 │   │   │                              `tokens.js` parce que le choix du palier et la
 │   │   │                              troncature sont de l'arithmétique pure, donc
 │   │   │                              vérifiables sous node:test — cf. TRANCHE-L09 §5.1
-│   │   ├─ tokenSocket.js         [R]  géométrie et contrat de zones de la châsse des pions.
-│   │   │                              Module pur sans dépendance au DOM, vérifiable sous
-│   │   │                              node:test — cf. CHANTIER-R §3
 │   │   ├─ videoBackdrop.js       [W]  fond animé : pilote un <video> posé SOUS le canvas.
 │   │   │                              ⚠ SEUL fichier de render/ qui touche au DOM hors
 │   │   │                              canvas, et c'est le point : la vidéo est décodée par
@@ -382,15 +379,15 @@ rpg-map-display/                  racine du dépôt — les deux postes de déve
 │                                      dans la page, typées comme le reste du dépôt
 └─ docs/
     ├─ CAHIER-DES-CHARGES.md      spécification fonctionnelle (source de vérité du « quoi »)
+    ├─ archive/                   documents terminés (chantiers, tranches, briefs, plans, passations) :
+    │                              ils gardent le « pourquoi », ne décrivent plus l'état actuel
     ├─ CONTRAT-LIAISON-OUTIL-MJ.md contrat de liaison avec l'outil MJ Warhammer (copie identique
     │                              dans ce dépôt-là) ; sa validation vaut les amendements de son §11
     ├─ STACK.md                   versions & idiomes
     ├─ CONVENTIONS.md             conventions & interdictions
     ├─ ARCHITECTURE.md            ce document
-    ├─ TASKS-lot1a.md             découpage en tâches
     ├─ FIXTURES.md                jeux de données de test
     ├─ MAPS-UVTT.md               mode d'emploi simple pour préparer et publier les cartes
-    ├─ PLAN-BIBLIOTHEQUE-UVTT.md plan d'intégration de la bibliothèque de scènes préparées
     ├─ PLAN-STABILISATION-CANVAS.md plan détaillé de remise à plat Canvas, persistance
     │                              et synchronisation
     ├─ PLAN-LOT2.md               [2] découpage du lot 2 en tranches, décisions arrêtées
@@ -413,40 +410,16 @@ rpg-map-display/                  racine du dépôt — les deux postes de déve
     │                              d'affichage sur le diamètre du pion à l'écran — jamais sur le
     │                              zoom. Contient la mesure qui montre les garde-fous de badge
     │                              actuels écrits dans le mauvais espace
-    ├─ TRANCHE-L03-UNION-VISION.md [2] brief de la 3e tranche : union des PJ rendue côté MJ.
-    │                              L'union se fait par sous-chemins Canvas, aucune géométrie
-    │                              booléenne. Plafond de vision à 20 cases, borne technique
     ├─ TRANCHE-L02-SWEEP-VISIBILITE.md [2] brief de la 2e tranche : polygone de visibilité,
     │                              et la mesure du critère 13. Le tri par portée n'est pas une
     │                              optimisation, c'est ce qui rend la tranche faisable
-    ├─ TRANCHE-L01-ARETES-BLOQUEES.md [2] brief de la 1re tranche du lot 2 : test de
-    │                              croisement centre-à-centre plutôt qu'accrochage à la grille,
-    │                              mesures à l'appui. « Tranche L-01 » ≠ « chantier L »
-    ├─ TRAVAIL-2907SOIR.md        [2] reprise du 29/07 au soir : état réel du lot 2 et
-    │                              spécifications des trois chantiers restants
     ├─ AUDIT-UX-MJ.md             audit d'ergonomie du panneau MJ du 16/08/2026, dépouillé et
     │                              tranché le jour même : plan de travail des passes
     │                              d'ergonomie, et surtout le POURQUOI de chaque décision, y
     │                              compris des options écartées. L'avancement, lui, se coche
     │                              dans ETAT.md
-    ├─ BRIEF-GEMINI-UX-MJ.md      les tâches d'exécution tirées de l'audit ci-dessus, dans
-    │                              l'ordre, avec critères d'acceptation, preuves par mutation
-    │                              exigées et interdictions citées tâche par tâche. Le « quoi
-    │                              faire » ; l'audit garde le « pourquoi ». Deux vagues : UX-01 à
-    │                              UX-09 sur le panneau, puis UX-10 à UX-14 sur le découplage des
-    │                              étages
-    ├─ CORRECTIF-UX-01.md         ce qui change dans UX-01 après une décision prise pendant son
-    │                              écriture, et ce qui reste bon. La règle qu'il installe vaut
-    │                              pour tout le produit : rien ne se déplace dans le dos de
-    │                              personne
-    ├─ PLAN-UX-TABLETTE-2026-11-21.md plan validé le 21/11/2026 : quatre améliorations
-    │                              tactiles de la vue joueurs (tablette partagée, diffusée sur la TV)
     ├─ CADRAGE-SYNCHRO-CONFORT-AIDE-JOUEURS-2026-11-21.md cadrage des suites tablette :
     │                              synchronisation, confort de jeu et aide visuelle
-    ├─ BRIEF-GEMINI-TUTORIELS-JOUEURS-2026-11-21.md brief d'exécution des fiches de l'Aide de
-    │                              jeu de la vue joueurs, critères à vérifier fiche par fiche
-    ├─ RETOUR-GEMINI-TUTORIELS-JOUEURS-2026-11-21.md les quatre écarts à corriger après la
-    │                              première implémentation des tutoriels
     ├─ PASSATION-AUDIT-H-2026-11-27.md passation du chantier de l'audit externe du 26/11/2026
     │                              (H-1 à H-15) ; le registre fait foi dans QUESTIONS-EN-ATTENTE.md
     ├─ RECETTE-TABLE-2026-11-27.md recette à faire sur le vrai matériel de ce qui est en

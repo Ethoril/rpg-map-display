@@ -52,8 +52,10 @@ test('MJ : build plus récent publié → « Mettre à jour » qui recharge rée
   const maj = page.locator('#gm-version-update');
   await expect(maj).toHaveText('Mettre à jour');
   await page.evaluate(() => { /** @type {any} */ (window).__avantRechargement = true; });
-  await maj.click();
-  await expect.poll(() => page.evaluate(() => /** @type {any} */ (window).__avantRechargement === true)).toBe(false);
+  // Attendre le rechargement avant d'interroger la page : un `evaluate` lancé pendant la navigation
+  // échoue (« Execution context was destroyed »), et la porte GitHub a rougi ainsi le 22/12/2026.
+  await Promise.all([page.waitForEvent('load'), maj.click()]);
+  expect(await page.evaluate(() => /** @type {any} */ (window).__avantRechargement === true)).toBe(false);
 });
 
 test('MJ : réseau coupé → message hors connexion', async ({ page }) => {

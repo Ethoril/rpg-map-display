@@ -1,5 +1,5 @@
 // @ts-check
-import { createToken, identifiantAleatoire, isPersistableAssetUrl, isValidHexColor, isStatusMarker } from '../core/schema.js';
+import { createToken, identifiantAleatoire, isPersistableAssetUrl, isValidHexColor } from '../core/schema.js';
 
 /**
  * @typedef {import('../core/types.js').TokenLibraryEntry} TokenLibraryEntry

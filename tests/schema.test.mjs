@@ -16,7 +16,6 @@ import {
   normalizeLevel,
   normalizeToken,
   terrainCostRecordToMap,
-  terrainCostMapToRecord,
 } from '../js/core/schema.js';
 import { VISION_MAX_RANGE_CELLS } from '../js/core/constants.js';
 
@@ -258,16 +257,12 @@ test('Validation refuse identifiants dupliqués et pions hors limites', () => {
   assert.ok(errors.some((err) => err.includes('position hors limites')));
 });
 
-test('Conversion terrainCost Record <-> Map', () => {
+test('Conversion terrainCost Record -> Map', () => {
   const record = { '1,2': 2, '3,4': 1.5 };
   const map = terrainCostRecordToMap(record);
   assert.equal(map.get('1,2'), 2);
   assert.equal(map.get('3,4'), 1.5);
 
-  const backToRecord = terrainCostMapToRecord(map);
-  assert.deepEqual(backToRecord, record);
-
-  assert.equal(terrainCostMapToRecord(null), null);
   assert.equal(terrainCostRecordToMap(null).size, 0);
 });
 

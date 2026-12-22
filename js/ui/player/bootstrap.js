@@ -353,7 +353,6 @@ export function bootstrapPlayerView(options) {
       return;
     }
 
-    const plan = movePlanning?.getPlan();
     if (!tappedToken && !exactTappedToken && cancelledAtCell && targetCell.a === cancelledAtCell.a && targetCell.b === cancelledAtCell.b) {
       cancelledAtCell = null;
       movePlanning?.cancel();

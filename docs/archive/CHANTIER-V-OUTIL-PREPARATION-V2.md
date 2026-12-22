@@ -36,7 +36,7 @@ machine à l'autre. Une bibliothèque de navigateur ne l'aurait pas fait. »
 ## 2. La contrainte structurelle qui décide de la forme
 
 `links` n'est pas une propriété d'étage : c'est un tableau **au niveau de la campagne**, et chaque
-extrémité nomme un `levelId`. Et [schema.js:414](../js/core/schema.js#L414) traite une liaison dont
+extrémité nomme un `levelId`. Et [schema.js:414](../../js/core/schema.js#L414) traite une liaison dont
 l'étage n'existe pas comme une **erreur**, jamais un avertissement — « un pion téléporté vers un
 étage inconnu disparaîtrait de la table sans que rien ne le dise ».
 
@@ -61,7 +61,7 @@ fichiers, chacun avec `levels[0]` et un `links: []` vide à la racine.
 Deux détails relevés en préparant ce brief :
 
 - les trois portent `order: 0`, et **`order` n'est lu nulle part** dans le code — ni tri, ni
-  sélecteur : [schema.js](../js/core/schema.js) ne fait que le défausser à `0` et le valider. Le
+  sélecteur : [schema.js](../../js/core/schema.js) ne fait que le défausser à `0` et le valider. Le
   sélecteur d'étage affiche dans l'ordre du tableau. V-01 est le bon endroit pour décider : soit le
   champ sert enfin, soit il disparaît. ⛔ Le laisser inerte est le pire des trois.
 - `catalog.json` porte un `sourceUrl` **unique** par entrée. Une scène assemblée à partir de trois
@@ -87,7 +87,7 @@ réponse doit être explicite, pas implicite.
 
 ### Bonne nouvelle : le composant est déjà réutilisable
 
-[`createLinkEditor`](../js/ui/gm/linkEditor.js) n'importe que `core/schema.js` et communique
+[`createLinkEditor`](../../js/ui/gm/linkEditor.js) n'importe que `core/schema.js` et communique
 entièrement par rappels — `getLevels`, `getLinks`, `onAdd`, `onRemove`. **Aucune dépendance au
 store, à la caméra ou au transport.** Il se monte donc dans `prepare.html` tel quel.
 
@@ -128,7 +128,7 @@ or la seule façon de cadrer une image passe par l'interface de séance.
 
 ### Là encore, le composant est déjà autonome
 
-[`createTokenMaker`](../js/ui/gm/tokenMaker.js) n'importe que `core/schema.js`. Il porte le canvas
+[`createTokenMaker`](../../js/ui/gm/tokenMaker.js) n'importe que `core/schema.js`. Il porte le canvas
 300 × 300, le guide de 200 px, le déplacement au doigt ou à la souris, le zoom, le pincement
 tactile, et le bornage qui garantit que le guide reste couvert. Il rend un `Token` **et** une
 `dataUrl` WebP par ses rappels `onGenerate` / `onDownload`.
@@ -138,7 +138,7 @@ Le câblage tient en une phrase : monter le composant dans `prepare.html`, et br
 
 ### ⭐ Mais il porte une contrainte qui n'a pas lieu d'être ici
 
-`encodeWithinBudget` ([tokenMaker.js:379](../js/ui/gm/tokenMaker.js#L379)) écrase la qualité par
+`encodeWithinBudget` ([tokenMaker.js:379](../../js/ui/gm/tokenMaker.js#L379)) écrase la qualité par
 paliers — 0,8 puis 0,7, 0,6, 0,5, 0,4 — puis **divise la dimension par deux** autant de fois qu'il
 faut, jusqu'à tenir sous `TOKEN_IMAGE_MAX_BYTES`, soit **24 Kio**.
 

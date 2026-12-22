@@ -61,7 +61,7 @@ Cette fiche enseigne l’utilité du bouton **Retirer la dernière étape** et l
 
 **Exercice.** Démarre avec A → B → C. Le joueur retire C en touchant le bouton, choisit D et valide en retouchant D. Propose un second essai où il touche **la case B** alors qu’il se trouve en préparation sur C. La scène prolonge le trajet jusqu’à B, avec un coût supplémentaire, pour illustrer l’aller-retour volontaire. La case et le bouton doivent rester atteignables au doigt à faible zoom.
 
-**À vérifier.** Le bouton raccourcit le trajet, restaure la portée correspondante et disparaît quand toutes les étapes ont été retirées. La case d’arrivée se confirme toujours au second tap sur cette case. Un tap hors de la zone atteignable peut annuler la préparation entière. La Marche reste en aplat et la Course se lit en hachures jaunes. [Références](../js/app/player.js) · [Préparation et retrait](../js/state/movePlan.js) · [Rendu de la zone](../js/render/layers/moveZone.js)
+**À vérifier.** Le bouton raccourcit le trajet, restaure la portée correspondante et disparaît quand toutes les étapes ont été retirées. La case d’arrivée se confirme toujours au second tap sur cette case. Un tap hors de la zone atteignable peut annuler la préparation entière. La Marche reste en aplat et la Course se lit en hachures jaunes. [Références](../../js/app/player.js) · [Préparation et retrait](../../js/state/movePlan.js) · [Rendu de la zone](../../js/render/layers/moveZone.js)
 
 ## Cadrer et zoomer
 
@@ -75,7 +75,7 @@ Utilise une carte plus grande que son cadre d’affichage. Place un repère, com
 
 **Exercice.** Glisser jusqu’à afficher le puits, agrandir pour mieux le voir puis réduire. L’exercice reconnaît le geste et son effet sur la caméra fictive. Une simple pression ne suffit pas. Si un doigt reste après le pincement, il peut continuer le glisser depuis sa position.
 
-**À vérifier.** Le pivot du pincement suit les deux doigts, le pion reste à sa case et le zoom ne saute pas quand il ne reste qu’un doigt. La commande de retour garde la caméra réelle au cadrage qu’elle avait avant l’ouverture, sous réserve d’un changement de scène réel prévu par l’application. La fiche utilise une zone libre pour préserver le geste spécifique des gabarits. [Routage tactile](../js/input/pointer.js) · [Caméra de la tablette](../js/app/player.js)
+**À vérifier.** Le pivot du pincement suit les deux doigts, le pion reste à sa case et le zoom ne saute pas quand il ne reste qu’un doigt. La commande de retour garde la caméra réelle au cadrage qu’elle avait avant l’ouverture, sous réserve d’un changement de scène réel prévu par l’application. La fiche utilise une zone libre pour préserver le geste spécifique des gabarits. [Routage tactile](../../js/input/pointer.js) · [Caméra de la tablette](../../js/app/player.js)
 
 ## Voir ou rejoindre un étage
 
@@ -90,7 +90,7 @@ Enseigne deux intentions dans la même fiche, sous deux séquences clairement ti
 
 **Exercice.** D’abord regarder l’étage puis revenir en bas sans déplacer le pion. Ensuite sélectionner le PJ à pied, le placer sur l’escalier, le resélectionner, franchir et choisir l’onglet d’arrivée. Pour une version compacte, l’exercice peut débuter avec le PJ déjà posé sur l’escalier, et la démonstration conserve l’approche complète.
 
-**À vérifier.** Seuls les étages connus apparaissent selon l’état de la partie. La barre peut être absente quand un seul étage est connu. Le tap sur un onglet change la vue locale. Le franchissement change l’étage du pion. La caméra ne suit pas automatiquement. Si le cavalier est monté, renvoie vers **Monter ou descendre de cheval**. [Onglets joueurs](../js/ui/player/levelSelector.js) · [Franchissement](../js/ui/player/bootstrap.js) · [Invites de liaison](../js/render/layers/links.js)
+**À vérifier.** Seuls les étages connus apparaissent selon l’état de la partie. La barre peut être absente quand un seul étage est connu. Le tap sur un onglet change la vue locale. Le franchissement change l’étage du pion. La caméra ne suit pas automatiquement. Si le cavalier est monté, renvoie vers **Monter ou descendre de cheval**. [Onglets joueurs](../../js/ui/player/levelSelector.js) · [Franchissement](../../js/ui/player/bootstrap.js) · [Invites de liaison](../../js/render/layers/links.js)
 
 ## Consulter un pion et ses états
 
@@ -105,7 +105,7 @@ Dans la carte fictive, place **Ariane** et un **Garde** côte à côte. Donne au
 
 **Exercice.** Sans sélection, consulter le garde et lire son badge. Puis sélectionner Ariane, préparer une case et consulter le garde par un véritable appui maintenu. L’exercice n’annonce la réussite du dernier geste qu’après apparition de l’encart pendant l’appui et rétablissement du PJ au relâchement.
 
-**À vérifier.** Le pion adverse est visible dans la vision courante. Sa vitalité de PNJ est exprimée par son état, sans chiffres de PV ni contrôle de monture. La distance part de la case occupée la plus proche du PJ à celle du pion consulté, y compris pour un grand pion ou en hexagone. Le geste ne change aucune étape. Glissement, second doigt ou interruption ferment la consultation et rendent leur priorité aux gestes habituels. [Bande de sélection](../js/ui/player/selectionStrip.js) · [Visibilité](../js/app/player.js) · [Calcul des distances](../js/grid/index.js)
+**À vérifier.** Le pion adverse est visible dans la vision courante. Sa vitalité de PNJ est exprimée par son état, sans chiffres de PV ni contrôle de monture. La distance part de la case occupée la plus proche du PJ à celle du pion consulté, y compris pour un grand pion ou en hexagone. Le geste ne change aucune étape. Glissement, second doigt ou interruption ferment la consultation et rendent leur priorité aux gestes habituels. [Bande de sélection](../../js/ui/player/selectionStrip.js) · [Visibilité](../../js/app/player.js) · [Calcul des distances](../../js/grid/index.js)
 
 ## Montrer un point ou retrouver un ping
 
@@ -119,7 +119,7 @@ Montre trois états distincts du même langage visuel. Le joueur peut produire u
 
 **Exercice.** Faire un double tap local sur le repère, puis suivre un ping fictif du MJ vers une autre portion de la même carte. L’exercice peut recréer le signal s’il expire avant le glisser. Dans la démonstration pas à pas, figer les images rend le résultat lisible après la courte durée réelle du ping.
 
-**À vérifier.** Un tap seul et deux taps espacés ne produisent pas le ping de l’exercice. Un double tap sur l’arrivée d’un trajet déjà préparé n’est pas le geste de ping. La flèche de hors-cadre représente un **ping du MJ sur l’étage affiché** et respecte sa durée. Elle ne recentre pas la caméra et ne change pas d’étage. [Constantes du ping](../js/core/constants.js) · [Rendu](../js/render/layers/pings.js) · [Scénarios navigateur](../tests/ping.spec.mjs)
+**À vérifier.** Un tap seul et deux taps espacés ne produisent pas le ping de l’exercice. Un double tap sur l’arrivée d’un trajet déjà préparé n’est pas le geste de ping. La flèche de hors-cadre représente un **ping du MJ sur l’étage affiché** et respecte sa durée. Elle ne recentre pas la caméra et ne change pas d’étage. [Constantes du ping](../../js/core/constants.js) · [Rendu](../../js/render/layers/pings.js) · [Scénarios navigateur](../../tests/ping.spec.mjs)
 
 ## Ouvrir ou fermer une porte
 
@@ -133,7 +133,7 @@ Prends un mur avec un seul passage visible. Utilise les deux aspects de seuil pr
 
 **Exercice.** Ouvrir le passage puis le refermer. Au second essai, toucher une porte verrouillée et constater que son état reste verrouillé. Une touche sur un pion ou plus loin sur le mur ne confirme pas l’action d’ouverture.
 
-**À vérifier.** Un tap par action. Aucun pion ne traverse automatiquement la porte. L’exemple du cadenas n’invente ni bouton de déverrouillage ni promesse de retour rouge. La réapparition de décor dépend des conditions de la scène. [Gestes de la porte](../js/ui/player/bootstrap.js) · [États visuels](../js/render/layers/portals.js) · [Scénarios navigateur](../tests/portals.spec.mjs)
+**À vérifier.** Un tap par action. Aucun pion ne traverse automatiquement la porte. L’exemple du cadenas n’invente ni bouton de déverrouillage ni promesse de retour rouge. La réapparition de décor dépend des conditions de la scène. [Gestes de la porte](../../js/ui/player/bootstrap.js) · [États visuels](../../js/render/layers/portals.js) · [Scénarios navigateur](../../tests/portals.spec.mjs)
 
 ## Monter ou descendre de cheval
 
@@ -147,7 +147,7 @@ Utilise deux courts exemples, **Monture à la tablette** et **Monture gérée pa
 
 **Exercice.** Monter le PJ autonome puis descendre sur la case d’un escalier. L’exemple lié peut illustrer un état en lecture seule avec une avance de démonstration **Le MJ fait descendre le personnage**, en dehors de la carte fictive. Les commandes du joueur restent fidèles à la vraie bande.
 
-**À vérifier.** Le libellé décrit l’action possible et le contraste permet de lire le bouton grisé. Aucun bouton de monture fonctionnel pour un pion lié. Le changement de portée se lit sans annoncer une règle universelle de doublement. À pied, l’invite de franchissement revient et le tap sur la case devient utilisable. [Bande de sélection](../js/ui/player/selectionStrip.js) · [Invites à cheval](../js/render/layers/links.js) · [Scénarios navigateur](../tests/mountedToken.spec.mjs)
+**À vérifier.** Le libellé décrit l’action possible et le contraste permet de lire le bouton grisé. Aucun bouton de monture fonctionnel pour un pion lié. Le changement de portée se lit sans annoncer une règle universelle de doublement. À pied, l’invite de franchissement revient et le tap sur la case devient utilisable. [Bande de sélection](../../js/ui/player/selectionStrip.js) · [Invites à cheval](../../js/render/layers/links.js) · [Scénarios navigateur](../../tests/mountedToken.spec.mjs)
 
 ## Orienter ou déplacer un gabarit
 
@@ -162,7 +162,7 @@ Le MJ a déjà posé un gabarit visible par la table. Montre un cercle puis un c
 
 **Exercice.** Déplacer le cercle jusqu’à un repère, puis orienter un cône vers un second repère. Si l’exercice inclut la ligne, accepter la même distinction origine et corps. Valide le déplacement et la rotation par leurs effets sur l’origine et la direction, dans une petite tolérance adaptée au doigt. L’aperçu peut bouger pendant le geste, puis l’exercice confirme au relâchement. Un événement d’annulation ou un second doigt remet la pose précédente.
 
-**À vérifier.** Le glisser hors gabarit déplace la carte dans l’exemple de cadrage. Ici, le cercle se translate, la pointe se translate et le corps oriente. Un tap immobile ne déplace pas l’objet. La fiche enseigne la manipulation d’un objet visible déjà posé, prise en charge côté joueurs. [Détection et calcul de pose](../js/input/templateHit.js) · [Routage joueurs](../js/ui/player/bootstrap.js) · [Scénarios navigateur](../tests/templates.spec.mjs)
+**À vérifier.** Le glisser hors gabarit déplace la carte dans l’exemple de cadrage. Ici, le cercle se translate, la pointe se translate et le corps oriente. Un tap immobile ne déplace pas l’objet. La fiche enseigne la manipulation d’un objet visible déjà posé, prise en charge côté joueurs. [Détection et calcul de pose](../../js/input/templateHit.js) · [Routage joueurs](../../js/ui/player/bootstrap.js) · [Scénarios navigateur](../../tests/templates.spec.mjs)
 
 ## Fermer une image partagée
 
@@ -175,7 +175,7 @@ Représente dans la scène une image fictive qui couvre la carte. La croix est e
 
 **Exercice.** Fermer l’image fictive avec sa croix. L’exercice montre ensuite la carte inchangée et permet de recommencer. Un appui au centre de l’image garde la scène ouverte. L’exercice reste capable de fonctionner si une vraie image est partagée derrière le guide.
 
-**À vérifier.** Le bouton d’aide, la croix et le plein écran gardent des cibles distinctes. Dans la vraie partie, la fermeture par la croix est partagée. Quitter le guide ne ferme rien et rend l’image réellement en cours si elle est toujours partagée. Contrôler aussi le remplacement d’une vraie image pendant que le guide est ouvert. [Partage d’image](../js/ui/player/imageShareOverlay.js) · [Scénarios navigateur](../tests/imageShare.spec.mjs)
+**À vérifier.** Le bouton d’aide, la croix et le plein écran gardent des cibles distinctes. Dans la vraie partie, la fermeture par la croix est partagée. Quitter le guide ne ferme rien et rend l’image réellement en cours si elle est toujours partagée. Contrôler aussi le remplacement d’une vraie image pendant que le guide est ouvert. [Partage d’image](../../js/ui/player/imageShareOverlay.js) · [Scénarios navigateur](../../tests/imageShare.spec.mjs)
 
 ## Rejoindre la table
 
@@ -189,7 +189,7 @@ La scène est une reproduction simplifiée de l’accueil, reconnaissable par so
 
 **Exercice.** Saisir `K7M4T` dans un vrai champ de l’exercice et utiliser son bouton de simulation. Montrer un retour bref si le champ est vide, puis une carte de démonstration quand le scénario est réussi. Autoriser la saisie clavier et le clavier virtuel, avec un libellé accessible et une taille de police de champ adaptée au mobile.
 
-**À vérifier.** L’exercice ne recueille ni code réel ni compte et n’ouvre aucun écran externe. Le champ, le bouton et leurs intitulés restent reconnaissables sur la vraie page. La vue joueurs peut attendre la vision transmise par le MJ avant de montrer les pions. [Accueil de l’application](../index.html) · [Connexion de session](../js/app/session.js) · [Scénarios navigateur](../tests/home.spec.mjs)
+**À vérifier.** L’exercice ne recueille ni code réel ni compte et n’ouvre aucun écran externe. Le champ, le bouton et leurs intitulés restent reconnaissables sur la vraie page. La vue joueurs peut attendre la vision transmise par le MJ avant de montrer les pions. [Accueil de l’application](../../index.html) · [Connexion de session](../../js/app/session.js) · [Scénarios navigateur](../../tests/home.spec.mjs)
 
 ## Passer en plein écran
 
@@ -203,11 +203,11 @@ Montre un petit cadre de navigateur avec la carte dedans. Reprends les quatre co
 
 **Exercice.** Entrer puis sortir du plein écran fictif sur deux taps distincts. Si la fiche est consultée alors que la tablette réelle est déjà en plein écran, l’exercice peut se dérouler de bout en bout dans sa propre scène.
 
-**À vérifier.** L’exercice laisse le plein écran réel, l’orientation, la veille et la diffusion de la TV dans leur état courant. Vérifie que l’aide et le plein écran restent distincts dans le coin, avec plusieurs onglets d’étage et une image partagée. La diffusion sur TV relève de l’appareil, même si le guide est visible dans la vidéo recopiée. [Commande de plein écran](../js/app/player.js) · [Préséance visuelle](../css/player.css) · [Scénarios navigateur](../tests/player.spec.mjs)
+**À vérifier.** L’exercice laisse le plein écran réel, l’orientation, la veille et la diffusion de la TV dans leur état courant. Vérifie que l’aide et le plein écran restent distincts dans le coin, avec plusieurs onglets d’étage et une image partagée. La diffusion sur TV relève de l’appareil, même si le guide est visible dans la vidéo recopiée. [Commande de plein écran](../../js/app/player.js) · [Préséance visuelle](../../css/player.css) · [Scénarios navigateur](../../tests/player.spec.mjs)
 
 ## Réalisation et recette pour la contre-revue
 
-Commence dans [`gameHelp.js`](../js/ui/player/gameHelp.js) et [`player.css`](../css/player.css). Lis les [conventions de la vue joueurs](CONVENTIONS.md) et les entrées [d’architecture](ARCHITECTURE.md) avant d’ajouter un module. Partage le dialogue, le sommaire et le cycle de démonstration. Garde les scénarios distincts lorsque leurs gestes ou leurs états diffèrent. Privilégie le code lisible, les ressources locales et les mécanismes natifs du navigateur. Les tutoriels décrivent les gestes existants et ne changent pas les droits de la tablette, le protocole ou les outils du MJ.
+Commence dans [`gameHelp.js`](../../js/ui/player/gameHelp.js) et [`player.css`](../../css/player.css). Lis les [conventions de la vue joueurs](../CONVENTIONS.md) et les entrées [d’architecture](../ARCHITECTURE.md) avant d’ajouter un module. Partage le dialogue, le sommaire et le cycle de démonstration. Garde les scénarios distincts lorsque leurs gestes ou leurs états diffèrent. Privilégie le code lisible, les ressources locales et les mécanismes natifs du navigateur. Les tutoriels décrivent les gestes existants et ne changent pas les droits de la tablette, le protocole ou les outils du MJ.
 
 Ordre conseillé pour limiter les retouches. Mettre d’abord le sommaire et le cycle commun en place autour de la fiche validée. Implémenter ensuite les fiches de carte avec des contacts, puis les deux exercices d’interface pour la connexion et le plein écran. Rejouer la fiche validée après chaque évolution du cycle commun. Si le code et ce brief divergent sur un vrai geste, signale l’écart dans la remise plutôt que de modifier la partie pour faire correspondre la démo.
 

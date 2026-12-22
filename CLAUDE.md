@@ -54,7 +54,12 @@ import (globaux) ne sont pas suivis ; `maps/` n'est jamais lu.
 pnpm run verify
 ```
 
-typecheck → `check-deps` → ~580 unitaires → e2e Playwright → gestes. ⭐ **Les gestes SONT dans la
+**Elle tourne sur GitHub** (choix de David du 22/12/2026) : une branche, une demande de fusion vers
+`main`, et `deploy.yml` lance `verify` ; on ne fusionne qu'au vert, et sur feu vert. En local, avant de
+pousser la branche : `pnpm run typecheck`, `pnpm run check-deps`, `pnpm run test:unit`,
+`pnpm run test:gestes` et les specs du sujet (`docs/CONVENTIONS.md` §8 n° 17).
+
+typecheck → `check-deps` → unitaires → e2e Playwright → gestes. ⭐ **Les gestes SONT dans la
 porte** : `test:gestes` et `test:manuel` sont la même commande, et `verify` lance la première.
 ⚠ Ce qui reste dehors est `tests/mesures/` — et c'est voulu, voir ci-dessous.
 

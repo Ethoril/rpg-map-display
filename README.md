@@ -6,8 +6,8 @@ les joueurs utilisent une tablette tactile dont l’écran peut être casté ver
 Le lot actuel fournit le plateau Canvas 2D, les cartes calibrées, les pions, le déplacement,
 la persistance locale et la synchronisation Firebase. En développement local, les images
 partagées sont des fichiers servis depuis `maps/` : une URL `data:` ou `blob:` n’entre jamais
-dans la campagne durable. Le paquet public Pages exclut provisoirement les cartes et portraits
-du dépôt, faute de droits de diffusion documentés.
+dans la campagne durable. Le paquet public Pages contient le catalogue de cartes préparé (voir
+plus bas) ; les images de pions viennent, elles, de la bibliothèque en ligne.
 
 ## Documents de référence
 
@@ -97,7 +97,8 @@ ré-encodée pour tenir sous 24 KiB, et le cumul par campagne est plafonné à 5
 document Firestore d’une campagne est limité à 1 MiB.
 
 Renseigner le champ « URL publiée » change ce comportement : le pion référence alors ce
-chemin, et le fichier doit exister sous `maps/tokens/`. C’est la voie à préférer pour un PNJ
+chemin `maps/tokens/…`, traduit au chargement vers la bibliothèque en ligne (R2) : l’image n’est plus
+dans git, `scripts/prepare-pions.mjs` prépare son envoi. C’est la voie à préférer pour un PNJ
 récurrent, que la bibliothèque de pions (`maps/tokens/catalog.json`) sert ensuite sans
 dupliquer ses octets dans chaque campagne.
 
@@ -147,6 +148,6 @@ sous Windows comme sous macOS.
 
 Le code est un projet personnel : aucune licence générale de redistribution n’est déclarée.
 Les icônes d’état sont attribuées sous CC BY 3.0 dans
-[`attributions.html`](attributions.html). Les cartes et portraits présents dans le dépôt ne
-portent pas de provenance ou d’autorisation de diffusion vérifiable ; ils sont donc exclus du
-paquet GitHub Pages jusqu’à documentation de leurs droits.
+[`attributions.html`](attributions.html). Les cartes du catalogue sont publiées avec le site : le
+mainteneur se porte garant de leurs droits de diffusion depuis le 11/08/2026
+(`scripts/build-site.mjs`).
