@@ -51,6 +51,7 @@ const adresse = (image) => `assets/demo/${image}.webp`;
 const etage = createLevel({ id: 'salle', name: 'Salle', widthCells: 17, heightCells: 11, grid: { type: 'square', offsetX: 0, offsetY: 0, color: '#000000', opacity: 0.22, visible: true } });
 const grid = gridFor(etage);
 const quadrillage = new GridLayer();
+const grandEcran = matchMedia('(min-width: 700px) and (min-height: 481px)');
 const calme = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // ---- scène ----
@@ -83,10 +84,14 @@ function cadre() {
   // Toute la scène d'un effet tient dans 7,6 cases sur 4,3, autour du centre de l'action.
   // Un pion seul se regarde de plus près.
   const large = dePres() ? 5.2 : 7.6;
-  const zoom = Math.max(width / carte.width, height / carte.height, Math.min(width / (large * vue), height / (4.3 * vue)));
+  // Sur un grand écran, c'est la hauteur qui manque : le combat occupe les rangées 1 à 7, et rien ne doit
+  // être coupé. Le téléphone garde son cadrage, validé par David.
+  const combatEntier = grandEcran.matches && onglet === COMBAT;
+  const haut = combatEntier ? 8 : grandEcran.matches && !dePres() ? 5.4 : 4.3;
+  const zoom = Math.max(width / carte.width, height / carte.height, Math.min(width / (large * vue), height / (haut * vue)));
   camera.setViewport(width, height);
   camera.setZoom(zoom);
-  const centre = grid.mapFromCellPoint({ cellX: 10.5, cellY: 5 });
+  const centre = grid.mapFromCellPoint({ cellX: 10.5, cellY: combatEntier ? 4.4 : 5 });
   /** @param {number} v @param {number} visible @param {number} total */
   const borne = (v, visible, total) => Math.max(visible / 2, Math.min(total - visible / 2, v));
   camera.setPan(borne(centre.x, width / zoom, carte.width), borne(centre.y, height / zoom, carte.height));

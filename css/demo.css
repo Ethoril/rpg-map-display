@@ -111,3 +111,8 @@ button:focus-visible { outline: 3px solid var(--clair); outline-offset: -3px; }
   #desc { -webkit-line-clamp: 2; font-size: 13px; }
   #heros img { width: 34px; height: 34px; }
 }
+
+/* À la souris, une bande qui défile de côté ne se devine pas : tout se range sur plusieurs lignes. */
+@media (min-width: 700px) and (hover: hover) and (pointer: fine) {
+  #familles, #choix { flex-wrap: wrap; }
+}

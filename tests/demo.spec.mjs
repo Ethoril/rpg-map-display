@@ -107,3 +107,40 @@ test('au doigt : le héros choisi avance, frappe, et la vague suivante arrive', 
   expect(suivante).toBe(true);
   expect(ennuis).toEqual([]);
 });
+
+test.describe('sur ordinateur', () => {
+  test.use({ hasTouch: false, isMobile: false });
+  for (const viewport of [{ width: 2555, height: 1270 }, { width: 1366, height: 650 }]) {
+    test(`rien n’est coupé en ${viewport.width} × ${viewport.height}`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      const ennuis = await ouvre(page);
+      const coupes = await page.evaluate(() => {
+        const demo = /** @type {any} */ (globalThis).demo;
+        const { width, height } = /** @type {HTMLElement} */ (document.getElementById('scene')).getBoundingClientRect();
+        /** @type {Set<string>} */
+        const hors = new Set();
+        /** @param {string} ou */
+        const controle = (ou) => {
+          for (const p of demo.scene.pions) {
+            const a = demo.ecran(p.cell.a, p.cell.b);
+            const b = demo.ecran(p.cell.a + p.sizeCells, p.cell.b + p.sizeCells);
+            if (a.screenX < 0 || a.screenY < 0 || b.screenX > width || b.screenY > height) hors.add(`${ou} : ${p.id}`);
+          }
+        };
+        controle('combat');
+        // La vague la plus haute : le dragon, rangées 1 et 2.
+        if (demo.ecran(10, 1).screenY < 0) hors.add('combat : dragon');
+        for (const { famille, e } of demo.TOUS) {
+          demo.changeOnglet(`f-${famille}`, e);
+          controle(e.id);
+          for (let i = 0; i < 12; i++) { demo.avance(200); controle(e.id); }
+        }
+        const bande = /** @type {HTMLElement} */ (document.getElementById('familles'));
+        if (bande.scrollWidth > bande.clientWidth) hors.add('onglets');
+        return [...hors];
+      });
+      expect(coupes).toEqual([]);
+      expect(ennuis).toEqual([]);
+    });
+  }
+});
