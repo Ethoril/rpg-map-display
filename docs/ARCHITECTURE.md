@@ -197,6 +197,7 @@ rpg-map-display/                  racine du dépôt — les deux postes de déve
 │   │                                  ⛔ vue joueurs SEULE, présentation seule : ni store, ni réseau ;
 │   │                                  rien ne se dessine hors des cases vues ; aucune image au repos
 │   │       ├─ arcaneArms.js      [Arcane] lot 2A : ce que chaque famille d'arme montre (contrat §9.3), charge, balayage, maladresse
+│   │       ├─ arcaneMagic.js     [Arcane] lot 2B : domaines, formes et issues d'un sort (contrat §9.4)
 │   │       ├─ arcaneStates.js    [Arcane] pinceaux partagés et marques des 16 états d'arcane.js
 │   │       ├─ fogLayer.js        [2]  masque + trois états de rendu
 │   │       ├─ templates.js       [2]  gabarits de zone d'effet

@@ -328,7 +328,7 @@ export function playMishap(scene, mishap, attacker, line) {
 
 /**
  * Pose d'un pion pris dans un de ces mouvements.
- * @param {import('./arcaneStates.js').Pose} pose @param {'stumble'|'spin'|'grapple'} kind
+ * @param {import('./arcaneStates.js').Pose} pose @param {'stumble'|'spin'|'grapple'|'drawn'} kind
  * @param {{ k: number, ux: number, uy: number }} motion @param {number} w
  */
 export function armPose(pose, kind, { k, ux, uy }, w) {
@@ -338,6 +338,10 @@ export function armPose(pose, kind, { k, ux, uy }, w) {
     pose.dy += w * 0.1 * wave;
   } else if (kind === 'spin') {
     pose.rotation += TAU * smooth(k);
+  } else if (kind === 'drawn') {
+    pose.dx += ux * w * wave;
+    pose.dy += uy * w * wave;
+    pose.rotation += 0.5 * wave;
   } else {
     const close = clamp(wave * 2);
     pose.dx += ux * w * 0.24 * close;

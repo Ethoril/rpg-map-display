@@ -440,3 +440,95 @@ test('une porte s’ouvre à l’écran seulement si la table en voyait un côt�
     assert.equal(image([], 1020, { niveau: porte('open'), masque: vue }).animationActive, attendu);
   }
 });
+
+// ── Sorts (contrat §9.4) ───────────────────────────────────────────────────────────────────────
+
+const DOMAINES = ['petty', 'fire', 'heavens', 'metal', 'beasts', 'life', 'light', 'death', 'shadow', 'high', 'sea', 'elven', 'witchcraft', 'hedgecraft',
+  'necromancy', 'daemonology', 'nurgle', 'slaanesh', 'tzeentch', 'waaagh', 'maw'];
+const FORMES = ['channel', 'missile', 'area', 'wall', 'vortex', 'ward', 'boon', 'curse', 'heal', 'teleport', 'summon'];
+/** Joue un sort de `pj` (2,1), par défaut sur `gob` (7,1), et rend le film. @param {any} plus @param {any} [options] @param {any[]} [autres] */
+function sortDe(plus, options = {}, autres = []) {
+  const b = banc();
+  const pions = [pion('pj', 2, 1, { kind: 'pc' }), pion('gob', 7, 1), ...autres];
+  b.image(pions, 1000, options);
+  b.arcane.playSpell({ from: { a: 2, b: 1 }, levelId: 'l', outcome: 'cast', targets: [{ cell: { a: 7, b: 1 } }], ...plus }, { now: 1000 });
+  return b.film(pions, 1000, 9000, options);
+}
+const trait = (/** @type {any[]} */ film) => JSON.stringify(film.map((i) => i.traits));
+
+test('chaque domaine et chaque forme ont leur dessin, et reviennent au repos', () => {
+  const area = { cell: { a: 7, b: 2 }, radiusCells: 1 };
+  const films = [
+    ...DOMAINES.map((domain) => [domain, sortDe({ domain, form: 'missile', targets: [{ cell: { a: 7, b: 1 }, damage: 5 }] })]),
+    ...FORMES.map((form) => [form, sortDe({ form, area })]),
+    ['sans forme', sortDe({ area })], ['raté', sortDe({ outcome: 'failed' })], ['dissipé', sortDe({ outcome: 'dispelled' })],
+    ['mineur', sortDe({ mishap: 'minor' })], ['majeur', sortDe({ mishap: 'major' })],
+  ];
+  for (const [nom, film] of /** @type {[string, any[]][]} */ (films)) assert.equal(film[film.length - 1].animationActive, false, nom);
+  // Les couleurs échappent au relevé : Haute magie et Tzeentch partagent un dessin, au nombre de rayons près.
+  assert.equal(new Set(films.map(([, film]) => trait(/** @type {any[]} */ (film)))).size, films.length, 'autant de dessins que d’effets');
+  assert.equal(trait(sortDe({ domain: 'Aqshy', form: 'toString' })), trait(sortDe({})), 'valeur inconnue : le rendu neutre');
+});
+
+test('un sort qui blesse porte en moins d’une seconde, un seul chiffre par cible', () => {
+  for (const domain of DOMAINES) {
+    const film = sortDe({ domain, form: 'missile', targets: [{ cell: { a: 7, b: 1 }, damage: 5 }] });
+    const impact = film.find((i) => i.textes.includes('5'));
+    assert.ok(impact && impact.now - 1000 <= 1000, `${domain} : chiffre à ${impact && impact.now - 1000} ms`);
+    assert.ok(film.every((i) => i.textes.filter((t) => t === '5').length <= 1), domain);
+  }
+});
+
+test('sort : rien si le lanceur ou toutes ses cibles ne sont pas vus, et rien ne trahit une cible non vue', () => {
+  const repos = trait(banc().film([pion('pj', 2, 1, { kind: 'pc' }), pion('gob', 7, 1)], 1000, 9000, { masque: masque(0, 4) }));
+  const area = { cell: { a: 7, b: 1 }, radiusCells: 1 };
+  for (const form of [undefined, ...FORMES]) {
+    assert.equal(trait(sortDe({ form, area, mishap: 'major' }, { masque: masque(0, 4) })), repos, `cible non vue, ${form}`);
+    assert.equal(trait(sortDe({ form, area }, { masque: masque(5, 11) })), trait(banc().film([pion('pj', 2, 1, { kind: 'pc' }), pion('gob', 7, 1)], 1000, 9000, { masque: masque(5, 11) })), `lanceur non vu, ${form}`);
+    const autres = [pion('b', 10, 2)];
+    const vue = { masque: masque(0, 8) };
+    const targets = [{ cell: { a: 7, b: 1 }, damage: 5 }, { cell: { a: 10, b: 2 }, damage: 4 }];
+    assert.equal(trait(sortDe({ form, targets }, vue, autres)), trait(sortDe({ form, targets: targets.slice(0, 1) }, vue, autres)), `seconde cible non vue, ${form}`);
+  }
+});
+
+/** Position des portraits de `id` pendant le trajet du MJ, après un sort. @param {any} op @param {any} [options] */
+function trajetApres(op, options = {}) {
+  const b = banc();
+  const pj = pion('pj', 2, 1, { kind: 'pc' });
+  b.image([pj], 1000, options);
+  if (op) b.arcane.playSpell({ from: { a: 2, b: 1 }, levelId: 'l', outcome: 'cast', targets: [{ cell: { a: 2, b: 1 } }], ...op }, { now: 1000 });
+  b.film([pj], 1000, 4000, options);
+  const parti = marche(pj, [[2, 1], [3, 1], [4, 1], [5, 1], [6, 1], [7, 1], [8, 1]], 4000);
+  const film = b.film([parti], 4000, 12000, options);
+  // Les braises du départ débordent un peu de la case : on ne suit que le portrait.
+  const portraits = (/** @type {any[]} */ images) => images.flatMap(sprites).filter((t) => (t.taille ?? 0) > PAS * 0.5);
+  const milieux = portraits(film).filter((t) => t.x > milieu(3, 1).x && t.x < milieu(7, 1).x);
+  return { milieux, film, encore: () => {
+    const retour = marche(parti, [[8, 1], [7, 1], [6, 1], [5, 1], [4, 1]], 13000);
+    return portraits(b.film([retour], 13000, 20000, options)).filter((t) => t.x > milieu(5, 1).x && t.x < milieu(7, 1).x);
+  } };
+}
+
+test('téléportation : le trajet suivant du MJ n’est pas montré, celui d’après l’est', () => {
+  assert.ok(trajetApres(null).milieux.length > 0, 'témoin : un trajet ordinaire se voit');
+  const saut = trajetApres({ form: 'teleport' });
+  assert.deepEqual(saut.milieux, []);
+  const fin = sprites(saut.film[saut.film.length - 1]);
+  assert.ok(fin.some((t) => Math.abs(t.x - milieu(8, 1).x) < PAS * 0.2), 'le pion est arrivé');
+  assert.equal(saut.film[saut.film.length - 1].animationActive, false);
+  assert.ok(saut.encore().length > 0, 'un seul trajet caché');
+});
+
+test('invocation : le PNJ qui arrive ensuite sort du cercle, un PJ non', () => {
+  const arrivee = (/** @type {string} */ kind, /** @type {any} */ op) => {
+    const b = banc();
+    const pj = pion('pj', 2, 1, { kind: 'pc' });
+    b.image([pj], 1000);
+    if (op) b.arcane.playSpell({ from: { a: 2, b: 1 }, levelId: 'l', outcome: 'cast', ...op }, { now: 1000 });
+    b.film([pj], 1000, 8000);
+    return b.film([pj, pion('x', 7, 1, { kind })], 8020, 10000).reduce((n, i) => n + i.traits.length, 0);
+  };
+  assert.ok(arrivee('npc', { form: 'summon' }) > arrivee('npc', null));
+  assert.equal(arrivee('pc', { form: 'summon' }), arrivee('pc', null));
+});

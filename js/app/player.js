@@ -1581,6 +1581,12 @@ export async function bootstrapPlayerApp(options = {}) {
       if (event.type === 'fx') {
         if (event.recovered) return;
         const p = /** @type {any} */ (event.payload) || {};
+        // Pouvoir (contrat §9.4) : des cases, pas un pion ; la couche reteste qui est vu, comme pour `attack`.
+        if (p.kind === 'spell') {
+          arcaneLayer.playSpell(p, { now: Date.now() });
+          requestRender();
+          return;
+        }
         const fx = parseFx(p.kind, p);
         const token = typeof p.tokenId === 'string' ? store.getRenderSnapshot().campaign?.tokens.find((t) => t.id === p.tokenId) : null;
         if (fx && token && shouldPlayFx(token, true)) {

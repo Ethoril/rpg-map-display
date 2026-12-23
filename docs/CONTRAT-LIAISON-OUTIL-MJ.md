@@ -18,6 +18,7 @@ Révision du 08/12/2026 : les images de la bibliothèque (`maps/tokens/…`) qui
 Révision du 23/12/2026 : auras déclarées dans l'outil MJ et dessinées autour du pion (§10.2) : deux messages, `mj.aura` et `mj.auraEnd`, et un champ facultatif `auras` dans `mj.snapshot`. **Ajout compatible** : une carte qui ne les connaît pas les ignore, un outil qui n'envoie pas `auras` ne fait rien retirer ; la version du protocole reste **3**.
 Révision du 23/12/2026 : un ennemi à 0 Blessure retiré du combat sans mort confirmée part en `token.state { dead: true }`, `fx.death` puis `token.remove` (§7) ; la vue joueurs de la carte joue la mort en entier avant de retirer le pion. Aucun message ni champ nouveau, la version reste **3**.
 Révision du 23/12/2026 : rendu « Arcane » des joueurs, lot 2. `fx.attack` gagne quatre champs facultatifs, `weapon`, `move`, `mishap` et `others` (§9.3) : ce que la tablette montre de l'arme, du mouvement et de la maladresse. **Ajout compatible** : une carte qui ne les connaît pas les ignore, une valeur inconnue est lâchée sans refuser le coup ; la version reste **3**.
+Révision du 23/12/2026 : nouveau message `fx.spell`, un sort montré à la table (§9.4). **Ajout compatible** : une carte qui ne le connaît pas l'ignore ; la version reste **3**.
 Copie identique dans les deux dépôts :
 - `Outil MJ Warhammer/docs/CONTRAT_LIAISON_MAP_DISPLAY.md` ;
 - `rpg-map-display/docs/CONTRAT-LIAISON-OUTIL-MJ.md`.
@@ -328,6 +329,32 @@ lui donne. La frontière du §1 ne bouge pas.
   l'emporte, le trait part de la cible vers l'attaquant qu'elle touche (`hit`, jamais `critical` : la riposte fait des dégâts ordinaires). `damage` = Blessures
   subies (Imperium) ou PV perdus (Cthulhu). Les attaques magiques et psychiques n'émettent toujours rien, ni les
   attaques de véhicules d'Imperium (un véhicule n'a pas de pion sur la carte).
+
+### 9.4 Sort
+
+`fx.spell { casterRef, outcome, domain?, form?, mishap?, targets?, impactId? }`, envoyé une fois, quand le sort (ou la
+focalisation) est **appliqué** : jamais à l'aperçu, à l'annulation ni au rétablissement. Vue joueurs seule, l'écran MJ
+ne montre rien de plus.
+
+| Champ | Valeurs | Sens |
+|---|---|---|
+| `outcome` | `cast`, `failed`, `dispelled` | le sort part ; il échoue ; il est dissipé |
+| `domain` | `petty`, `fire`, `heavens`, `metal`, `beasts`, `life`, `light`, `death`, `shadow`, `high`, `sea`, `elven`, `witchcraft`, `hedgecraft`, `necromancy`, `daemonology`, `nurgle`, `slaanesh`, `tzeentch`, `waaagh`, `maw` | couleur et dessin ; absent ou inconnu : magie mineure |
+| `form` | `channel`, `missile`, `area`, `wall`, `vortex`, `ward`, `boon`, `curse`, `heal`, `teleport`, `summon` | ce que fait le sort ; absent ou inconnu : simple éclat vers chaque cible |
+| `mishap` | `minor`, `major` | incident magique, montré sur le lanceur, quelle que soit l'issue |
+| `targets` | `[{ ref, damage? }]`, 24 au plus | pions visés ; `damage` seulement pour un sort qui blesse |
+| `impactId` | le `queryId` d'un point d'impact (§10.1) | la carte y retrouve la case et le rayon qu'elle a répondus |
+
+- L'outil décide de tout ce qui se montre ; la carte ne déduit rien d'un nom de sort. Champ omis quand les données ne
+  le disent pas, valeur inconnue lâchée sans refuser le message.
+- La carte écarte une cible inconnue, non posée, cachée ou d'un autre étage. Lanceur non posé ou caché, ou aucune
+  cible montrable d'un sort qui en vise : **rien** ne part. La tablette reteste à chaque image que le lanceur et la
+  cible sont vus.
+- `impactId` : seul le **dernier** point validé compte, et seulement sur l'étage du lanceur.
+- `teleport` et `summon` : la carte montre le départ, puis attend le geste du MJ, 60 secondes au plus. Le prochain
+  trajet du pion se fait alors sans être vu ; le prochain PNJ qui arrive sort du cercle.
+- Sur le réseau : `fx { kind: 'spell', levelId, from: Cell, targets?: [{ cell, damage? }], area?: { cell, radiusCells },
+  domain?, form?, outcome?, mishap? }` (CdC §7), jamais de `ref`.
 
 ## 10. Retours de la carte vers l'outil MJ
 

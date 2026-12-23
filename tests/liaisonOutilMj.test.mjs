@@ -1191,6 +1191,45 @@ test('fx.attack : un message périmé est ignoré, comme fx.wound et fx.death', 
   assert.equal(published.filter(([type]) => type === 'attack').length, 1, 'message périmé : ignoré');
 });
 
+// ── Sort (contrat §9.4) ────────────────────────────────────────────────────────────────────────
+
+test('fx.spell : cases seulement, valeurs hors liste lâchées, cible cachée ou d’ailleurs écartée', async () => {
+  const { planMjMessage, executeMjOperations } = await import('../js/app/mjLink.js');
+  const campaign = campagneAttaque([
+    lie('mage', 'pj:mage', { a: 2, b: 3 }), lie('g9', 'p:g9', { a: 5, b: 3 }), lie('emb', 'p:emb', { a: 6, b: 4 }, { hidden: true }),
+    lie('haut', 'p:haut', { a: 1, b: 1 }, { levelId: 'haut' }),
+  ]);
+  /** Ce que la tablette reçoit. @param {any} payload */
+  const recu = (payload) => {
+    /** @type {any[]} */ const publies = [];
+    executeMjOperations(planMjMessage(campaign, msg('fx.spell', { casterRef: 'pj:mage', outcome: 'cast', ...payload })),
+      /** @type {any} */ ({ publish: (/** @type {string} */ type, /** @type {any} */ p) => publies.push([type, p]) }));
+    return publies;
+  };
+  const nu = { kind: 'spell', levelId: 'rdc', from: { a: 2, b: 3 }, outcome: 'cast' };
+  assert.deepEqual(recu({}), [['fx', nu]]);
+  assert.deepEqual(recu({ domain: 'Aqshy', form: 'toString', mishap: true, impactId: 'q9' }), [['fx', nu]], 'hors liste : le sort reste, la précision tombe');
+  assert.deepEqual(recu({ domain: 'fire', targets: ['p:g9', 'p:emb', 'p:haut', 'p:inconnu'].map((ref) => ({ ref, damage: 3 })) }),
+    [['fx', { ...nu, domain: 'fire', targets: [{ cell: { a: 5, b: 3 }, damage: 3 }] }]]);
+  assert.deepEqual(recu({ targets: [{ ref: 'p:emb' }] }), [], 'seule cible cachée : rien ne part');
+  assert.deepEqual(recu({ casterRef: 'p:emb', targets: [{ ref: 'p:g9' }] }), [], 'lanceur caché : rien ne part');
+  assert.deepEqual(recu({ casterRef: 'p:inconnu' }), []);
+});
+
+test('fx.spell : le point validé par le MJ donne la case et le rayon ; un autre identifiant ou un message périmé, rien', async () => {
+  const campaign = campagneAttaque([lie('mage', 'pj:mage', { a: 2, b: 3 })]);
+  const { channel, published, link } = await openLink({ campaign: () => campaign });
+  channel.deliver(msg('mj.impactQuery', { queryId: 'q1', label: 'Zone', radiusCells: 2, casterRef: 'pj:mage' }));
+  assert.ok(link.answerImpact({ a: 6, b: 5 }));
+  const recus = () => published.filter(([type]) => type === 'fx').map(([, p]) => p.area);
+  const sort = (/** @type {string} */ impactId) => msg('fx.spell', { casterRef: 'pj:mage', outcome: 'cast', form: 'area', impactId });
+  channel.deliver(sort('q1'));
+  channel.deliver(sort('q0'));
+  assert.deepEqual(recus(), [{ cell: { a: 6, b: 5 }, radiusCells: 2 }, undefined]);
+  channel.deliver({ ...sort('q1'), at: -30_000 });
+  assert.equal(recus().length, 2, 'message périmé : ignoré');
+});
+
 // ── Auras déclarées par l'outil MJ (contrat §10.2, G-7 lot 3) ──────────────────────────────────
 //
 // Vrai store, canal factice : on regarde les gabarits du store, les messages publiés vers la tablette

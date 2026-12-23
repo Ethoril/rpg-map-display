@@ -14,6 +14,7 @@ import {
   tokenPosition,
 } from './tokens.js';
 import { armOf, armPose, chargeHit, chargeIn, endOf, playMishap, sweep } from './arcaneArms.js';
+import { playSpell } from './arcaneMagic.js';
 import { ArcanePen, TAU, clamp, drawStates, easeOut, hash, hex6, overshoot, smooth, statePose } from './arcaneStates.js';
 
 /**
@@ -47,7 +48,7 @@ import { ArcanePen, TAU, clamp, drawStates, easeOut, hash, hex6, overshoot, smoo
  *
  * @typedef {{ key: string, scale: number, version: number, canvas: HTMLCanvasElement, side: number, w: number, white: HTMLCanvasElement|null }} Sprite
  * @typedef {{ t0: number, life: number, ux: number, uy: number, force: number }} Motion
- * @typedef {'land'|'lunge'|'hit'|'dodge'|'appear'|'reveal'|'die'|'flip'|'zero'|'stumble'|'spin'|'grapple'} MotionKind
+ * @typedef {'land'|'lunge'|'hit'|'dodge'|'appear'|'reveal'|'die'|'flip'|'zero'|'stumble'|'spin'|'grapple'|'drawn'} MotionKind
  *
  * @typedef {Object} Actor Ce que la table voit d'un pion, et ce qui se joue sur lui.
  * @property {string} id
@@ -90,6 +91,8 @@ const REDUCED_LIFE = 250 * PLAYER_FX_PACE;
 const APPEAR = 950;
 const REVEAL = 300;
 const DISSOLVE = 1150;
+/** Une téléportation ou une invocation attend le geste du MJ sur sa carte, une minute réelle au plus. */
+const GESTURE_WAIT_MS = 60_000;
 const FLOOR_CHANGE = 1050;
 const SADDLE = 420;
 const ZONE_OPENING = 700;
@@ -180,6 +183,10 @@ export class ArcaneScene {
     this.stains = [];
     /** @type {{ t0: number, life: number, force: number }|null} */
     this.shake = null;
+    /** Pions téléportés : leur prochain trajet se fait sans être vu. @type {Map<string, { until: number, from: number|undefined, hidden?: number, still: WeakMap<Token, Token> }>} */
+    this.blinks = new Map();
+    /** Invocation en attente : le prochain PNJ qui arrive sort du cercle. @type {{ until: number, color: string }|null} */
+    this.summoning = null;
   }
 
   /** L'image de référence part d'un écran vide. */
@@ -192,6 +199,8 @@ export class ArcaneScene {
     this.labels = [];
     this.stains = [];
     this.shake = null;
+    this.blinks.clear();
+    this.summoning = null;
     this.actors.clear();
     this.sprites.clear();
   }
@@ -598,16 +607,7 @@ export class ArcaneScene {
         kind, id: actor.id, token: actor.token, sprite, spot: actor.spot, place: /** @type {Place} */ (this.place), t0: this.t,
         life: reduced ? REDUCED_LIFE : { mount: SADDLE, floor: FLOOR_CHANGE, dissolve: DISSOLVE, saddle: SADDLE }[kind], shade: Boolean(actor.shade),
       });
-      if (kind === 'dissolve') {
-        const tint = tintOf(actor.token);
-        this.rune(x, y, w * 0.6, tint, DISSOLVE);
-        for (let i = 0; i < 34; i++) {
-          this.grain({
-            x: x + (hash(i + this.t) - 0.5) * w * 0.8, y: y + w * (0.4 - 0.8 * i / 34), vx: (hash(i * 11) - 0.5) * w * 0.7, vy: -w * (0.5 + hash(i * 13)),
-            drag: 0.6, delay: DISSOLVE * 0.8 * i / 34, life: 700 + 500 * hash(i * 17), r0: w * 0.055, r1: w * 0.01, color: i % 4 ? pale(tint, 0.35) : '#ffffff',
-          });
-        }
-      }
+      if (kind === 'dissolve') this.embers(actor);
       if (kind === 'floor') {
         this.rune(x, y, w * 0.8, '#9fd8ff', 1200);
         for (let i = 0; i < 3; i++) {
@@ -625,6 +625,67 @@ export class ArcaneScene {
     });
   }
 
+  /** Braises d'un pion qui se défait. @param {Actor} actor */
+  embers(actor) {
+    const { x, y, w } = actor.spot;
+    const tint = tintOf(actor.token);
+    this.rune(x, y, w * 0.6, tint, DISSOLVE);
+    for (let i = 0; i < 34; i++) {
+      this.grain({
+        x: x + (hash(i + this.t) - 0.5) * w * 0.8, y: y + w * (0.4 - 0.8 * i / 34), vx: (hash(i * 11) - 0.5) * w * 0.7, vy: -w * (0.5 + hash(i * 13)),
+        drag: 0.6, delay: DISSOLVE * 0.8 * i / 34, life: 700 + 500 * hash(i * 17), r0: w * 0.055, r1: w * 0.01, color: i % 4 ? pale(tint, 0.35) : '#ffffff',
+      });
+    }
+  }
+
+  // ── Gestes attendus du MJ (contrat §9.4) ─────────────────────────────────────────────────────
+
+  /** Le sort dit QUI se téléporte ; où, c'est le MJ qui le dira en déplaçant le pion. @param {Actor} actor */
+  expectBlink(actor) {
+    if (this.layer.reduced) return;
+    this.blinks.set(actor.id, { until: this.layer.now + GESTURE_WAIT_MS, from: actor.token.move?.startedAt, still: new WeakMap() });
+  }
+
+  /** @param {string} color */
+  expectSummon(color) {
+    this.summoning = { until: this.layer.now + GESTURE_WAIT_MS, color };
+  }
+
+  /**
+   * Le trajet d'un pion téléporté n'est pas montré : il se défait à sa dernière place et arrive à la nouvelle.
+   * @param {Token} token @returns {Token} le pion à dessiner
+   */
+  blinked(token) {
+    const blink = this.blinks.get(token.id);
+    if (!blink) return token;
+    const started = token.move?.startedAt;
+    if (started === undefined || started === blink.from) {
+      if (this.layer.now > blink.until) this.blinks.delete(token.id);
+      return token;
+    }
+    if (blink.hidden !== started) {
+      // Trop tard, ou déjà un second trajet : il se montre comme un autre.
+      if (blink.hidden !== undefined || started > blink.until) {
+        this.blinks.delete(token.id);
+        return token;
+      }
+      const actor = this.actors.get(token.id);
+      const sprite = this.sprites.get(token.id);
+      if (actor?.shown && sprite) {
+        const { spot } = actor;
+        this.within(this.placeOf(actor), () => {
+          this.ghosts.push({ kind: 'dissolve', id: `${actor.id}:blink`, token: actor.token, sprite, spot, place: /** @type {Place} */ (this.place), t0: this.t, life: DISSOLVE, shade: Boolean(actor.shade) });
+          this.embers(actor);
+        });
+        actor.shown = false;
+      }
+      blink.hidden = started;
+    }
+    let still = blink.still.get(token);
+    if (!still) blink.still.set(token, still = { ...token, move: undefined });
+    return still;
+  }
+
   /** Première image où un pion est dessiné. @param {Actor} actor */
   enter(actor) {
     // La case était déjà sous les yeux de la table : le pion y ARRIVE. Sinon la table le découvre, et un
@@ -637,7 +698,13 @@ export class ArcaneScene {
     }
     this.within(this.placeOf(actor), () => {
       const { x, y, w } = actor.spot;
-      const tint = tintOf(actor.token);
+      const summoned = this.summoning && this.summoning.until > this.layer.now && actor.token.kind !== 'pc' && !this.blinks.has(actor.id) ? this.summoning.color : null;
+      const tint = summoned ?? tintOf(actor.token);
+      if (summoned) {
+        this.gather(actor.spot, 24, summoned, 500);
+        this.rise(actor.spot, 26, summoned, { height: 1.6 });
+        this.quake(0.06, 400);
+      }
       this.motion(actor, 'appear', APPEAR);
       actor.busyUntil = this.t + APPEAR;
       this.rune(x, y, w * 0.6, tint, APPEAR);
@@ -848,6 +915,33 @@ export class ArcaneScene {
         }
       });
       this.strikeOthers(attacker, target, op.others, impact);
+    });
+  }
+
+  /**
+   * Un sort (contrat §9.4). Muet si son auteur n'est pas dessiné, ou si aucune de ses cibles ne l'est : le montrer dirait
+   * qu'il y a quelqu'un là où la table ne voit rien.
+   * @param {{ from: Cell, targets?: { cell: Cell, damage?: number }[], area?: { cell: Cell, radiusCells: number }, domain?: string, form?: string, outcome?: string, mishap?: string }} op
+   */
+  spell(op) {
+    const caster = this.actorAt(op.from);
+    if (!caster || !this.sees(this.placeOf(caster))) return;
+    const aimed = Array.isArray(op.targets) ? op.targets : [];
+    const seen = new Set();
+    const victims = aimed.flatMap((row) => {
+      const actor = row?.cell ? this.actorAt(row.cell) : null;
+      if (!actor || seen.has(actor) || !this.sees(this.placeOf(caster, actor))) return [];
+      seen.add(actor);
+      return [{ actor, damage: Number.isFinite(row.damage) ? Number(row.damage) : null }];
+    });
+    const cell = op.area?.cell;
+    /** @type {Place|null} */
+    const place = cell ? { parts: [...this.placeOf(caster).parts, { cell, sizeCells: 1 }] } : null;
+    const area = cell && place && this.sees(place)
+      ? { ...this.spotAt({ cellX: cell.a, cellY: cell.b }, 1), radius: this.cellPx * Math.max(0.5, Number(op.area?.radiusCells) || 0), place } : null;
+    if (aimed.length && !victims.length && !area) return;
+    this.queue([caster, ...victims.map((v) => v.actor)], 600, () => {
+      this.within(this.placeOf(caster), () => playSpell(this, caster, victims, area, op));
     });
   }
 
@@ -1333,7 +1427,7 @@ export class ArcaneScene {
       pose.dy += dodge.uy * w * 0.45 * swing;
       pose.rotation += 0.25 * swing * (dodge.ux || 1);
     }
-    for (const kind of /** @type {const} */ (['stumble', 'spin', 'grapple'])) {
+    for (const kind of /** @type {const} */ (['stumble', 'spin', 'grapple', 'drawn'])) {
       const motion = this.motionOf(actor, kind);
       if (motion) armPose(pose, kind, motion, w);
     }
@@ -1733,6 +1827,13 @@ export class ArcaneLayer {
     });
   }
 
+  /** Sort (contrat §9.4), `fx` de genre `spell`. Un message malformé ne joue rien. @param {any} op @param {{ now: number }} context */
+  playSpell(op, { now }) {
+    if (!op || !Number.isFinite(op.from?.a) || !Number.isFinite(op.from?.b)) return;
+    const scene = this.scenes.get(op.levelId);
+    if (scene) scene.inbox.push({ at: now, run: () => scene.spell(op) });
+  }
+
   /** Attaque (contrat §9.3). Un message malformé ne joue rien. @param {any} op @param {{ now: number }} context */
   playAttack(op, { now }) {
     const ok = (/** @type {any} */ c) => Boolean(c) && Number.isFinite(c.a) && Number.isFinite(c.b);
@@ -1759,7 +1860,8 @@ export class ArcaneLayer {
     scene.mask = options.visibleCanvas ? getOrExtractMaskAlpha(options.visibleCanvas, level.widthCells, level.heightCells) : null;
     if (scene.fresh) scene.clear();
 
-    const entries = this.tokensLayer.visibleEntries(grid, tokens, options);
+    const entries = this.tokensLayer.visibleEntries(grid, tokens, options)
+      .map((entry) => (scene.blinks.size ? { ...entry, token: scene.blinked(entry.token) } : entry));
     scene.observe(entries, options.everyone ?? tokens);
     scene.observeTurn(options.turnTokenId ?? null);
     scene.observeLevel();

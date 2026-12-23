@@ -11,11 +11,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as store from '../js/state/store.js';
 import { createCampaign, createLevel, createToken } from '../js/core/schema.js';
-import { startMjLink, planMjMessage, parseAura, MJ_LINK_VERSION, IMPACT_LABEL_MAX } from '../js/app/mjLink.js';
+import { startMjLink, planMjMessage, parseAura, POWER_FX, MJ_LINK_VERSION, IMPACT_LABEL_MAX } from '../js/app/mjLink.js';
 import { STATUS_MARKER_IDS, HEALTH_STATE_IDS } from '../js/core/constants.js';
 import { FX_DEATH_CAUSES } from '../js/render/layers/fx.js';
 import {
-  EXEMPLES, TYPES_OUTIL_VERS_CARTE, TYPES_CARTE_VERS_OUTIL, VERSION_LIAISON, MARQUEURS, CAUSES_MORT, ISSUES_ATTAQUE, PRECISIONS_ATTAQUE, SANTES,
+  EXEMPLES, TYPES_OUTIL_VERS_CARTE, TYPES_CARTE_VERS_OUTIL, VERSION_LIAISON, MARQUEURS, CAUSES_MORT, ISSUES_ATTAQUE, PRECISIONS_ATTAQUE, PRECISIONS_SORT, SANTES,
   LABEL_IMPACT_MAX, LABEL_AURA_MAX, NATURES_AURA, OBSCURITES_AURA, validerMessage,
 } from './contratLiaisonExemples.mjs';
 
@@ -147,6 +147,17 @@ test('fx.attack : la carte reconnaît chaque précision du contrat', () => {
       assert.equal(op[champ], valeur);
     }
   }
+});
+
+test('fx.spell : la carte reconnaît chaque valeur du contrat, et n’en connaît pas d’autre', () => {
+  const message = exemple('fx.spell : projectile magique');
+  for (const [champ, valeurs] of Object.entries(PRECISIONS_SORT)) {
+    for (const valeur of valeurs) {
+      const [op] = /** @type {any[]} */ (planMjMessage(campagne(), { ...message, payload: { ...message.payload, [champ]: valeur } }));
+      assert.equal(op[champ], valeur);
+    }
+  }
+  assert.deepEqual(POWER_FX['fx.spell'].fields, PRECISIONS_SORT);
 });
 
 test('fx.attack : la carte reconnaît chacune des cinq issues du contrat', () => {
@@ -339,6 +350,14 @@ const RECEPTION_CARTE = {
   },
   'fx.attack : arme à poudre qui explose': {
     effet: (c) => assert.deepEqual(c.publies.filter(([type]) => type === 'attack').map(([, p]) => [p.weapon, p.mishap, p.others]), [['powder', 'explosion', undefined]]),
+  },
+  'fx.spell : projectile magique': {
+    effet: (c) => assert.deepEqual(c.publies.filter(([type]) => type === 'fx'),
+      [['fx', { kind: 'spell', levelId: 'rdc', from: { a: 2, b: 2 }, domain: 'fire', form: 'missile', outcome: 'cast', targets: [{ cell: { a: 3, b: 2 }, damage: 6 }] }]]),
+  },
+  'fx.spell : focalisation, incident mineur': {
+    effet: (c) => assert.deepEqual(c.publies.filter(([type]) => type === 'fx'),
+      [['fx', { kind: 'spell', levelId: 'rdc', from: { a: 2, b: 2 }, form: 'channel', outcome: 'cast', mishap: 'minor' }]]),
   },
   'mount.request : demande de remonte': {
     effet: (c) => assert.deepEqual(c.emis('mount.refused').map((m) => m.payload), [{ riderRef: 'pj:c1', mountRef: 'p:h', reason: 'not-adjacent' }],

@@ -24,7 +24,7 @@ export const VERSION_LIAISON = 3;
 /** Types émis par l'outil MJ (`from: 'outil-mj'`) et reçus par la carte. */
 export const TYPES_OUTIL_VERS_CARTE = Object.freeze([
   'mj.hello', 'mj.ping', 'mj.snapshot', 'mj.roster', 'mj.engagements', 'mj.turn',
-  'token.add', 'token.state', 'token.remove', 'fx.wound', 'fx.death', 'fx.attack',
+  'token.add', 'token.state', 'token.remove', 'fx.wound', 'fx.death', 'fx.attack', 'fx.spell',
   'mount.split', 'mount.request', 'mj.distanceQuery', 'mj.impactQuery', 'mj.impactCancel', 'mj.aura', 'mj.auraEnd'
 ]);
 
@@ -48,6 +48,16 @@ export const PRECISIONS_ATTAQUE = geler({
   move: ['charge', 'sweep'],
   mishap: ['fumble', 'explosion'],
 });
+/** Précisions de `fx.spell` (§9.4), listes fermées. */
+export const PRECISIONS_SORT = geler({
+  outcome: ['cast', 'failed', 'dispelled'],
+  domain: ['petty', 'fire', 'heavens', 'metal', 'beasts', 'life', 'light', 'death', 'shadow', 'high', 'sea', 'elven', 'witchcraft', 'hedgecraft',
+    'necromancy', 'daemonology', 'nurgle', 'slaanesh', 'tzeentch', 'waaagh', 'maw'],
+  form: ['channel', 'missile', 'area', 'wall', 'vortex', 'ward', 'boon', 'curse', 'heal', 'teleport', 'summon'],
+  mishap: ['minor', 'major'],
+});
+/** Cibles d’un même pouvoir (§9.4) : 24 au plus. */
+export const CIBLES_POUVOIR_MAX = 24;
 export const CAMPS = Object.freeze(['pj', 'allie', 'ennemi', 'neutre']);
 export const SANTES = Object.freeze(['unharmed', 'wounded', 'critical']);
 /** `label` de `mj.impactQuery` : 40 caractères au plus (§10.1). */
@@ -197,6 +207,18 @@ function verifierAura(o, chemin, aura) {
   if ('fixed' in aura) o.c(`${chemin}.fixed`, aura.fixed === true, 'true s’il est présent, absent sinon (§10.2)');
 }
 
+/** Cibles d’un pouvoir (§9.4). @param {Outils} o @param {any} targets */
+function verifierCibles(o, targets) {
+  if (!o.c('payload.targets', Array.isArray(targets) && targets.length > 0 && targets.length <= CIBLES_POUVOIR_MAX, `une liste de 1 à ${CIBLES_POUVOIR_MAX} { ref, damage? }`)) return;
+  targets.forEach((/** @type {any} */ row, /** @type {number} */ i) => {
+    if (!o.c(`payload.targets[${i}]`, estObjet(row), 'un objet { ref, damage? }')) return;
+    o.inconnus(`payload.targets[${i}]`, row, ['ref', 'damage']);
+    o.c(`payload.targets[${i}].ref`, estRef(row.ref), 'une ref de pion lié');
+    if ('damage' in row) o.c(`payload.targets[${i}].damage`, estNombre(row.damage, 0), 'un nombre ≥ 0 s’il est présent');
+  });
+  o.c('payload.targets', new Set(targets.map((/** @type {any} */ row) => row?.ref)).size === targets.length, 'une liste sans ref en double');
+}
+
 /** @type {Readonly<Record<string, (p: Record<string, any>, o: Outils) => void>>} */
 const CHARGES = Object.freeze({
   'mj.hello': (p, o) => o.inconnus('payload', p, []),
@@ -270,6 +292,16 @@ const CHARGES = Object.freeze({
         p.others.every((/** @type {any} */ r) => r && estRef(r.ref) && (!('damage' in r) || estNombre(r.damage, 0)) && Object.keys(r).every((k) => k === 'ref' || k === 'damage')),
       `une liste de 1 à 12 { ref, damage? } (§9.3), reçu ${JSON.stringify(p.others)}`);
     }
+  },
+  'fx.spell': (p, o) => {
+    o.inconnus('payload', p, ['casterRef', 'outcome', 'domain', 'form', 'mishap', 'targets', 'impactId']);
+    o.c('payload.casterRef', estRef(p.casterRef), 'une ref de pion lié');
+    o.c('payload.outcome', 'outcome' in p, 'présent (§9.4)');
+    for (const [champ, valeurs] of Object.entries(PRECISIONS_SORT)) {
+      if (champ in p) o.c(`payload.${champ}`, valeurs.includes(p[champ]), `une valeur de la liste fermée (${valeurs.join(', ')}, §9.4), reçu ${JSON.stringify(p[champ])}`);
+    }
+    if ('targets' in p) verifierCibles(o, p.targets);
+    if ('impactId' in p) o.c('payload.impactId', estQueryId(p.impactId), 'le queryId d’un point d’impact (§9.4)');
   },
   'mount.split': (p, o) => {
     o.inconnus('payload', p, ['riderRef', 'mountRef']);
@@ -472,6 +504,10 @@ export const EXEMPLES = geler(/** @type {Exemple[]} */ ([
     message: deLOutil('fx.attack', { attackerRef: 'pj:c1', targetRef: 'p:o', outcome: 'hit', damage: 4, move: 'sweep', others: [{ ref: 'p:h', damage: 2 }] }) },
   { nom: 'fx.attack : arme à poudre qui explose', effet: 'la tablette montre l’arme qui éclate dans les mains du tireur (§9.3)',
     message: deLOutil('fx.attack', { attackerRef: 'p:o', targetRef: 'pj:c1', outcome: 'miss', weapon: 'powder', mishap: 'explosion' }) },
+  { nom: 'fx.spell : projectile magique', effet: 'la tablette montre le sort du lanceur à la cible (§9.4)',
+    message: deLOutil('fx.spell', { casterRef: 'pj:c1', outcome: 'cast', domain: 'fire', form: 'missile', targets: [{ ref: 'p:o', damage: 6 }] }) },
+  { nom: 'fx.spell : focalisation, incident mineur', effet: 'la tablette montre la focalisation et l’incident sur le lanceur (§9.4)',
+    message: deLOutil('fx.spell', { casterRef: 'pj:c1', outcome: 'cast', form: 'channel', mishap: 'minor' }) },
   { nom: 'mount.request : demande de remonte', effet: 'la carte répond mount.accepted ou mount.refused selon l’adjacence (§8.2)',
     message: deLOutil('mount.request', { riderRef: 'pj:c1', mountRef: 'p:h' }) },
   { nom: 'mount.split : démontage', effet: 'la carte sépare le pion fusionné, la monture reste sur la case (§8.2)',
@@ -527,6 +563,8 @@ export const EXEMPLES_INVALIDES = geler(/** @type {ExempleInvalide[]} */ ([
     message: avec(exemple('fx.attack : coup paré, sans dégâts'), { payload: { attackerRef: 'p:o', targetRef: 'pj:c1', outcome: 'fumble' } }) },
   { nom: 'famille d’arme hors contrat', erreur: 'payload.weapon doit être une valeur de la liste fermée',
     message: avec(exemple('fx.attack : coup paré, sans dégâts'), { payload: { attackerRef: 'p:o', targetRef: 'pj:c1', outcome: 'hit', weapon: 'Arc long' } }) },
+  { nom: 'fx.spell avec un nom de Vent au lieu du domaine', erreur: 'fx.spell : payload.domain',
+    message: avec(exemple('fx.spell : projectile magique'), { payload: { casterRef: 'pj:c1', outcome: 'cast', domain: 'Aqshy' } }) },
   { nom: 'niveau de marqueur 1', erreur: 'payload.markerLevels.ablaze doit être un entier ≥ 2',
     message: avec(pnjBlesse, { payload: { ...pnjBlesse.payload, markers: ['ablaze'], markerLevels: { ablaze: 1 } } }) },
   { nom: 'marqueur inconnu', erreur: 'payload.markers[0] doit être un des 23 marqueurs',
