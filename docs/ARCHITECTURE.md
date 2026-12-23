@@ -196,6 +196,7 @@ rpg-map-display/                  racine du dépôt — les deux postes de déve
 │   │       ├─ arcane.js          [Arcane] pions flottants et effets de la vue JOUEURS (23/12/2026) —
 │   │                                  ⛔ vue joueurs SEULE, présentation seule : ni store, ni réseau ;
 │   │                                  rien ne se dessine hors des cases vues ; aucune image au repos
+│   │       ├─ arcaneArms.js      [Arcane] lot 2A : ce que chaque famille d'arme montre (contrat §9.3), charge, balayage, maladresse
 │   │       ├─ arcaneStates.js    [Arcane] pinceaux partagés et marques des 16 états d'arcane.js
 │   │       ├─ fogLayer.js        [2]  masque + trois états de rendu
 │   │       ├─ templates.js       [2]  gabarits de zone d'effet

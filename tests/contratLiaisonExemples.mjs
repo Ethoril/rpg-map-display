@@ -42,6 +42,12 @@ export const MARQUEURS = Object.freeze(['prone', 'stunned', 'unconscious', 'blin
 export const CAUSES_MORT = Object.freeze(['blood', 'fire', 'magic', 'poison', 'decapitation', 'dismemberment']);
 /** Issues d'une attaque (§9.3), liste fermée : pas de `fumble`. */
 export const ISSUES_ATTAQUE = Object.freeze(['hit', 'miss', 'critical', 'parried', 'dodged']);
+/** Précisions facultatives de `fx.attack` (§9.3, révision du 23/12/2026), listes fermées. */
+export const PRECISIONS_ATTAQUE = geler({
+  weapon: ['arrow', 'powder', 'thrown', 'bomb', 'net', 'brawl'],
+  move: ['charge', 'sweep'],
+  mishap: ['fumble', 'explosion'],
+});
 export const CAMPS = Object.freeze(['pj', 'allie', 'ennemi', 'neutre']);
 export const SANTES = Object.freeze(['unharmed', 'wounded', 'critical']);
 /** `label` de `mj.impactQuery` : 40 caractères au plus (§10.1). */
@@ -251,11 +257,19 @@ const CHARGES = Object.freeze({
     o.c('payload.cause', CAUSES_MORT.includes(p.cause), `une cause du contrat (§9.2), reçu ${JSON.stringify(p.cause)}`);
   },
   'fx.attack': (p, o) => {
-    o.inconnus('payload', p, ['attackerRef', 'targetRef', 'outcome', 'damage']);
+    o.inconnus('payload', p, ['attackerRef', 'targetRef', 'outcome', 'damage', 'weapon', 'move', 'mishap', 'others']);
     o.c('payload.attackerRef', estRef(p.attackerRef), 'une ref de pion lié');
     o.c('payload.targetRef', estRef(p.targetRef), 'une ref de pion lié');
     o.c('payload.outcome', ISSUES_ATTAQUE.includes(p.outcome), `une des cinq issues (${ISSUES_ATTAQUE.join(', ')}, §9.3), reçu ${JSON.stringify(p.outcome)}`);
     if ('damage' in p) o.c('payload.damage', estNombre(p.damage, 0), `un nombre ≥ 0 s’il est présent (§9.3), reçu ${JSON.stringify(p.damage)}`);
+    for (const [champ, valeurs] of Object.entries(PRECISIONS_ATTAQUE)) {
+      if (champ in p) o.c(`payload.${champ}`, valeurs.includes(p[champ]), `une valeur de la liste fermée (${valeurs.join(', ')}, §9.3), reçu ${JSON.stringify(p[champ])}`);
+    }
+    if ('others' in p) {
+      o.c('payload.others', Array.isArray(p.others) && p.others.length > 0 && p.others.length <= 12 &&
+        p.others.every((/** @type {any} */ r) => r && estRef(r.ref) && (!('damage' in r) || estNombre(r.damage, 0)) && Object.keys(r).every((k) => k === 'ref' || k === 'damage')),
+      `une liste de 1 à 12 { ref, damage? } (§9.3), reçu ${JSON.stringify(p.others)}`);
+    }
   },
   'mount.split': (p, o) => {
     o.inconnus('payload', p, ['riderRef', 'mountRef']);
@@ -454,6 +468,10 @@ export const EXEMPLES = geler(/** @type {Exemple[]} */ ([
     message: deLOutil('fx.attack', { attackerRef: 'pj:c1', targetRef: 'p:o', outcome: 'hit', damage: 4 }) },
   { nom: 'fx.attack : coup paré, sans dégâts', effet: 'la carte trace l’attaque parée, sans chiffre (§9.3)',
     message: deLOutil('fx.attack', { attackerRef: 'p:o', targetRef: 'pj:c1', outcome: 'parried' }) },
+  { nom: 'fx.attack : tourbillon, deux cibles', effet: 'la tablette montre le balayage et la seconde cible (§9.3)',
+    message: deLOutil('fx.attack', { attackerRef: 'pj:c1', targetRef: 'p:o', outcome: 'hit', damage: 4, move: 'sweep', others: [{ ref: 'p:h', damage: 2 }] }) },
+  { nom: 'fx.attack : arme à poudre qui explose', effet: 'la tablette montre l’arme qui éclate dans les mains du tireur (§9.3)',
+    message: deLOutil('fx.attack', { attackerRef: 'p:o', targetRef: 'pj:c1', outcome: 'miss', weapon: 'powder', mishap: 'explosion' }) },
   { nom: 'mount.request : demande de remonte', effet: 'la carte répond mount.accepted ou mount.refused selon l’adjacence (§8.2)',
     message: deLOutil('mount.request', { riderRef: 'pj:c1', mountRef: 'p:h' }) },
   { nom: 'mount.split : démontage', effet: 'la carte sépare le pion fusionné, la monture reste sur la case (§8.2)',
@@ -507,6 +525,8 @@ export const EXEMPLES_INVALIDES = geler(/** @type {ExempleInvalide[]} */ ([
   { nom: 'charge absente', erreur: 'payload doit être un objet', message: avec(exemple('map.ping : battement'), { payload: null }) },
   { nom: 'issue d’attaque hors contrat', erreur: 'payload.outcome doit être une des cinq issues',
     message: avec(exemple('fx.attack : coup paré, sans dégâts'), { payload: { attackerRef: 'p:o', targetRef: 'pj:c1', outcome: 'fumble' } }) },
+  { nom: 'famille d’arme hors contrat', erreur: 'payload.weapon doit être une valeur de la liste fermée',
+    message: avec(exemple('fx.attack : coup paré, sans dégâts'), { payload: { attackerRef: 'p:o', targetRef: 'pj:c1', outcome: 'hit', weapon: 'Arc long' } }) },
   { nom: 'niveau de marqueur 1', erreur: 'payload.markerLevels.ablaze doit être un entier ≥ 2',
     message: avec(pnjBlesse, { payload: { ...pnjBlesse.payload, markers: ['ablaze'], markerLevels: { ablaze: 1 } } }) },
   { nom: 'marqueur inconnu', erreur: 'payload.markers[0] doit être un des 23 marqueurs',

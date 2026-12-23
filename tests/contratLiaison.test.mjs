@@ -15,7 +15,7 @@ import { startMjLink, planMjMessage, parseAura, MJ_LINK_VERSION, IMPACT_LABEL_MA
 import { STATUS_MARKER_IDS, HEALTH_STATE_IDS } from '../js/core/constants.js';
 import { FX_DEATH_CAUSES } from '../js/render/layers/fx.js';
 import {
-  EXEMPLES, TYPES_OUTIL_VERS_CARTE, TYPES_CARTE_VERS_OUTIL, VERSION_LIAISON, MARQUEURS, CAUSES_MORT, ISSUES_ATTAQUE, SANTES,
+  EXEMPLES, TYPES_OUTIL_VERS_CARTE, TYPES_CARTE_VERS_OUTIL, VERSION_LIAISON, MARQUEURS, CAUSES_MORT, ISSUES_ATTAQUE, PRECISIONS_ATTAQUE, SANTES,
   LABEL_IMPACT_MAX, LABEL_AURA_MAX, NATURES_AURA, OBSCURITES_AURA, validerMessage,
 } from './contratLiaisonExemples.mjs';
 
@@ -137,6 +137,16 @@ test('mj.aura : la carte reconnaît chaque nature et chaque obscurité du contra
   const { payload } = exemple('mj.aura : ténèbres partielles');
   for (const kind of NATURES_AURA) assert.equal(parseAura({ ...payload, kind })?.kind, kind);
   for (const obscures of OBSCURITES_AURA) assert.equal(parseAura({ ...payload, obscures })?.obscures, obscures);
+});
+
+test('fx.attack : la carte reconnaît chaque précision du contrat', () => {
+  const message = exemple('fx.attack : coup qui porte, dégâts chiffrés');
+  for (const [champ, valeurs] of Object.entries(PRECISIONS_ATTAQUE)) {
+    for (const valeur of valeurs) {
+      const [op] = /** @type {any[]} */ (planMjMessage(campagne(), { ...message, payload: { ...message.payload, [champ]: valeur } }));
+      assert.equal(op[champ], valeur);
+    }
+  }
 });
 
 test('fx.attack : la carte reconnaît chacune des cinq issues du contrat', () => {
@@ -323,6 +333,12 @@ const RECEPTION_CARTE = {
   },
   'fx.attack : coup paré, sans dégâts': {
     effet: (c) => assert.deepEqual(c.attaques, [{ op: 'attack', from: { a: 3, b: 2 }, to: { a: 2, b: 2 }, levelId: 'rdc', outcome: 'parried', hidden: false }]),
+  },
+  'fx.attack : tourbillon, deux cibles': {
+    effet: (c) => assert.deepEqual(c.publies.filter(([type]) => type === 'attack').map(([, p]) => [p.move, p.others]), [['sweep', [{ cell: c.pion('p:h')?.cell, damage: 2 }]]]),
+  },
+  'fx.attack : arme à poudre qui explose': {
+    effet: (c) => assert.deepEqual(c.publies.filter(([type]) => type === 'attack').map(([, p]) => [p.weapon, p.mishap, p.others]), [['powder', 'explosion', undefined]]),
   },
   'mount.request : demande de remonte': {
     effet: (c) => assert.deepEqual(c.emis('mount.refused').map((m) => m.payload), [{ riderRef: 'pj:c1', mountRef: 'p:h', reason: 'not-adjacent' }],

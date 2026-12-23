@@ -13,6 +13,7 @@ import {
   selectedIdOf,
   tokenPosition,
 } from './tokens.js';
+import { armOf, armPose, chargeHit, chargeIn, endOf, playMishap, sweep } from './arcaneArms.js';
 import { ArcanePen, TAU, clamp, drawStates, easeOut, hash, hex6, overshoot, smooth, statePose } from './arcaneStates.js';
 
 /**
@@ -46,7 +47,7 @@ import { ArcanePen, TAU, clamp, drawStates, easeOut, hash, hex6, overshoot, smoo
  *
  * @typedef {{ key: string, scale: number, version: number, canvas: HTMLCanvasElement, side: number, w: number, white: HTMLCanvasElement|null }} Sprite
  * @typedef {{ t0: number, life: number, ux: number, uy: number, force: number }} Motion
- * @typedef {'land'|'lunge'|'hit'|'dodge'|'appear'|'reveal'|'die'|'flip'|'zero'} MotionKind
+ * @typedef {'land'|'lunge'|'hit'|'dodge'|'appear'|'reveal'|'die'|'flip'|'zero'|'stumble'|'spin'|'grapple'} MotionKind
  *
  * @typedef {Object} Actor Ce que la table voit d'un pion, et ce qui se joue sur lui.
  * @property {string} id
@@ -132,7 +133,7 @@ const sizeOf = (token) => Math.max(1, token.sizeCells || 1);
 const restLift = (token) => (token.elevation > 0 ? FLYING : 0);
 
 /** Les effets d'un étage. Un étage de la pile = une scène. */
-class ArcaneScene {
+export class ArcaneScene {
   /** @param {ArcaneLayer} layer @param {GridAdapter} grid @param {Level} level */
   constructor(layer, grid, level) {
     this.layer = layer;
@@ -784,7 +785,11 @@ class ArcaneScene {
     return null;
   }
 
-  /** @param {{ from: Cell, to: Cell, outcome: string, damage?: number }} op */
+  /**
+   * `weapon`, `move`, `mishap`, `others` : précisions facultatives du contrat §9.3. Absentes ou inconnues, le coup garde
+   * son rendu d'origine.
+   * @param {{ from: Cell, to: Cell, outcome: string, damage?: number, weapon?: string, move?: string, mishap?: string, others?: { cell: Cell, damage?: number }[] }} op
+   */
   attack(op) {
     const attacker = this.actorAt(op.from);
     const target = this.actorAt(op.to);
@@ -796,20 +801,43 @@ class ArcaneScene {
       const distance = Math.hypot(b.x - a.x, b.y - a.y) || 1;
       const dir = { ux: (b.x - a.x) / distance, uy: (b.y - a.y) / distance };
       const angle = Math.atan2(dir.uy, dir.ux);
-      const reach = { miss: 0.3, parried: 0.4 }[op.outcome] ?? 0.45;
-      this.motion(attacker, 'lunge', 460, { ...dir, force: Math.min(distance * reach, a.w * 0.9) });
-      // Les deux pions sont loin : un trait de lumière dit qui vise qui.
-      if (distance > (a.w + b.w) / 2 + this.cellPx * 1.5) this.streak(a, b, tintOf(attacker.token));
+      const line = { a, b, ...dir, angle, distance };
+      const critical = op.outcome === 'critical';
+      const touched = critical || op.outcome === 'hit';
+      // Une maladresse prend la place du coup manqué ; un coup porté malgré elle se joue aussi.
+      const mishap = playMishap(this, op.mishap, attacker, line);
+      if (mishap && !touched) return;
+      const arm = armOf(op.weapon);
+      const close = !arm || arm.close === true;
+      const charging = op.move === 'charge';
+      const sweeping = op.move === 'sweep';
+      const shot = { scene: this, attacker, target, line, end: endOf(line, op.outcome) };
+      if (close) {
+        const reach = charging ? 0.6 : { miss: 0.3, parried: 0.4 }[op.outcome] ?? 0.45;
+        if (sweeping) sweep(this, attacker);
+        else if (!mishap) this.motion(attacker, 'lunge', 460, { ...dir, force: Math.min(distance * reach, a.w * (charging ? 1.3 : 0.9)) });
+        if (charging) chargeIn(shot);
+        // Les deux pions sont loin : un trait de lumière dit qui vise qui.
+        if (distance > (a.w + b.w) / 2 + this.cellPx * 1.5) this.streak(a, b, tintOf(attacker.token));
+      }
+      arm?.launch(shot);
       const damage = Number.isFinite(op.damage) ? Number(op.damage) : null;
-      this.later(200, () => {
+      const impact = arm?.impact ?? 200;
+      this.later(impact, () => {
+        arm?.end?.(shot);
         switch (op.outcome) {
-          case 'critical': this.strike(attacker, target, dir, angle, true, damage); break;
+          case 'critical':
           case 'hit':
-            if (damage === 0) this.absorb(target, dir);
-            else this.strike(attacker, target, dir, angle, false, damage);
+            if (damage === 0 && !critical) {
+              this.absorb(target, dir);
+              break;
+            }
+            this.strike(attacker, target, dir, angle, critical, damage, { blade: !arm && !sweeping, push: arm?.push });
+            arm?.land?.(shot);
+            if (charging) chargeHit(shot);
             break;
           case 'miss':
-            this.slash(b.x - dir.ux * b.w * 0.45, b.y - dir.uy * b.w * 0.45 - b.w * 0.2, b.w * 0.9, angle, '#b8c2d6', 420);
+            if (!arm) this.slash(b.x - dir.ux * b.w * 0.45, b.y - dir.uy * b.w * 0.45 - b.w * 0.2, b.w * 0.9, angle, '#b8c2d6', 420);
             this.label(target, 'Manqué', '#c6ccd8');
             break;
           case 'parried': this.parry(target, dir); break;
@@ -819,17 +847,67 @@ class ArcaneScene {
             break;
         }
       });
+      this.strikeOthers(attacker, target, op.others, impact);
     });
   }
 
-  /** @param {Actor} attacker @param {Actor} target @param {{ ux: number, uy: number }} dir @param {number} angle @param {boolean} critical @param {number|null} damage */
-  strike(attacker, target, dir, angle, critical, damage) {
+  /**
+   * Les autres pions pris dans le même coup, chacun à sa place : celui que la table ne voit pas ne montre rien.
+   * @param {Actor} attacker @param {Actor} target @param {{ cell: Cell, damage?: number }[]|undefined} others @param {number} impact
+   */
+  strikeOthers(attacker, target, others, impact) {
+    if (!Array.isArray(others)) return;
+    others.forEach((other, i) => {
+      const actor = other?.cell ? this.actorAt(other.cell) : null;
+      if (!actor || actor === attacker || actor === target) return;
+      this.within(this.placeOf(attacker, actor), () => this.later(impact + i * 60, () => {
+        if (!this.sees(this.place)) return;
+        const { x, y, w } = actor.spot;
+        const dx = x - attacker.spot.x;
+        const dy = y - attacker.spot.y;
+        const d = Math.hypot(dx, dy) || 1;
+        this.recoil(actor, { ux: dx / d, uy: dy / d }, 0.2);
+        this.burst(x, y, w, 10, '#ffc46b');
+        if (Number.isFinite(other.damage)) this.label(actor, String(other.damage), '#ffe2a0');
+      }));
+    });
+  }
+
+  /**
+   * Projectile : `head(ctx, x, y, angle, k)` peint la tête, dans un contexte déjà sauvegardé.
+   * @param {{ x: number, y: number }} a @param {{ x: number, y: number }} b @param {number} life @param {string|string[]} color
+   * @param {((ctx: Ctx, x: number, y: number, angle: number, k: number) => void)|null} head
+   * @param {{ curve?: number, trail?: number, delay?: number }} [options] `curve` : flèche de l'arc, en part de la distance
+   */
+  shoot(a, b, life, color, head, { curve = 0, trail = 0.12, delay = 0 } = {}) {
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const at = (/** @type {number} */ k) => {
+      const bend = Math.sin(Math.PI * k) * curve;
+      return { x: a.x + dx * k - dy * bend, y: a.y + dy * k + dx * bend };
+    };
+    this.effect(life, (ctx, k) => {
+      const here = at(k);
+      const next = at(Math.min(1, k + 0.02));
+      const angle = k > 0.97 ? Math.atan2(dy, dx) : Math.atan2(next.y - here.y, next.x - here.x);
+      for (let i = trail ? 12 : 0; i > 0; i--) {
+        const past = k - i * 0.022;
+        if (past < 0) continue;
+        const p = at(past);
+        this.pen.light(ctx, p.x, p.y, this.cellPx * trail * (1.5 - i * 0.08), Array.isArray(color) ? color[i % color.length] : color, 0.5 * (1 - i / 13));
+      }
+      head?.(ctx, here.x, here.y, angle, k);
+    }, { delay });
+  }
+
+  /** @param {Actor} attacker @param {Actor} target @param {{ ux: number, uy: number }} dir @param {number} angle @param {boolean} critical @param {number|null} damage @param {{ blade?: boolean, push?: number }} [look] `blade` faux : l'arme a son propre impact */
+  strike(attacker, target, dir, angle, critical, damage, { blade = true, push = 0.16 } = {}) {
     const { x, y, w } = target.spot;
     const tint = tintOf(attacker.token);
-    this.recoil(target, dir, critical ? 0.3 : 0.16, critical ? 460 : 340);
-    this.slash(x, y, w * (critical ? 1.35 : 1), angle, tint, critical ? 330 : 240);
+    this.recoil(target, dir, critical ? 0.3 : push, critical ? 460 : 340);
+    if (blade) this.slash(x, y, w * (critical ? 1.35 : 1), angle, tint, critical ? 330 : 240);
     if (critical) {
-      this.slash(x, y, w * 1.35, angle + 1.5, '#ff6a5a', 330, 70);
+      if (blade) this.slash(x, y, w * 1.35, angle + 1.5, '#ff6a5a', 330, 70);
       this.quake(0.09, 300);
     }
     this.burst(x, y, w, critical ? 26 : 12, tint, { angle, spread: 2.2, speed: 4, gravity: 3, life: 430 });
@@ -1255,6 +1333,10 @@ class ArcaneScene {
       pose.dx += dodge.ux * w * 0.45 * swing;
       pose.dy += dodge.uy * w * 0.45 * swing;
       pose.rotation += 0.25 * swing * (dodge.ux || 1);
+    }
+    for (const kind of /** @type {const} */ (['stumble', 'spin', 'grapple'])) {
+      const motion = this.motionOf(actor, kind);
+      if (motion) armPose(pose, kind, motion, w);
     }
     const flip = this.motionOf(actor, 'flip');
     if (flip) {

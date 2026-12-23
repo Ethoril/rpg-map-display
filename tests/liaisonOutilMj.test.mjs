@@ -1123,6 +1123,22 @@ test('fx.attack : issue inconnue, ref inconnu, non posé, étages différents ou
   rien(null, 'payload absent');
 });
 
+test('fx.attack : précisions reprises des seules listes fermées ; un pion caché ou d’ailleurs n’entre pas dans `others`', async () => {
+  const { planMjMessage } = await import('../js/app/mjLink.js');
+  const campaign = campagneAttaque([
+    lie('ulrika', 'pj:ulrika', { a: 2, b: 3 }), lie('g9', 'p:g9', { a: 5, b: 3 }), lie('vu', 'p:vu', { a: 5, b: 4 }),
+    lie('emb', 'p:emb', { a: 6, b: 4 }, { hidden: true }), lie('haut', 'p:haut', { a: 1, b: 1 }, { levelId: 'haut' }),
+  ]);
+  const attaque = (/** @type {any} */ plus) => /** @type {any} */ (planMjMessage(campaign, msg('fx.attack', { attackerRef: 'pj:ulrika', targetRef: 'p:g9', outcome: 'hit', ...plus }))[0]);
+  const nu = attaque({});
+  for (const plus of [{ weapon: 'Arc' }, { weapon: 3 }, { move: 'toString' }, { mishap: true }, { others: 'p:vu' }, { others: [null, {}, { ref: 'p:inconnu' }] }]) {
+    assert.deepEqual(attaque(plus), nu, `${JSON.stringify(plus)} : le coup reste, la précision tombe`);
+  }
+  const op = attaque({ weapon: 'bomb', others: ['p:vu', 'p:emb', 'p:haut', 'pj:ulrika', 'p:g9'].map((ref) => ({ ref, damage: 3 })) });
+  assert.equal(op.weapon, 'bomb');
+  assert.deepEqual(op.others, [{ cell: { a: 5, b: 4 }, damage: 3 }]);
+});
+
 test('fx.attack : une extrémité cachée ne part pas vers la tablette, l’écran MJ la joue quand même', async () => {
   const { planMjMessage, executeMjOperations } = await import('../js/app/mjLink.js');
   const storeModule = await import('../js/state/store.js');

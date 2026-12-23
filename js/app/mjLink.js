@@ -68,7 +68,7 @@ import { parseMjTurnPayload, filterTurnOrderForPlayers, turnSelectPayload } from
  *   | { op: 'remove', tokenId: string, where: 'board'|'reserve', place?: LinkedPlace }
  *   | { op: 'awaitBinding', ref: string, label: string }
  *   | { op: 'fx', tokenId: string, hidden: boolean, fx: NonNullable<ReturnType<typeof parseFx>> }
- *   | { op: 'attack', from: Cell, to: Cell, levelId: string, outcome: AttackOutcome, hidden: boolean, damage?: number }
+ *   | { op: 'attack', from: Cell, to: Cell, levelId: string, outcome: AttackOutcome, hidden: boolean, damage?: number } & AttackDetails
  *   | { op: 'merge', riderTokenId: string, mountTokenId: string }
  *   | { op: 'split', riderTokenId: string, mountTokenId: string }
  *   | { op: 'impactQuery', query: ImpactQuery }
@@ -381,8 +381,37 @@ export function parseEngagements(payload) {
     .map((/** @type {[string, string]} */ p) => /** @type {[string, string]} */ ([p[0], p[1]]));
 }
 
+/**
+ * Précisions facultatives d'une attaque (contrat §9.3, révision du 23/12/2026), listes fermées : ce que la
+ * tablette montre de l'arme, du mouvement et de la maladresse. Une valeur inconnue est lâchée sans refuser le coup.
+ */
+const ATTACK_WEAPONS = /** @type {const} */ (['arrow', 'powder', 'thrown', 'bomb', 'net', 'brawl']);
+const ATTACK_MOVES = /** @type {const} */ (['charge', 'sweep']);
+const ATTACK_MISHAPS = /** @type {const} */ (['fumble', 'explosion']);
+/** Au-delà, les autres cibles d'un même coup ne sont plus montrées. */
+const ATTACK_OTHERS_MAX = 12;
+
+/**
+ * @typedef {{
+ *   weapon?: typeof ATTACK_WEAPONS[number],
+ *   move?: typeof ATTACK_MOVES[number],
+ *   mishap?: typeof ATTACK_MISHAPS[number],
+ *   others?: { cell: Cell, damage?: number }[],
+ * }} AttackDetails
+ */
+
 /** Issues reconnues d'une attaque (contrat §9.3), sensibles à la casse. */
 const ATTACK_OUTCOMES = /** @type {const} */ (['hit', 'miss', 'critical', 'parried', 'dodged']);
+
+/**
+ * Pion lié **posé** d'une `ref` : la réserve n'est pas sur le plateau, et une monture fusionnée répond par le
+ * pion du cavalier (`rider.ref`).
+ * @param {Campaign} campaign @param {unknown} ref @returns {Token|null}
+ */
+function placedByRef(campaign, ref) {
+  if (typeof ref !== 'string' || !ref) return null;
+  return campaign.tokens.find((t) => isLinkedToken(t) && (t.link?.ref === ref || t.rider?.ref === ref)) ?? null;
+}
 
 /**
  * Opération d'une attaque (`fx.attack`, contrat §9.3) : les deux `ref` doivent désigner des pions
@@ -401,9 +430,8 @@ function planAttack(campaign, payload) {
   const { attackerRef, targetRef, outcome, damage } = payload;
   if (!ATTACK_OUTCOMES.includes(outcome)) return [];
   if (typeof attackerRef !== 'string' || !attackerRef || typeof targetRef !== 'string' || !targetRef) return [];
-  // Pions liés posés seulement : la réserve n'est pas sur le plateau (comme `fx.wound`).
-  const attacker = campaign.tokens.find((t) => isLinkedToken(t) && (t.link?.ref === attackerRef || t.rider?.ref === attackerRef));
-  const target = campaign.tokens.find((t) => isLinkedToken(t) && (t.link?.ref === targetRef || t.rider?.ref === targetRef));
+  const attacker = placedByRef(campaign, attackerRef);
+  const target = placedByRef(campaign, targetRef);
   if (!attacker || !target || attacker.id === target.id || attacker.levelId !== target.levelId) return [];
   /** @type {Extract<MjLinkOperation, { op: 'attack' }>} */
   const op = {
@@ -415,6 +443,17 @@ function planAttack(campaign, payload) {
     hidden: attacker.hidden === true || target.hidden === true,
   };
   if (typeof damage === 'number' && Number.isFinite(damage) && damage > 0) op.damage = damage;
+  if (ATTACK_WEAPONS.includes(payload.weapon)) op.weapon = payload.weapon;
+  if (ATTACK_MOVES.includes(payload.move)) op.move = payload.move;
+  if (ATTACK_MISHAPS.includes(payload.mishap)) op.mishap = payload.mishap;
+  // ⛔ Un pion caché n'entre jamais dans la liste : elle part telle quelle vers la tablette.
+  const others = (Array.isArray(payload.others) ? payload.others : []).slice(0, ATTACK_OTHERS_MAX).flatMap((/** @type {any} */ row) => {
+    const token = placedByRef(campaign, row?.ref);
+    if (!token || token.hidden === true || token.levelId !== attacker.levelId || token.id === attacker.id || token.id === target.id) return [];
+    const counted = typeof row.damage === 'number' && Number.isFinite(row.damage) && row.damage > 0;
+    return [{ cell: { a: token.cell.a, b: token.cell.b }, ...(counted ? { damage: row.damage } : {}) }];
+  });
+  if (others.length) op.others = others;
   return [op];
 }
 
@@ -579,7 +618,8 @@ export function executeMjOperations(ops, deps) {
         // store, jamais persisté ni rejoué.
         deps.playAttack?.(op);
         if (!op.hidden) {
-          publish('attack', { from: op.from, to: op.to, levelId: op.levelId, outcome: op.outcome, ...(op.damage !== undefined ? { damage: op.damage } : {}) });
+          const { op: _op, hidden: _hidden, ...attack } = op;
+          publish('attack', attack);
         }
         break;
       case 'merge':

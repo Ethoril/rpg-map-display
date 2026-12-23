@@ -202,6 +202,63 @@ test('attaque : jouée entre deux pions vus, muette si la table ne dessine pas l
   }
 });
 
+const ARMES = ['arrow', 'powder', 'thrown', 'bomb', 'net', 'brawl'];
+/** Joue une attaque de `pj` (2,1) sur `gob` (7,1), et rend le film. @param {any} plus @param {any} [options] @param {any[]} [autres] */
+function coupDe(plus, options = {}, autres = []) {
+  const b = banc();
+  const pions = [pion('pj', 2, 1, { kind: 'pc' }), pion('gob', 7, 1), ...autres];
+  b.image(pions, 1000, options);
+  b.arcane.playAttack({ from: { a: 2, b: 1 }, to: { a: 7, b: 1 }, levelId: 'l', outcome: 'hit', damage: 5, ...plus }, { now: 1000 });
+  return b.film(pions, 1000, 9000, options);
+}
+
+test('chaque arme a son dessin, porte en moins d’une seconde et revient au repos', () => {
+  const dessins = new Set([JSON.stringify(coupDe({})[25].traits)]);
+  for (const weapon of ARMES) {
+    const film = coupDe({ weapon });
+    dessins.add(JSON.stringify(film[25].traits));
+    const impact = film.find((i) => i.textes.includes('5'));
+    assert.ok(impact && impact.now - 1000 <= 1000, `${weapon} : chiffre à ${impact && impact.now - 1000} ms, le sang part à 1000`);
+    assert.equal(film[film.length - 1].animationActive, false, weapon);
+    assert.equal(film.filter((i) => i.textes.length > 1).length, 0, `${weapon} : un seul chiffre`);
+  }
+  assert.equal(dessins.size, ARMES.length + 1, 'sept images différentes');
+  assert.deepEqual(coupDe({ weapon: 'Arc long', move: 'x', mishap: 'x' }).map((i) => i.traits), coupDe({}).map((i) => i.traits), 'famille inconnue : le rendu d’origine');
+});
+
+test('un tir manqué finit à côté de la cible, jamais dessus', () => {
+  const tete = (/** @type {string} */ outcome) => {
+    const image = coupDe({ weapon: 'arrow', outcome }).filter((i) => !i.textes.length && i.traits.some((t) => t.op === 'fill' && t.x > milieu(6, 1).x)).pop();
+    return /** @type {Trait} */ (image?.traits.find((t) => t.op === 'fill' && t.x > milieu(6, 1).x));
+  };
+  assert.ok(Math.abs(tete('hit').y - milieu(7, 1).y) < PAS * 0.15);
+  assert.ok(Math.abs(tete('miss').y - milieu(7, 1).y) > PAS * 0.4);
+});
+
+test('maladresse : l’attaquant la porte, la cible ne montre rien', () => {
+  for (const [mishap, mot] of [['fumble', 'Maladresse'], ['explosion', 'Explosion']]) {
+    const film = coupDe({ outcome: 'miss', weapon: 'powder', mishap });
+    const mots = film.flatMap((i) => i.traits.filter((t) => t.op === 'text'));
+    assert.deepEqual([...new Set(mots.map((t) => t.text))], [mot]);
+    assert.ok(mots.every((t) => Math.abs(t.x - milieu(2, 1).x) < PAS * 0.2));
+    assert.equal(film[film.length - 1].animationActive, false);
+  }
+  const malgre = coupDe({ mishap: 'fumble' }).flatMap((i) => i.textes);
+  assert.ok(malgre.includes('5') && malgre.includes('Maladresse'), 'un coup porté malgré la maladresse garde ses dégâts');
+});
+
+test('autres cibles d’un même coup : chacune son chiffre, et rien pour celle que la table ne voit pas', () => {
+  const autres = [pion('a', 6, 2), pion('b', 10, 2)];
+  const others = [{ cell: { a: 6, b: 2 }, damage: 3 }, { cell: { a: 10, b: 2 }, damage: 4 }];
+  const tout = coupDe({ move: 'sweep', others }, {}, autres).flatMap((i) => i.textes);
+  assert.deepEqual([...new Set(tout)].sort(), ['3', '4', '5']);
+  const vue = { masque: masque(0, 8) };
+  const film = coupDe({ move: 'sweep', others }, vue, autres);
+  assert.deepEqual([...new Set(film.flatMap((i) => i.textes))].sort(), ['3', '5']);
+  const sans = coupDe({ move: 'sweep', others: others.slice(0, 1) }, vue, autres);
+  assert.deepEqual(film.map((i) => i.traits), sans.map((i) => i.traits), 'aucun trait ne trahit la cible non vue');
+});
+
 test('les dégâts restent affichés quatre secondes, puis plus rien n’est demandé', () => {
   const { arcane, image, film } = banc();
   const pions = [pion('pj', 2, 1, { kind: 'pc' }), pion('gob', 3, 1)];

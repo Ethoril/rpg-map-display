@@ -17,6 +17,7 @@ Révision du 06/12/2026 : `mj.turn` gagne deux champs facultatifs, `order` et `r
 Révision du 08/12/2026 : les images de la bibliothèque (`maps/tokens/…`) quittent le dépôt de la carte pour un bucket R2 derrière le Worker `cartes.ethoril.party` (QUESTIONS-EN-ATTENTE I-7 de la carte). Le **chemin clair ne change pas** (§6) : la carte le traduit au chargement en chemin opaque, avec le jeton Firebase ; l'outil MJ fait de même pour ses vignettes (`js/core/token-library-remote.js`), avec le jeton de son propre projet, que le Worker accepte pour un compte inscrit. Sans jeton, chacun garde l'adresse locale. Aucun message ni champ ne change, la version du protocole reste **3**.
 Révision du 23/12/2026 : auras déclarées dans l'outil MJ et dessinées autour du pion (§10.2) : deux messages, `mj.aura` et `mj.auraEnd`, et un champ facultatif `auras` dans `mj.snapshot`. **Ajout compatible** : une carte qui ne les connaît pas les ignore, un outil qui n'envoie pas `auras` ne fait rien retirer ; la version du protocole reste **3**.
 Révision du 23/12/2026 : un ennemi à 0 Blessure retiré du combat sans mort confirmée part en `token.state { dead: true }`, `fx.death` puis `token.remove` (§7) ; la vue joueurs de la carte joue la mort en entier avant de retirer le pion. Aucun message ni champ nouveau, la version reste **3**.
+Révision du 23/12/2026 : rendu « Arcane » des joueurs, lot 2. `fx.attack` gagne quatre champs facultatifs, `weapon`, `move`, `mishap` et `others` (§9.3) : ce que la tablette montre de l'arme, du mouvement et de la maladresse. **Ajout compatible** : une carte qui ne les connaît pas les ignore, une valeur inconnue est lâchée sans refuser le coup ; la version reste **3**.
 Copie identique dans les deux dépôts :
 - `Outil MJ Warhammer/docs/CONTRAT_LIAISON_MAP_DISPLAY.md` ;
 - `rpg-map-display/docs/CONTRAT-LIAISON-OUTIL-MJ.md`.
@@ -259,7 +260,7 @@ Après l'animation, le rendu durable est le même pour toutes les causes : pion 
 
 ### 9.3 Attaque
 
-`fx.attack { attackerRef, targetRef, outcome, damage? }`, avec `outcome` = `'hit' | 'miss' | 'critical' | 'parried' | 'dodged'`.
+`fx.attack { attackerRef, targetRef, outcome, damage?, weapon?, move?, mishap?, others? }`, avec `outcome` = `'hit' | 'miss' | 'critical' | 'parried' | 'dodged'`.
 
 ⭐ **Arbitré par le mainteneur le 27/11/2026**, nom et issues comprises. C'est l'outil MJ qui résout ;
 la carte ne connaît ni seuil, ni défense, ni dégâts calculés, et se contente de montrer l'issue qu'on
@@ -277,9 +278,22 @@ lui donne. La frontière du §1 ne bouge pas.
   pas porté, et pas seulement qu'il a manqué. ⚠ Il a retenu cette option en connaissant son prix,
   qui lui a été dit : cinq à six dessins à concevoir et à éprouver à la table, et une frontière qui
   se rapproche d'une règle montrée plutôt que d'un simple effet.
-- ⛔ **Pas de `fumble`.** Un coup qui se retourne contre son auteur se lira comme un `miss` ; l'outil
-  MJ en garde le détail dans sa fiche. Si l'issue mérite d'être vue, c'est la blessure de l'attaquant
-  (`fx.wound`) qui la montrera.
+- ⛔ **Pas de `fumble` dans `outcome`.** Un coup qui se retourne contre son auteur reste un `miss` (ou
+  l'issue qu'il a eue) ; depuis le 23/12/2026, c'est `mishap` qui le montre, le mainteneur ayant gardé les
+  effets « Maladresse » et « Arme à poudre qui explose » du catalogue Arcane.
+- **Précisions facultatives** (révision du 23/12/2026), pour la vue joueurs seule ; l'écran MJ garde son
+  trait. L'outil décide de la famille, la carte ne déduit rien d'un nom d'arme. Champ omis quand les données
+  ne le disent pas ; valeur inconnue lâchée sans refuser le coup.
+
+| Champ | Valeurs | Côté outil Warhammer |
+|---|---|---|
+| `weapon` | `arrow`, `powder`, `thrown`, `bomb`, `net`, `brawl` | groupe de l'arme : Arc et Arbalète ; Poudre noire et armes à distance qui ont ce mot-clé ; Lancer ; Explosifs ; Entraves et fouet ; Bagarre et empoignade |
+| `move` | `charge`, `sweep` | attaque en charge ; Talent Tourbillon |
+| `mishap` | `fumble`, `explosion` | maladresse de l'attaquant ; incident de poudre qui détruit l'arme |
+| `others` | `[{ ref, damage? }]`, 12 au plus | les autres pions touchés par le même coup |
+
+- `others` : la carte écarte un `ref` inconnu, non posé, caché ou d'un autre étage, et ne republie que des
+  cases. La tablette ne montre une de ces cibles que si elle la voit, et rien si elle ne voit pas l'attaquant.
 - `damage` est **optionnel** : l'outil MJ décide s'il le chiffre. Absent, la carte ne chiffre rien. `damage: 0` (un coup qui porte sans blessure, par exemple arrêté par l'armure) est valide ; la carte ne chiffre alors rien non plus.
 - Un `ref` inconnu, un message malformé ou un autre émetteur ne produisent **rien**, comme pour
   `fx.wound` et `fx.death`.
@@ -289,7 +303,7 @@ lui donne. La frontière du §1 ne bouge pas.
   `ping`. Le test est refait à chaque image, comme pour les autres effets depuis le 27/11 (H-4).
   L'écran MJ, lui, voit toujours tout.
 - ⚠ **Sur le réseau, l'événement s'appelle `attack`, pas `fx.attack`**, et il porte des **cases** :
-  `{ from: Cell, to: Cell, levelId, outcome, damage? }` (CdC §7). Ce n'est pas une incohérence —
+  `{ from: Cell, to: Cell, levelId, outcome, damage?, weapon?, move?, mishap?, others?: [{ cell, damage? }] }` (CdC §7). Ce n'est pas une incohérence —
   `fx.wound` et `fx.death` deviennent eux aussi un unique `fx` en sortant vers la tablette, et le
   réseau ne transporte jamais de `ref` de l'outil MJ. La carte résout les deux `ref` en cases avant
   de republier.
