@@ -58,47 +58,47 @@ const SNAPSHOT = {
 };
 
 /**
- * Arme une sonde qui note l'instant où du jaune de ping apparaît sur le canvas.
+ * Arme une sonde qui note l'instant où la flèche du ping apparaît sur le canvas.
  *
  * ⛔ Sonde **dans la page**, pas un `poll` depuis le test : chaque aller-retour Playwright coûte
  * des dizaines de millisecondes, ce qui polluerait une mesure dont le budget est de 500 ms. La
- * détection est une signature de teinte — `#facc15` (250, 204, 21) n'est employé par aucune autre
- * couche — et elle échantillonne avec un pas pour rester légère : les ondes couvrent des centaines
- * de pixels, aucun risque de les manquer.
+ * détection est une signature de teinte — la flèche du repère Arcane, `#e4f4ff` (228, 244, 255),
+ * n'est employée par aucune autre couche — et elle échantillonne avec un pas pour rester légère : la
+ * flèche couvre des centaines de pixels, aucun risque de la manquer.
  *
  * @param {import('@playwright/test').Page} page
  */
-const armerSondeJaune = (page) =>
+const armerSondePing = (page) =>
   page.evaluate(() => {
     const w = /** @type {any} */ (window);
     w.__PING_VU_A__ = null;
     const board = /** @type {HTMLCanvasElement} */ (document.querySelector('#board'));
     const ctx = /** @type {CanvasRenderingContext2D} */ (board.getContext('2d'));
-    const jaune = () => {
+    const fleche = () => {
       const d = ctx.getImageData(0, 0, board.width, board.height).data;
       for (let i = 0; i < d.length; i += 4 * 13) {
-        if (d[i] > 200 && d[i + 1] > 150 && d[i + 1] < 235 && d[i + 2] < 90) return true;
+        if (Math.abs(d[i] - 228) < 5 && Math.abs(d[i + 1] - 244) < 5 && d[i + 2] > 250) return true;
       }
       return false;
     };
     const boucle = () => {
       if (w.__PING_VU_A__ !== null) return;
-      if (jaune()) {
+      if (fleche()) {
         w.__PING_VU_A__ = Date.now();
         return;
       }
       requestAnimationFrame(boucle);
     };
-    // Contrôle : rien de jaune ne doit préexister, sinon la sonde se déclencherait sur le décor.
-    w.__JAUNE_AVANT__ = jaune();
+    // Contrôle : rien de cette teinte ne doit préexister, sinon la sonde se déclencherait sur le décor.
+    w.__PING_AVANT__ = fleche();
     requestAnimationFrame(boucle);
   });
 
 /** @param {import('@playwright/test').Page} page */
-const jauneVuA = (page) => page.evaluate(() => /** @type {any} */ (window).__PING_VU_A__);
+const pingVuA = (page) => page.evaluate(() => /** @type {any} */ (window).__PING_VU_A__);
 
 /** @param {import('@playwright/test').Page} page */
-const jauneAvant = (page) => page.evaluate(() => /** @type {any} */ (window).__JAUNE_AVANT__);
+const pingAvant = (page) => page.evaluate(() => /** @type {any} */ (window).__PING_AVANT__);
 
 /**
  * Ouvre le MJ et les joueurs sur la même session.
@@ -155,17 +155,17 @@ async function pinger(mj) {
 test('le ping du MJ apparaît sur la vue joueurs, dans le budget de 500 ms', async ({ browser }) => {
   const { context, mj, joueurs, erreurs } = await ouvrirLesDeux(browser, `ping-${Date.now()}`);
 
-  await armerSondeJaune(joueurs);
-  expect(await jauneAvant(joueurs), 'du jaune de ping préexistait : la sonde ne prouverait rien').toBe(false);
+  await armerSondePing(joueurs);
+  expect(await pingAvant(joueurs), 'la teinte du ping préexistait : la sonde ne prouverait rien').toBe(false);
 
   const envoyeA = await mj.evaluate(() => Date.now());
   await pinger(mj);
 
   await expect
-    .poll(() => jauneVuA(joueurs), { timeout: 10000, message: 'le ping n’est jamais apparu chez les joueurs' })
+    .poll(() => pingVuA(joueurs), { timeout: 10000, message: 'le ping n’est jamais apparu chez les joueurs' })
     .not.toBeNull();
 
-  const vuA = /** @type {number} */ (await jauneVuA(joueurs));
+  const vuA = /** @type {number} */ (await pingVuA(joueurs));
   const delai = vuA - envoyeA;
   // Même navigateur, même horloge système : la comparaison est licite ici, et elle ne le serait
   // pas entre deux machines. C'est tout l'objet de l'avertissement en tête de fichier.
@@ -185,31 +185,34 @@ test('le ping hors cadre indique son bord et redevient un ping quand les joueurs
       camera.setPan(300, 500);
       frameLoop.requestFrame();
     });
-    const pixelsJaunes = () => joueurs.evaluate(() => {
+    const pixelsDuPing = () => joueurs.evaluate(() => {
       const { canvas, context, camera } = /** @type {any} */ (window).__RPG_APP__;
       const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
       const ratio = canvas.width / camera.screenWidth;
       let bord = 0, centre = 0;
       for (let i = 0; i < pixels.length; i += 4) {
-        if (pixels[i] > 200 && pixels[i + 1] > 150 && pixels[i + 1] < 235 && pixels[i + 2] < 90) {
+        // Au bord, la flèche jaune du renvoi ; sur la carte, la flèche claire du repère.
+        const jaune = pixels[i] > 200 && pixels[i + 1] > 150 && pixels[i + 1] < 235 && pixels[i + 2] < 90;
+        const claire = Math.abs(pixels[i] - 228) < 5 && Math.abs(pixels[i + 1] - 244) < 5 && pixels[i + 2] > 250;
+        if (jaune || claire) {
           const x = ((i / 4) % canvas.width) / ratio;
-          if (x > camera.screenWidth - 52) bord++;
-          else if (x > camera.screenWidth / 2 - 80 && x < camera.screenWidth / 2 + 250) centre++;
+          if (jaune && x > camera.screenWidth - 52) bord++;
+          else if (claire && x > camera.screenWidth / 2 - 80 && x < camera.screenWidth / 2 + 250) centre++;
         }
       }
       return { bord, centre, x: camera.x, zoom: camera.zoom };
     });
     await pinger(mj);
-    await expect.poll(async () => (await pixelsJaunes()).bord).toBeGreaterThan(10);
-    expect(await pixelsJaunes()).toMatchObject({ x: 300, zoom: 2, centre: 0 });
+    await expect.poll(async () => (await pixelsDuPing()).bord).toBeGreaterThan(10);
+    expect(await pixelsDuPing()).toMatchObject({ x: 300, zoom: 2, centre: 0 });
     const rect = await joueurs.locator('#board').boundingBox();
     if (!rect) throw new Error('Carte absente');
     await joueurs.mouse.move(rect.x + rect.width - 70, rect.y + rect.height / 2);
     await joueurs.mouse.down();
     await joueurs.mouse.move(rect.x + rect.width - 850, rect.y + rect.height / 2, { steps: 3 });
     await joueurs.mouse.up();
-    await expect.poll(async () => (await pixelsJaunes()).centre).toBeGreaterThan(10);
-    expect(await pixelsJaunes()).toMatchObject({ bord: 0, zoom: 2 });
+    await expect.poll(async () => (await pixelsDuPing()).centre).toBeGreaterThan(10);
+    expect(await pixelsDuPing()).toMatchObject({ bord: 0, zoom: 2 });
   } finally {
     await context.close();
   }
@@ -228,12 +231,12 @@ test('⭐ un MJ dont l’horloge avance de 5,3 s reste visible chez les joueurs'
   const ecart = await mj.evaluate(() => Date.now()) - (await joueurs.evaluate(() => Date.now()));
   expect(ecart, `écart d’horloge injecté insuffisant (${ecart} ms)`).toBeGreaterThan(5000);
 
-  await armerSondeJaune(joueurs);
-  expect(await jauneAvant(joueurs)).toBe(false);
+  await armerSondePing(joueurs);
+  expect(await pingAvant(joueurs)).toBe(false);
   await pinger(mj);
 
   await expect
-    .poll(() => jauneVuA(joueurs), {
+    .poll(() => pingVuA(joueurs), {
       timeout: 10000,
       message: 'le ping a disparu à cause du décalage d’horloge — la régression que ce test existe pour attraper',
     })

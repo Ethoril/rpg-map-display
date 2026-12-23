@@ -149,8 +149,8 @@ for (const { nom, cell, visible } of /** @type {const} */ ([
 // exiger les DEUX extrémités ; ils ne prouvent pas que `fx.attack` arrive jusqu'à elle. Retirer le
 // câblage de `js/app/gm.js` ou de `js/app/player.js` les laisserait tous verts.
 //
-// ⚠ Le trait est un rendu SOBRE et PROVISOIRE : ce test relève sa COULEUR pour le reconnaître,
-// pas pour épingler le vocabulaire visuel, qui n'est pas arbitré (§11 point 12).
+// ⚠ Chez le MJ, le trait est un rendu SOBRE et PROVISOIRE : ce test relève sa COULEUR pour le
+// reconnaître. La tablette joue le rendu Arcane (23/12/2026) : on y relève le chiffre des dégâts.
 
 /** Couleur du trait d'un `critical` (`FX_ATTACK_COLORS`, rendu provisoire). */
 const TRAIT_CRITIQUE = '#ff4d4d';
@@ -167,16 +167,25 @@ async function spyTraits(/** @type {import('@playwright/test').Page} */ page) {
       }
       return /** @type {any} */ (stroke).call(this, ...rest);
     };
+    const fillText = CanvasRenderingContext2D.prototype.fillText;
+    /** @type {any} */ (window).__chiffres = [];
+    /** @type {any} */ (CanvasRenderingContext2D.prototype).fillText = function (/** @type {string} */ texte, /** @type {any[]} */ ...rest) {
+      if (texte === '7') /** @type {any} */ (window).__chiffres.push(texte);
+      return /** @type {any} */ (fillText).call(this, texte, ...rest);
+    };
   });
 }
 const traitsVus = (/** @type {import('@playwright/test').Page} */ page) =>
   page.evaluate(() => /** @type {string[]} */ (/** @type {any} */ (window).__traits));
 
+const chiffresVus = (/** @type {import('@playwright/test').Page} */ page) =>
+  page.evaluate(() => /** @type {string[]} */ (/** @type {any} */ (window).__chiffres));
+
 for (const { nom, cell, visible } of /** @type {const} */ ([
   { nom: 'dans la vision du PJ', cell: { a: 4, b: 2 }, visible: true },
   { nom: 'hors de la vision du PJ', cell: { a: 9, b: 7 }, visible: false },
 ])) {
-  test(`fx.attack sur une cible ${nom} — trait ${visible ? 'tracé' : 'ABSENT'} sur la tablette, toujours tracé chez le MJ`, async ({ context }) => {
+  test(`fx.attack sur une cible ${nom} — coup ${visible ? 'joué' : 'ABSENT'} sur la tablette, toujours tracé chez le MJ`, async ({ context }) => {
     const sessionId = `test-attack-${visible ? 'vu' : 'cache'}-${Date.now()}`;
     // Mêmes précautions que H-4 : vision courte et étage sombre, sinon « hors de vue » n'existe pas.
     const pjLie = { ...PJ, visionBright: 2, visionDim: 2, link: { source: 'outil-mj', ref: 'pj:hero' } };
@@ -214,12 +223,12 @@ for (const { nom, cell, visible } of /** @type {const} */ ([
     await expect.poll(async () => (await traitsVus(gm)).includes(TRAIT_CRITIQUE)).toBe(true);
 
     if (visible) {
-      await expect.poll(async () => (await traitsVus(player)).includes(TRAIT_CRITIQUE)).toBe(true);
+      await expect.poll(async () => (await chiffresVus(player)).length).toBeGreaterThan(0);
     } else {
       // ⛔ La fuite qu'on interdit : une arrivée hors de vue donnerait la direction de l'auteur.
-      // Le trait vit 700 ms, cette attente le couvre largement.
+      // Le chiffre paraît une demi-seconde après le coup, cette attente le couvre largement.
       await player.waitForTimeout(1500);
-      expect(await traitsVus(player)).toEqual([]);
+      expect(await chiffresVus(player)).toEqual([]);
     }
   });
 }

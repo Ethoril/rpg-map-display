@@ -67,7 +67,8 @@ export class PingsLayer {
    *   now?: number,
    *   zoom?: number,
    *   edge?: {camera: import('../camera.js').Camera, top: number, strip?: DOMRect},
-   * }} [options]
+   *   style?: { durationMs: number, paint: (ctx: CanvasRenderingContext2D, at: { x: number, y: number }, progress: number, zoom: number) => void },
+   * }} [options] `style` : habillage et durée de la vue joueurs (rendu Arcane) ; absent, rendu d'origine
    * @returns {{ drawn: boolean, animationActive: boolean }}
    */
   render(ctx, grid, level, options = {}) {
@@ -81,15 +82,20 @@ export class PingsLayer {
 
     const now = options.now ?? 0;
     const age = now - ping.at;
+    const durationMs = options.style?.durationMs ?? PING_DURATION_MS;
     // ⛔ Un âge négatif n'est pas « pas encore commencé », c'est une incohérence d'horloge : on ne
     // dessine rien plutôt que de fabriquer une progression hors bornes.
-    if (age < 0 || age >= PING_DURATION_MS) return result;
+    if (age < 0 || age >= durationMs) return result;
 
     const zoom = options.zoom && options.zoom > 0 ? options.zoom : 1;
     /** @param {number} screenPx */
     const px = (screenPx) => screenPx / zoom;
     const { x, y } = ping.mapPos;
-    if (options.edge && this.drawOffscreenArrow(ctx, ping.mapPos, options.edge, age)) {
+    if (options.edge && this.drawOffscreenArrow(ctx, ping.mapPos, options.edge, age * PING_DURATION_MS / durationMs)) {
+      return { drawn: true, animationActive: true };
+    }
+    if (options.style) {
+      options.style.paint(ctx, ping.mapPos, age / durationMs, zoom);
       return { drawn: true, animationActive: true };
     }
 

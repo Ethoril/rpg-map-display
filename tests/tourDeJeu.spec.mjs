@@ -359,7 +359,7 @@ const waitForMoveIdle = (page) =>
     .poll(
       () =>
         page.evaluate(async () => {
-          const [store, { TOKEN_MOVE_STEP_MS }] = await Promise.all([
+          const [store, { playerMoveStepMs }] = await Promise.all([
             import('../js/state/store.js'),
             import('../js/render/layers/tokens.js'),
           ]);
@@ -367,7 +367,7 @@ const waitForMoveIdle = (page) =>
           const tokens = store.getCampaign()?.tokens ?? [];
           return tokens.every((t) => {
             if (!t.move || !Array.isArray(t.move.path) || t.move.path.length < 2) return true;
-            const duration = (t.move.path.length - 1) * TOKEN_MOVE_STEP_MS;
+            const duration = (t.move.path.length - 1) * playerMoveStepMs(t.move.path.length - 1);
             return now >= t.move.startedAt + duration + 30;
           });
         }),

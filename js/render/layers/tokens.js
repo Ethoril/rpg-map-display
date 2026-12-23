@@ -30,6 +30,29 @@ export { CAMP_FILL } from '../medallion.js';
 const TOKEN_IMAGE_CACHE_LIMIT = 64;
 export const TOKEN_MOVE_STEP_MS = 160;
 
+/**
+ * Rythme du rendu Arcane, vue joueurs SEULE : facteur de vitesse de tous les effets, marche comprise
+ * (choix de David du 23/12/2026 : « Ample »). C'est le seul réglage de rythme ; l'écran du MJ garde
+ * `TOKEN_MOVE_STEP_MS`.
+ */
+export const PLAYER_FX_PACE = 0.42;
+
+/** Durée d'affichage d'un chiffre de dégâts à la table, en ms réelles (choix de David du 23/12/2026). */
+export const PLAYER_DAMAGE_MS = 4000;
+
+/** Au-delà, une longue marche presse le pas pour ne pas retenir la table, jamais plus vite que le MJ. */
+const PLAYER_WALK_MAX_MS = 4500;
+
+/**
+ * Durée d'un pas à l'écran des joueurs, en ms.
+ *
+ * @param {number} steps nombre de pas du trajet
+ * @returns {number}
+ */
+export function playerMoveStepMs(steps) {
+  const slow = Math.round(TOKEN_MOVE_STEP_MS / PLAYER_FX_PACE);
+  return Math.max(TOKEN_MOVE_STEP_MS, Math.min(slow, PLAYER_WALK_MAX_MS / Math.max(1, steps)));
+}
 
 /** G-7, lot 2 : opacité d'un pion dans des ténèbres, à la tablette. */
 export const OBSCURED_TOKEN_ALPHA = 0.4;
@@ -70,6 +93,16 @@ export const OBSCURED_TOKEN_ALPHA = 0.4;
  * }} RenderOptions
  */
 
+/** @param {RenderOptions} options */
+function isPlayerRole(options) {
+  return options.role === 'players' || options.isPlayerView === true || options.isGM === false;
+}
+
+/** @param {SelectionOption|string|null} selection @returns {string|null} */
+export function selectedIdOf(selection) {
+  return typeof selection === 'string' ? selection : selection?.tokenId ?? selection?.selectedTokenId ?? null;
+}
+
 /** @param {unknown} value @returns {Error} */
 function asError(value) {
   return value instanceof Error ? value : new Error('Impossible de charger l’image du pion');
@@ -92,9 +125,11 @@ function interpolateCell(a, b, ratio) {
  *
  * @param {Token} token
  * @param {number} now
+ * @param {(steps: number) => number} [stepMs] durée d'un pas selon la longueur du trajet ; la vue
+ *   joueurs passe `playerMoveStepMs`
  * @returns {{ cellX: number, cellY: number, active: boolean }}
  */
-export function tokenPosition(token, now) {
+export function tokenPosition(token, now, stepMs = () => TOKEN_MOVE_STEP_MS) {
   const move = token.move;
   const repos = { cellX: token.cell.a, cellY: token.cell.b, active: false };
   if (!move || !Number.isFinite(move.startedAt)) {
@@ -117,12 +152,13 @@ export function tokenPosition(token, now) {
   }
 
   const elapsed = Math.max(0, now - move.startedAt);
-  const duration = (path.length - 1) * TOKEN_MOVE_STEP_MS;
+  const step = stepMs(path.length - 1);
+  const duration = (path.length - 1) * step;
   if (elapsed >= duration) {
     return repos;
   }
 
-  const progress = elapsed / TOKEN_MOVE_STEP_MS;
+  const progress = elapsed / step;
   const segment = Math.min(path.length - 2, Math.floor(progress));
   const ratio = Math.max(0, Math.min(1, progress - segment));
   return { ...interpolateCell(path[segment], path[segment + 1], ratio), active: true };
@@ -303,22 +339,16 @@ export class TokensLayer {
   }
 
   /**
-   * @param {CanvasRenderingContext2D} ctx
+   * Les pions que cet écran a le droit de dessiner, dans l'ordre de la campagne : le SEUL endroit qui
+   * en décide, pour les deux rendus (celui-ci et `ArcaneLayer`, vue joueurs).
+   *
    * @param {GridAdapter} grid
    * @param {Token[]} tokens
-   * @param {SelectionOption|string|null} selection
    * @param {RenderOptions} options
-   * @returns {{ renderedTokenIds: string[], animationActive: boolean }}
+   * @returns {{ token: Token, shade: 'dimmed'|'forced'|undefined }[]}
    */
-  render(ctx, grid, tokens, selection, options) {
-    const result = { renderedTokenIds: /** @type {string[]} */ ([]), animationActive: false };
-    if (!ctx || !grid || !Array.isArray(tokens) || !options?.activeLevelId) return result;
-
-    const selectedTokenId = typeof selection === 'string'
-      ? selection
-      : selection?.tokenId ?? selection?.selectedTokenId ?? null;
-    const isPlayerView = options.role === 'players' || options.isPlayerView === true || (options.isGM === false);
-    const now = options.now ?? Date.now();
+  visibleEntries(grid, tokens, options) {
+    const isPlayerView = isPlayerRole(options);
     const visibleTokens = tokens.filter(
       (token) =>
         token?.levelId === options.activeLevelId &&
@@ -356,7 +386,8 @@ export class TokensLayer {
     // comportement. Seule l'application joueurs sait qu'un masque était attendu.
     const aucuneVisionPubliee = isPlayerView && options.visionPublished === false;
 
-    ctx.save();
+    /** @type {{ token: Token, shade: 'dimmed'|'forced'|undefined }[]} */
+    const entries = [];
     for (const token of visibleTokens) {
       if (!token.cell) continue;
       // G-7, lot 2 : ténèbres (vue joueurs). `hidden` : pas dessiné ; `forced` : pion des joueurs
@@ -376,6 +407,29 @@ export class TokensLayer {
         if (!vu) continue;
       }
 
+      entries.push({ token, shade: ombre });
+    }
+    return entries;
+  }
+
+  /**
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {GridAdapter} grid
+   * @param {Token[]} tokens
+   * @param {SelectionOption|string|null} selection
+   * @param {RenderOptions} options
+   * @returns {{ renderedTokenIds: string[], animationActive: boolean }}
+   */
+  render(ctx, grid, tokens, selection, options) {
+    const result = { renderedTokenIds: /** @type {string[]} */ ([]), animationActive: false };
+    if (!ctx || !grid || !Array.isArray(tokens) || !options?.activeLevelId) return result;
+
+    const selectedTokenId = selectedIdOf(selection);
+    const isPlayerView = isPlayerRole(options);
+    const now = options.now ?? Date.now();
+
+    ctx.save();
+    for (const { token, shade } of this.visibleEntries(grid, tokens, options)) {
       let position = tokenPosition(token, now);
       if (options.dragPreview?.tokenId === token.id) {
         const cellPoint = grid.cellPointFromMap(options.dragPreview.mapPos);
@@ -388,7 +442,7 @@ export class TokensLayer {
       }
       result.animationActive ||= position.active;
       result.renderedTokenIds.push(token.id);
-      if (ombre) {
+      if (shade) {
         ctx.save();
         ctx.globalAlpha = OBSCURED_TOKEN_ALPHA;
       }
@@ -396,7 +450,7 @@ export class TokensLayer {
         ...options,
         isPlayerView,
       });
-      if (ombre) ctx.restore();
+      if (shade) ctx.restore();
     }
     ctx.restore();
 

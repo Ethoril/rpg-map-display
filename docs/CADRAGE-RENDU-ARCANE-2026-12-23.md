@@ -1,8 +1,7 @@
 # Cadrage et passation : rendu « Arcane » de la vue joueurs (23/12/2026)
 
-> **Reprise** : `git fetch origin claude/project-thread-df2lcr && git checkout claude/project-thread-df2lcr`,
-> puis coder le lot 1 ci-dessous. Aucun code de la carte n'est encore modifié. Rien ne va sur `main` sans
-> l'accord de David.
+> **État au 23/12/2026** : **lot 1 codé** (branche `claude/project-thread-99gd8p`), pas en ligne : il attend
+> l'essai sur la tablette et l'accord de David. Le lot 2 reste à cadrer.
 
 ## Demande et choix de David
 
@@ -26,9 +25,8 @@
 
 - Remarque globale : **tout est trop rapide**, les dégâts doivent rester plus longtemps. Le catalogue a un
   réglage « Rythme » (vif 1, posé 0,6, ample 0,42, facteurs de vitesse) et « Dégâts affichés » (2, 3, 4 s).
-  Valeurs de départ : posé, 3 s. **Lire le choix de David avant de fixer les constantes** : base de
-  l'artefact `338cf592-090a-46ba-9a8e-cb086407e172`, collection `reglages`, document `rythme`
-  (absent : il n'a rien changé). Nouveaux avis éventuels : collection `avis`, `at` postérieur à la reprise.
+  **Choix de David (23/12) : ample (0,42) partout, dégâts affichés 4 s** ; ses cinq reprises sont validées.
+  Constantes : `PLAYER_FX_PACE` et `PLAYER_DAMAGE_MS` dans `js/render/layers/tokens.js`.
 
 ## Lot 1 : ce que la carte sait déjà (49 effets du catalogue, moins ceux du lot 2)
 
@@ -95,6 +93,26 @@
 
 À chaque étape : test rouge d'abord, mutation de l'effet (pas du drapeau), tests ciblés. À la fin, la série
 locale de `CLAUDE.md`, puis demande de fusion et porte complète sur GitHub.
+
+### Ce qui a été codé autrement que le catalogue
+
+- Vol au repos : le pion monte de 0,3 case au lieu de 0,55, pour rester sous le doigt qui le vise.
+- Soin et « 0 Blessure » : pions des joueurs seulement, la table ne connaît pas les PV des PNJ.
+- Marche : 381 ms par case, mais un trajet long est pressé pour tenir en 4,5 s (jamais plus vite que le MJ).
+- Attaque à distance : un trait de lumière relie les deux pions, le corps à corps garde l'élan.
+- Un pion découvert (porte ouverte, joueur qui avance) arrive en simple fondu : il était déjà là.
+
+### Mesure sur un poste sans carte graphique (23/12), 12 pions, écran de la tablette
+
+| Situation | Avant | Après |
+|---|---|---|
+| Au repos | aucune image calculée | aucune image calculée |
+| Code JavaScript par image, médiane | 0,6 à 1,0 ms | 0,6 à 1,4 ms |
+| Intervalle entre images, zoom | 26 ms | 32 à 33 ms |
+| Intervalle entre images, effets et marches | 26 à 33 ms | 33 à 41 ms |
+
+Ces intervalles sont ceux d'un dessin fait par le processeur : ils comparent, ils ne prédisent pas la
+tablette. Critère 10 **ouvert** : `player.html?probe=1`, à la table.
 
 ## Lot 2 : ce qui demande une évolution de la liaison (68 effets)
 
