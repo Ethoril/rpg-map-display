@@ -144,3 +144,35 @@ test.describe('sur ordinateur', () => {
     });
   }
 });
+
+test('toute mort libère une âme qui s’élève', async ({ page }) => {
+  await ouvre(page);
+  const sansAme = await page.evaluate(() => {
+    const demo = /** @type {any} */ (globalThis).demo;
+    const peint = CanvasRenderingContext2D.prototype.drawImage;
+    /** @type {number[]} */
+    let hauteurs = [];
+    let croix = false;
+    CanvasRenderingContext2D.prototype.drawImage = /** @type {any} */ (/** @this {CanvasRenderingContext2D} @param {any[]} args */ function (...args) {
+      const ctx = this;
+      if (args[0] === demo.scene.sprites.get('ame')?.c && ctx.globalAlpha > 0.1) {
+        hauteurs.push(ctx.getTransform().f);
+        // Le visage du vivant : jamais la croix blanche du mort. Le témoin est peint vivant, sans PV.
+        const temoin = demo.scene.sprite({ ...demo.scene.B, id: 'temoin', hp: null, dead: false }).c;
+        if (hauteurs.length === 5 && args[0].toDataURL() !== temoin.toDataURL()) croix = true;
+      }
+      return peint.apply(ctx, /** @type {any} */ (args));
+    });
+    const morts = demo.TOUS.filter((/** @type {any} */ x) => x.e.id.startsWith('mort-'));
+    const manque = [];
+    for (const { famille, e } of morts) {
+      hauteurs = [];
+      demo.changeOnglet(`f-${famille}`, e);
+      for (let i = 0; i < 100; i++) demo.avance(30);
+      if (hauteurs.length < 5 || hauteurs[hauteurs.length - 1] > hauteurs[0] - 10) manque.push(e.id);
+    }
+    CanvasRenderingContext2D.prototype.drawImage = peint;
+    return { morts: morts.length, manque, croix };
+  });
+  expect(sansAme).toEqual({ morts: 6, manque: [], croix: false });
+});

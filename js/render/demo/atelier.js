@@ -283,7 +283,7 @@ export class Atelier extends Scene {
     }
   }
   /** @param {Pion} p @param {string} [c] */
-  ame(p, c = '#a8c8ff') { const { x, y, w } = this.centre(p); const s = this.sprite({ ...p, id: 'ame', hp: null }); this.fx(1300, (g, k) => { g.globalCompositeOperation = 'lighter'; g.globalAlpha = 0.55 * Math.sin(Math.PI * Math.min(1, k * 1.1)); g.translate(x + Math.sin(k * 7) * w * 0.08, y - w * 1.1 * k); const e = 1 - 0.35 * k; g.scale(e * 0.8, e * 1.1); g.drawImage(this.halo(c), -w * 0.6, -w * 0.6, w * 1.2, w * 1.2); g.drawImage(s.c, -s.cote / 2, -s.cote / 2, s.cote, s.cote); }); }
+  ame(p, c = '#a8c8ff') { const { x, y, w } = this.centre(p); const s = this.sprite({ ...p, id: 'ame', hp: null, dead: false }); this.fx(1300, (g, k) => { g.globalCompositeOperation = 'lighter'; g.globalAlpha = 0.55 * Math.sin(Math.PI * Math.min(1, k * 1.1)); g.translate(x + Math.sin(k * 7) * w * 0.08, y - w * 1.1 * k); const e = 1 - 0.35 * k; g.scale(e * 0.8, e * 1.1); g.drawImage(this.halo(c), -w * 0.6, -w * 0.6, w * 1.2, w * 1.2); g.drawImage(s.c, -s.cote / 2, -s.cote / 2, s.cote, s.cote); }); }
   /** @param {Pion} p @param {string} c @param {number} vie */
   entrave(p, c, vie) { this.fx(vie, (g, k) => { const { x, y, w } = this.centre(p); g.globalAlpha = Math.min(1, k * 6) * (1 - lisse((k - 0.7) / 0.3)); this.liens(g, x, y, w, c, sortie(k * 5)); }); }
   /** @param {Ctx} g @param {number} x @param {number} y @param {number} w @param {string} c @param {number} [p] */
