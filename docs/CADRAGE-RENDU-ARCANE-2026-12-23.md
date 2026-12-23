@@ -26,9 +26,10 @@
 
 - Remarque globale : **tout est trop rapide**, les dégâts doivent rester plus longtemps. Le catalogue a un
   réglage « Rythme » (vif 1, posé 0,6, ample 0,42, facteurs de vitesse) et « Dégâts affichés » (2, 3, 4 s).
-  Valeurs de départ : posé, 3 s. **Lire le choix de David avant de fixer les constantes** : base de
-  l'artefact `338cf592-090a-46ba-9a8e-cb086407e172`, collection `reglages`, document `rythme`
-  (absent : il n'a rien changé). Nouveaux avis éventuels : collection `avis`, `at` postérieur à la reprise.
+  **✅ TRANCHÉ par David le 23/12/2026 à 15 h 33 : « On va partir systématiquement sur ample, et 4s
+  d'affichage ».** Donc facteur de vitesse 0,42 (toutes les durées du catalogue divisées par 0,42) et chiffres
+  ou mots affichés 4 s réelles. Une case de marche dure ainsi environ 380 ms : dix cases, près de 4 s. Le
+  critère 7 (enchaînements) devient donc essentiel. Les 5 effets refaits sont validés (« Tes modifs sont nickel »).
 
 ## Lot 1 : ce que la carte sait déjà (49 effets du catalogue, moins ceux du lot 2)
 
