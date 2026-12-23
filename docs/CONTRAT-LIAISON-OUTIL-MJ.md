@@ -287,7 +287,7 @@ lui donne. La frontière du §1 ne bouge pas.
 
 | Champ | Valeurs | Côté outil Warhammer |
 |---|---|---|
-| `weapon` | `arrow`, `powder`, `thrown`, `bomb`, `net`, `brawl` | groupe de l'arme : Arc et Arbalète ; Poudre noire et armes à distance qui ont ce mot-clé ; Lancer ; Explosifs ; Entraves et fouet ; Bagarre et empoignade |
+| `weapon` | `arrow`, `powder`, `thrown`, `bomb`, `net`, `brawl` | groupe de l'arme : Arc et Arbalète ; Poudre noire et armes à distance qui ont ce mot-clé ; Lancer ; Explosifs ; Entraves, filet et fouet ; Bagarre et empoignade |
 | `move` | `charge`, `sweep` | attaque en charge ; Talent Tourbillon |
 | `mishap` | `fumble`, `explosion` | maladresse de l'attaquant ; incident de poudre qui détruit l'arme |
 | `others` | `[{ ref, damage? }]`, 12 au plus | les autres pions touchés par le même coup |

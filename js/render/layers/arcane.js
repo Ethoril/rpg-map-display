@@ -861,7 +861,6 @@ export class ArcaneScene {
       const actor = other?.cell ? this.actorAt(other.cell) : null;
       if (!actor || actor === attacker || actor === target) return;
       this.within(this.placeOf(attacker, actor), () => this.later(impact + i * 60, () => {
-        if (!this.sees(this.place)) return;
         const { x, y, w } = actor.spot;
         const dx = x - attacker.spot.x;
         const dy = y - attacker.spot.y;
