@@ -1031,3 +1031,247 @@ export function playSpell(scene, caster, victims, area, op) {
   }
   if (op.mishap === 'minor' || op.mishap === 'major') mishap(scene, caster, op.mishap === 'major');
 }
+
+// ── Prières (lot 2C, contrat §9.5) ─────────────────────────────────────────────────────────────
+
+/**
+ * Couleur de chaque dieu. ⚠ Pas de symbole sacré : aucun livre n'est dans le dépôt pour en attester un, et rien ne
+ * s'invente hors des livres. Une lumière à la couleur du dieu, tant que David n'a pas donné la source.
+ * @type {Record<string, string>}
+ */
+const GODS = {
+  sigmar: '#ffcf4a', ulric: '#bfe4ff', shallya: '#ffffff', morr: '#8d7bd8', manann: '#2fa8c8', myrmidia: '#ff8a3c', rhya: '#d8c23c', taal: '#4fae5a',
+  verena: '#dfe6f2', ranald: '#c9a0ff', handrich: '#e8b33a', solkan: '#ffe07a', stromfels: '#3c7f9c', mathlann: '#58d8d0',
+};
+const HEAVENLY = '#fff0c0';
+const WRATH = '#ff4a3a';
+
+/** Rayon qui descend sur un pion. @param {ArcaneScene} scene @param {Spot} spot @param {string} color @param {number} life @param {number} width */
+function ray(scene, { x, y, w }, color, life, width) {
+  scene.effect(life, (ctx, k) => {
+    const alpha = envelope(k, 4, 0.5);
+    const come = easeOut(k * 2.2);
+    scene.pen.light(ctx, x, y - w * (1.5 - 0.7 * come), w * width, color, 0.75 * alpha, w * 1.9);
+    scene.pen.light(ctx, x, y - w * (1.5 - 0.7 * come), w * width * 0.45, '#ffffff', 0.6 * alpha, w * 1.7);
+  });
+}
+
+/**
+ * Prière (contrat §9.5) : bénédiction, miracle, prière sans réponse, et le Courroux du dieu sur son prêtre, qui peut
+ * suivre une prière exaucée.
+ * @param {ArcaneScene} scene @param {Actor} caster @param {Victim[]} victims
+ * @param {{ god?: string, rite?: string, outcome?: string, wrath?: boolean }} op
+ */
+export function playPrayer(scene, caster, victims, op) {
+  const color = pick(GODS, op.god) ?? HEAVENLY;
+  const { x, y, w } = caster.spot;
+  const cell = scene.cellPx;
+  if (op.outcome === 'granted') {
+    const blessed = victims.length ? victims.map((v) => v.actor) : [caster];
+    if (op.rite === 'miracle') {
+      scene.rune(x, y, cell * 1.4, color, 1900);
+      scene.later(RUNE, () => ray(scene, { x, y, w: cell * 1.5 }, color, 1500, 0.55));
+      scene.later(HIT, () => {
+        scene.quake(0.08, 420);
+        scene.ring(x, y, cell * 0.4, cell * 2.4, color, 900, 0.12);
+        scene.rise({ x, y, w: cell * 2.4 }, 40, color, { height: 0.6 });
+      });
+    }
+    for (const actor of blessed) {
+      if (op.rite === 'miracle' && actor === caster) continue;
+      scene.later(op.rite === 'miracle' ? HIT : 0, () => {
+        scene.rune(actor.spot.x, actor.spot.y, actor.spot.w * 0.75, color, 1500);
+        ray(scene, actor.spot, color, 1500, 0.5);
+        scene.rise(actor.spot, 14, color, { height: 0.7 });
+      });
+    }
+  } else if (!op.wrath) {
+    scene.effect(1300, (ctx, k) => scene.pen.light(ctx, x, y - w * (0.95 - 0.2 * k), w * 0.45, '#9a96a4', 0.8 * Math.sin(Math.PI * k), w * 0.9));
+    scene.later(700, () => scene.cloud({ x, y: y - w * 0.6, w: w * 0.5 }, 6, '#9a96a4', { alpha: 0.25 }));
+    scene.label(caster, 'Sans réponse', '#c6ccd8');
+  }
+  if (op.wrath) scene.later(op.outcome === 'granted' ? 700 : 0, () => wrath(scene, caster, color));
+}
+
+/** L'étage s'assombrit autour d'un pion. @param {ArcaneScene} scene @param {{ x: number, y: number }} spot @param {string} ink @param {number} strength @param {number} life */
+function dim(scene, { x, y }, ink, strength, life) {
+  const cell = scene.cellPx;
+  const { widthCells, heightCells } = scene.level;
+  scene.effect(life, (ctx, k) => {
+    const shade = ctx.createRadialGradient(x, y, cell * 0.6, x, y, cell * 2.4);
+    shade.addColorStop(0, `${ink}00`);
+    shade.addColorStop(1, ink);
+    ctx.globalAlpha = strength * envelope(k, 6, 0.75);
+    ctx.fillStyle = shade;
+    ctx.fillRect(-cell, -cell, (widthCells + 2) * cell, (heightCells + 2) * cell);
+  });
+}
+
+/** Le dieu punit son prêtre : sa lumière vire au rouge et la foudre frappe. @param {ArcaneScene} scene @param {Actor} caster @param {string} color */
+function wrath(scene, caster, color) {
+  const { x, y, w } = caster.spot;
+  dim(scene, caster.spot, '#1a0508', 0.55, 1700);
+  scene.effect(1500, (ctx, k) => scene.pen.light(ctx, x, y - w * 1.1, w * 0.7, k < 0.28 ? color : WRATH, envelope(k, 4, 0.75)));
+  scene.later(HIT, () => {
+    scene.quake(0.15, 460);
+    scene.recoil(caster, { ux: 0.4, uy: 0.6 }, 0.24, 520);
+    scene.flash(x, y, w * 1.3, WRATH);
+    scene.effect(420, (ctx, k, age) => lightning(scene, ctx, x + w * 0.2, y - w * 3, x, y, WRATH, Math.floor(age / 60), 1 - k, 0.07));
+    scene.burst(x, y, w, 30, [WRATH, '#ffd0a0'], { speed: 3 });
+    scene.label(caster, 'Courroux', '#ff9a8a', 1.1);
+  });
+}
+
+// ── Points (lot 2E, contrat §9.7) ──────────────────────────────────────────────────────────────
+
+const GOLD = '#ffd86a';
+
+/** Pièce d'or qui tournoie puis éclate. @param {ArcaneScene} scene @param {Actor} actor */
+function coin(scene, actor) {
+  const { x, y, w } = actor.spot;
+  scene.effect(1000, (ctx, k) => {
+    ctx.translate(x, y - w * (0.6 + 0.7 * Math.sin(Math.PI * Math.min(1, k * 1.05))));
+    ctx.scale(Math.max(0.08, Math.abs(Math.cos(k * 16))), 1);
+    scene.pen.light(ctx, 0, 0, w * 0.5, '#ffcf4a', 0.8);
+    ctx.fillStyle = '#ffd86e';
+    ctx.strokeStyle = '#a8781c';
+    ctx.lineWidth = w * 0.03;
+    for (const radius of [0.21, 0.15]) {
+      ctx.beginPath();
+      ctx.arc(0, 0, w * radius, 0, TAU);
+      ctx.fill();
+      ctx.stroke();
+    }
+  });
+  scene.later(980, () => {
+    scene.flash(x, y - w * 0.5, w * 0.8, '#ffcf4a');
+    scene.burst(x, y - w * 0.5, w, 26, ['#ffcf4a', '#ffffff'], { speed: 2, gravity: 2 });
+    scene.rise(actor.spot, 12, '#ffcf4a');
+    scene.label(actor, 'Chance', '#ffe7a4', 1.2);
+  });
+}
+
+/** Le temps se fige : tout s'assombrit sauf le pion, qu'une comète à deux queues vient couvrir. @param {ArcaneScene} scene @param {Actor} actor */
+function fate(scene, actor) {
+  const { x, y, w } = actor.spot;
+  dim(scene, actor.spot, '#080614', 0.72, 2200);
+  scene.effect(1500, (ctx, k) => {
+    const m = easeOut(k * 1.6);
+    const alpha = 1 - smooth((k - 0.75) / 0.25);
+    const cx = x + w * 3 * (1 - m);
+    const cy = y - w * 0.75 - w * 2 * (1 - m);
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = alpha;
+    for (const side of [-0.18, 0.18]) {
+      const length = w * 1.9 * (1 - k * 0.5);
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(-0.6 + side);
+      const tail = ctx.createLinearGradient(0, 0, length, 0);
+      tail.addColorStop(0, '#ffe9a8');
+      tail.addColorStop(1, '#ffb02a00');
+      ctx.fillStyle = tail;
+      ctx.beginPath();
+      ctx.moveTo(0, -w * 0.1);
+      ctx.lineTo(length, 0);
+      ctx.lineTo(0, w * 0.1);
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.restore();
+    scene.pen.light(ctx, cx, cy, w * 0.5, '#ffe9a8', alpha);
+    scene.pen.light(ctx, cx, cy, w * 0.2, '#ffffff', alpha);
+  }, { delay: 250 });
+  scene.later(1100, () => {
+    bubble(scene, actor.spot, GOLD, 1000);
+    scene.label(actor, 'Destin', '#ffe9a8', 1.3);
+  });
+}
+
+/** Les chevrons dorés se brisent et tombent. @param {ArcaneScene} scene @param {Actor} actor */
+function momentumLost(scene, actor) {
+  const { x, y, w } = actor.spot;
+  scene.effect(1100, (ctx, k) => {
+    for (let i = -1; i <= 1; i++) scene.pen.shape(ctx, 'fleche', x + i * w * 0.34, y - w * 0.65 + w * 0.9 * k * k, w * 0.28, '#b89a4a', 1 - k, i * 2 * k);
+  });
+  scene.burst(x, y - w * 0.6, w, 14, '#c8a85a', { solid: true, gravity: 4, speed: 1.4 });
+  scene.label(actor, 'Élan perdu', '#d8c08a');
+}
+
+/** Une onde part du meneur, chaque allié touché se redresse. @param {ArcaneScene} scene @param {Actor} actor @param {Victim[]} victims */
+function rally(scene, actor, victims) {
+  const { x, y, w } = actor.spot;
+  const reach = victims.reduce((far, v) => Math.max(far, Math.hypot(v.actor.spot.x - x, v.actor.spot.y - y)), w * 1.5) + w * 0.4;
+  scene.motion(actor, 'land', 360);
+  scene.ring(x, y, w * 0.4, reach, GOLD, 1000, 0.16);
+  scene.ring(x, y, w * 0.2, reach * 0.8, '#fff0b8', 1000, 0.06);
+  scene.flash(x, y, w, GOLD);
+  for (const { actor: ally } of victims) {
+    if (ally === actor) continue;
+    scene.later(420, () => {
+      scene.motion(ally, 'land', 420);
+      scene.rise(ally.spot, 18, GOLD);
+      scene.flash(ally.spot.x, ally.spot.y, ally.spot.w * 0.8, GOLD);
+    });
+  }
+}
+
+/** Des veines violettes rampent sur le portrait, une étoile à huit branches clignote. @param {ArcaneScene} scene @param {Actor} actor */
+function corruption(scene, actor) {
+  const { x, y, w } = actor.spot;
+  scene.gather(actor.spot, 20, '#c03aff', 700);
+  scene.effect(1900, (ctx, k) => {
+    const grown = easeOut(k * 1.6);
+    const alpha = 1 - smooth((k - 0.7) / 0.3);
+    ctx.lineCap = 'round';
+    ctx.globalAlpha = alpha;
+    for (const [color, width] of /** @type {[string, number][]} */ ([['#1a0424', 0.055], ['#c03aff', 0.022]])) {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = w * width;
+      ctx.beginPath();
+      for (let i = 0; i < 11; i++) {
+        let a = i * TAU / 11;
+        let r = w * 0.48;
+        ctx.moveTo(x + Math.cos(a) * r, y + Math.sin(a) * r);
+        for (let j = 1; j <= 5 * grown; j++) {
+          a += (hash(i * 5 + j) - 0.5) * 0.7;
+          r -= w * 0.07;
+          ctx.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r);
+        }
+      }
+      ctx.stroke();
+    }
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.translate(x, y - w * 0.95);
+    ctx.globalAlpha = alpha * (0.6 + 0.4 * Math.sin(k * 30));
+    ctx.fillStyle = '#e08aff';
+    for (let i = 0; i < 8; i++) {
+      ctx.rotate(TAU / 8);
+      ctx.fillRect(-w * 0.018, 0, w * 0.036, w * 0.26);
+      ctx.beginPath();
+      ctx.moveTo(-w * 0.055, w * 0.22);
+      ctx.lineTo(0, w * 0.34);
+      ctx.lineTo(w * 0.055, w * 0.22);
+      ctx.fill();
+    }
+  });
+}
+
+/** @type {Record<string, (scene: ArcaneScene, actor: Actor, victims: Victim[]) => void>} */
+const POINTS = {
+  fortune: coin,
+  fate,
+  momentum(scene, actor) {
+    boon(scene, actor, '#ffc83a');
+    scene.label(actor, 'Élan', '#ffe08a', 1.1);
+  },
+  'momentum-lost': momentumLost,
+  rally,
+  corruption,
+};
+
+/** Point gagné ou dépensé (contrat §9.7). @param {ArcaneScene} scene @param {Actor} actor @param {Victim[]} victims @param {{ point?: string }} op */
+export function playPoint(scene, actor, victims, op) {
+  pick(POINTS, op.point)?.(scene, actor, victims);
+}

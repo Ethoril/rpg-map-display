@@ -15,7 +15,7 @@ import { startMjLink, planMjMessage, parseAura, POWER_FX, MJ_LINK_VERSION, IMPAC
 import { STATUS_MARKER_IDS, HEALTH_STATE_IDS } from '../js/core/constants.js';
 import { FX_DEATH_CAUSES } from '../js/render/layers/fx.js';
 import {
-  EXEMPLES, TYPES_OUTIL_VERS_CARTE, TYPES_CARTE_VERS_OUTIL, VERSION_LIAISON, MARQUEURS, CAUSES_MORT, ISSUES_ATTAQUE, PRECISIONS_ATTAQUE, PRECISIONS_SORT, SANTES,
+  EXEMPLES, TYPES_OUTIL_VERS_CARTE, TYPES_CARTE_VERS_OUTIL, VERSION_LIAISON, MARQUEURS, CAUSES_MORT, ISSUES_ATTAQUE, PRECISIONS_ATTAQUE, PRECISIONS_SORT, PRECISIONS_PRIERE, PRECISIONS_TRAIT, PRECISIONS_POINT, SANTES,
   LABEL_IMPACT_MAX, LABEL_AURA_MAX, NATURES_AURA, OBSCURITES_AURA, validerMessage,
 } from './contratLiaisonExemples.mjs';
 
@@ -158,6 +158,20 @@ test('fx.spell : la carte reconnaît chaque valeur du contrat, et n’en connaî
     }
   }
   assert.deepEqual(POWER_FX['fx.spell'].fields, PRECISIONS_SORT);
+});
+
+test('fx.prayer, fx.trait, fx.point : la carte connaît exactement les valeurs du contrat', () => {
+  for (const [type, nom, precisions] of /** @type {[string, string, Record<string, readonly any[]>][]} */ ([['fx.prayer', 'fx.prayer : bénédiction', PRECISIONS_PRIERE],
+    ['fx.trait', 'fx.trait : régénération', PRECISIONS_TRAIT], ['fx.point', 'fx.point : ralliement', PRECISIONS_POINT]])) {
+    assert.deepEqual(POWER_FX[type].fields, precisions, type);
+    const message = exemple(nom);
+    for (const [champ, valeurs] of Object.entries(precisions)) {
+      for (const valeur of valeurs) {
+        const [op] = /** @type {any[]} */ (planMjMessage(campagne(), { ...message, payload: { ...message.payload, [champ]: valeur } }));
+        assert.equal(op[champ], valeur);
+      }
+    }
+  }
 });
 
 test('fx.attack : la carte reconnaît chacune des cinq issues du contrat', () => {
@@ -358,6 +372,24 @@ const RECEPTION_CARTE = {
   'fx.spell : focalisation, incident mineur': {
     effet: (c) => assert.deepEqual(c.publies.filter(([type]) => type === 'fx'),
       [['fx', { kind: 'spell', levelId: 'rdc', from: { a: 2, b: 2 }, form: 'channel', outcome: 'cast', mishap: 'minor' }]]),
+  },
+  'fx.attack : souffle de feu': {
+    effet: (c) => assert.deepEqual(c.publies.filter(([type]) => type === 'attack').map(([, p]) => [p.weapon, p.element, p.damage]), [['breath', 'fire', 9]]),
+  },
+  'fx.prayer : bénédiction': {
+    effet: (c) => assert.deepEqual(c.publies.filter(([type]) => type === 'fx'),
+      [['fx', { kind: 'prayer', levelId: 'rdc', from: { a: 2, b: 2 }, outcome: 'granted', god: 'sigmar', rite: 'blessing', targets: [{ cell: { a: 3, b: 2 } }] }]]),
+  },
+  'fx.prayer : sans réponse, courroux': {
+    effet: (c) => assert.deepEqual(c.publies.filter(([type]) => type === 'fx'),
+      [['fx', { kind: 'prayer', levelId: 'rdc', from: { a: 2, b: 2 }, outcome: 'unanswered', god: 'ulric', rite: 'miracle', wrath: true }]]),
+  },
+  'fx.trait : régénération': {
+    effet: (c) => assert.deepEqual(c.publies.filter(([type]) => type === 'fx'), [['fx', { kind: 'trait', levelId: 'rdc', from: { a: 3, b: 2 }, trait: 'regeneration' }]]),
+  },
+  'fx.point : ralliement': {
+    effet: (c) => assert.deepEqual(c.publies.filter(([type]) => type === 'fx'),
+      [['fx', { kind: 'point', levelId: 'rdc', from: { a: 2, b: 2 }, point: 'rally', targets: [{ cell: { a: 3, b: 2 } }] }]]),
   },
   'mount.request : demande de remonte': {
     effet: (c) => assert.deepEqual(c.emis('mount.refused').map((m) => m.payload), [{ riderRef: 'pj:c1', mountRef: 'p:h', reason: 'not-adjacent' }],

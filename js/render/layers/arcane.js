@@ -13,8 +13,8 @@ import {
   selectedIdOf,
   tokenPosition,
 } from './tokens.js';
-import { armOf, armPose, chargeHit, chargeIn, endOf, playMishap, sweep } from './arcaneArms.js';
-import { playSpell } from './arcaneMagic.js';
+import { armOf, armPose, chargeHit, chargeIn, endOf, playMishap, playTrait, rift, sweep } from './arcaneArms.js';
+import { playPoint, playPrayer, playSpell } from './arcaneMagic.js';
 import { ArcanePen, TAU, clamp, drawStates, easeOut, hash, hex6, overshoot, smooth, statePose } from './arcaneStates.js';
 
 /**
@@ -134,6 +134,9 @@ function aspectOf(t) {
 const sizeOf = (token) => Math.max(1, token.sizeCells || 1);
 /** @param {Token} token */
 const restLift = (token) => (token.elevation > 0 ? FLYING : 0);
+
+/** Genres de `fx` qui portent un pouvoir : des cases, pas un pion (contrat §9.4 à §9.7). @type {readonly string[]} */
+export const POWER_KINDS = ['spell', 'prayer', 'trait', 'point'];
 
 /** Les effets d'un étage. Un étage de la pile = une scène. */
 export class ArcaneScene {
@@ -855,7 +858,7 @@ export class ArcaneScene {
   /**
    * `weapon`, `move`, `mishap`, `others` : précisions facultatives du contrat §9.3. Absentes ou inconnues, le coup garde
    * son rendu d'origine.
-   * @param {{ from: Cell, to: Cell, outcome: string, damage?: number, weapon?: string, move?: string, mishap?: string, others?: { cell: Cell, damage?: number }[] }} op
+   * @param {{ from: Cell, to: Cell, outcome: string, damage?: number, weapon?: string, element?: string, move?: string, mishap?: string, others?: { cell: Cell, damage?: number }[] }} op
    */
   attack(op) {
     const attacker = this.actorAt(op.from);
@@ -878,7 +881,7 @@ export class ArcaneScene {
       const close = !arm || arm.close === true;
       const charging = op.move === 'charge';
       const sweeping = op.move === 'sweep';
-      const shot = { scene: this, attacker, target, line, end: endOf(line, op.outcome) };
+      const shot = { scene: this, attacker, target, line, end: endOf(line, op.outcome), element: op.element };
       if (close) {
         const reach = charging ? 0.6 : { miss: 0.3, parried: 0.4 }[op.outcome] ?? 0.45;
         if (sweeping) sweep(this, attacker);
@@ -919,11 +922,11 @@ export class ArcaneScene {
   }
 
   /**
-   * Un sort (contrat §9.4). Muet si son auteur n'est pas dessiné, ou si aucune de ses cibles ne l'est : le montrer dirait
+   * Un pouvoir (contrat §9.4 à §9.7) : sort, prière, Trait de créature ou point. Muet si son auteur n'est pas dessiné, ou si aucune de ses cibles ne l'est : le montrer dirait
    * qu'il y a quelqu'un là où la table ne voit rien.
-   * @param {{ from: Cell, targets?: { cell: Cell, damage?: number }[], area?: { cell: Cell, radiusCells: number }, domain?: string, form?: string, outcome?: string, mishap?: string }} op
+   * @param {{ from: Cell, targets?: { cell: Cell, damage?: number }[], area?: { cell: Cell, radiusCells: number }, kind?: string, outcome?: string, wrath?: boolean, trait?: string, point?: string, [field: string]: any }} op
    */
-  spell(op) {
+  power(op) {
     const caster = this.actorAt(op.from);
     if (!caster || !this.sees(this.placeOf(caster))) return;
     const aimed = Array.isArray(op.targets) ? op.targets : [];
@@ -941,7 +944,14 @@ export class ArcaneScene {
       ? { ...this.spotAt({ cellX: cell.a, cellY: cell.b }, 1), radius: this.cellPx * Math.max(0.5, Number(op.area?.radiusCells) || 0), place } : null;
     if (aimed.length && !victims.length && !area) return;
     this.queue([caster, ...victims.map((v) => v.actor)], 600, () => {
-      this.within(this.placeOf(caster), () => playSpell(this, caster, victims, area, op));
+      this.within(this.placeOf(caster), () => {
+        switch (op.kind) {
+          case 'prayer': playPrayer(this, caster, victims, op); break;
+          case 'trait': playTrait(this, caster, victims, op); break;
+          case 'point': playPoint(this, caster, victims, op); break;
+          default: playSpell(this, caster, victims, area, op);
+        }
+      });
     });
   }
 
@@ -1116,7 +1126,7 @@ export class ArcaneScene {
     if (!actor.token.dead) this.motion(actor, 'die', 900);
     actor.deathEnd = DEATH_LIFE + this.queue([actor], 900, () => {
       const { x, y, w } = actor.spot;
-      const color = { fire: '#3a2a22', magic: '#5a3a9a', poison: '#5f8a24' }[cause] ?? BLOOD[1];
+      const color = { fire: '#3a2a22', magic: '#5a3a9a', poison: '#5f8a24', banished: '#5a2a7a' }[cause] ?? BLOOD[1];
       this.stain(x, y, w * (cause === 'dismemberment' ? 1.25 : 0.95), color, 1500);
       switch (cause) {
         case 'fire':
@@ -1130,6 +1140,10 @@ export class ArcaneScene {
           this.cloud(actor.spot, 10, '#241e22', { alpha: 0.5, life: 1600, rise: 0.6 });
           // Toute mort libère une âme (David, 23/12/2026) ; ici, une fois les flammes ouvertes, sinon elles la cachent.
           this.later(950, () => this.soul(actor, living));
+          break;
+        case 'banished':
+          rift(this, actor.spot);
+          this.later(700, () => this.soul(actor, living, '#e07aff'));
           break;
         case 'magic':
           this.gather(actor.spot, 26, '#b58aff', 500);
@@ -1827,11 +1841,12 @@ export class ArcaneLayer {
     });
   }
 
-  /** Sort (contrat §9.4), `fx` de genre `spell`. Un message malformé ne joue rien. @param {any} op @param {{ now: number }} context */
-  playSpell(op, { now }) {
+  /** Pouvoir (contrat §9.4 à §9.7), `fx` d'un genre de `POWER_KINDS`. Un message malformé ne joue rien. @param {any} op @param {{ now: number }} context */
+  playPower(op, { now }) {
     if (!op || !Number.isFinite(op.from?.a) || !Number.isFinite(op.from?.b)) return;
     const scene = this.scenes.get(op.levelId);
-    if (scene) scene.inbox.push({ at: now, run: () => scene.spell(op) });
+    // `tokenId` : l'auteur peut être retiré dans la foulée (scission) ; son effet se joue avant qu'il parte.
+    if (scene) scene.inbox.push({ at: now, tokenId: scene.actorAt(op.from)?.id, run: () => scene.power(op) });
   }
 
   /** Attaque (contrat §9.3). Un message malformé ne joue rien. @param {any} op @param {{ now: number }} context */

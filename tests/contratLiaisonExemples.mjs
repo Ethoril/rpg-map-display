@@ -24,7 +24,7 @@ export const VERSION_LIAISON = 3;
 /** Types émis par l'outil MJ (`from: 'outil-mj'`) et reçus par la carte. */
 export const TYPES_OUTIL_VERS_CARTE = Object.freeze([
   'mj.hello', 'mj.ping', 'mj.snapshot', 'mj.roster', 'mj.engagements', 'mj.turn',
-  'token.add', 'token.state', 'token.remove', 'fx.wound', 'fx.death', 'fx.attack', 'fx.spell',
+  'token.add', 'token.state', 'token.remove', 'fx.wound', 'fx.death', 'fx.attack', 'fx.spell', 'fx.prayer', 'fx.trait', 'fx.point',
   'mount.split', 'mount.request', 'mj.distanceQuery', 'mj.impactQuery', 'mj.impactCancel', 'mj.aura', 'mj.auraEnd'
 ]);
 
@@ -39,12 +39,13 @@ export const MARQUEURS = Object.freeze(['prone', 'stunned', 'unconscious', 'blin
   'entangled', 'ablaze', 'broken', 'poisoned', 'fatigued', 'tainted', 'fear', 'terror', 'frenzy',
   'weakened', 'charmed', 'compelled', 'diseased', 'slowed', 'dazed', 'defenseless']);
 /** Causes de mort (§9.2). */
-export const CAUSES_MORT = Object.freeze(['blood', 'fire', 'magic', 'poison', 'decapitation', 'dismemberment']);
+export const CAUSES_MORT = Object.freeze(['blood', 'fire', 'magic', 'poison', 'decapitation', 'dismemberment', 'banished']);
 /** Issues d'une attaque (§9.3), liste fermée : pas de `fumble`. */
 export const ISSUES_ATTAQUE = Object.freeze(['hit', 'miss', 'critical', 'parried', 'dodged']);
 /** Précisions facultatives de `fx.attack` (§9.3, révision du 23/12/2026), listes fermées. */
 export const PRECISIONS_ATTAQUE = geler({
-  weapon: ['arrow', 'powder', 'thrown', 'bomb', 'net', 'brawl'],
+  weapon: ['arrow', 'powder', 'thrown', 'bomb', 'net', 'brawl', 'breath', 'gaze', 'web', 'vomit', 'howl', 'tentacles'],
+  element: ['fire', 'cold', 'poison', 'corrosion', 'lightning', 'smoke'],
   move: ['charge', 'sweep'],
   mishap: ['fumble', 'explosion'],
 });
@@ -56,6 +57,15 @@ export const PRECISIONS_SORT = geler({
   form: ['channel', 'missile', 'area', 'wall', 'vortex', 'ward', 'boon', 'curse', 'heal', 'teleport', 'summon'],
   mishap: ['minor', 'major'],
 });
+/** Précisions de `fx.prayer` (§9.5), `fx.trait` (§9.6) et `fx.point` (§9.7), listes fermées. */
+export const PRECISIONS_PRIERE = geler({
+  outcome: ['granted', 'unanswered'],
+  god: ['sigmar', 'ulric', 'shallya', 'morr', 'manann', 'myrmidia', 'rhya', 'taal', 'verena', 'ranald', 'handrich', 'solkan', 'stromfels', 'mathlann'],
+  rite: ['blessing', 'miracle'],
+  wrath: [true],
+});
+export const PRECISIONS_TRAIT = geler({ trait: ['regeneration', 'corrosive', 'split', 'phoenix'] });
+export const PRECISIONS_POINT = geler({ point: ['fortune', 'fate', 'momentum', 'momentum-lost', 'rally', 'corruption'] });
 /** Cibles d’un même pouvoir (§9.4) : 24 au plus. */
 export const CIBLES_POUVOIR_MAX = 24;
 export const CAMPS = Object.freeze(['pj', 'allie', 'ennemi', 'neutre']);
@@ -219,6 +229,17 @@ function verifierCibles(o, targets) {
   o.c('payload.targets', new Set(targets.map((/** @type {any} */ row) => row?.ref)).size === targets.length, 'une liste sans ref en double');
 }
 
+/** Charge d'un pouvoir (§9.5 à §9.7) : auteur, précision obligatoire, listes fermées, cibles. @param {string} auteur @param {string} requis @param {Readonly<Record<string, readonly any[]>>} precisions */
+const chargePouvoir = (auteur, requis, precisions) => (/** @type {Record<string, any>} */ p, /** @type {Outils} */ o) => {
+  o.inconnus('payload', p, [auteur, ...Object.keys(precisions), 'targets']);
+  o.c(`payload.${auteur}`, estRef(p[auteur]), 'une ref de pion lié');
+  o.c(`payload.${requis}`, requis in p, 'présent');
+  for (const [champ, valeurs] of Object.entries(precisions)) {
+    if (champ in p) o.c(`payload.${champ}`, valeurs.includes(p[champ]), `une valeur de la liste fermée (${valeurs.join(', ')}), reçu ${JSON.stringify(p[champ])}`);
+  }
+  if ('targets' in p) verifierCibles(o, p.targets);
+};
+
 /** @type {Readonly<Record<string, (p: Record<string, any>, o: Outils) => void>>} */
 const CHARGES = Object.freeze({
   'mj.hello': (p, o) => o.inconnus('payload', p, []),
@@ -279,7 +300,7 @@ const CHARGES = Object.freeze({
     o.c('payload.cause', CAUSES_MORT.includes(p.cause), `une cause du contrat (§9.2), reçu ${JSON.stringify(p.cause)}`);
   },
   'fx.attack': (p, o) => {
-    o.inconnus('payload', p, ['attackerRef', 'targetRef', 'outcome', 'damage', 'weapon', 'move', 'mishap', 'others']);
+    o.inconnus('payload', p, ['attackerRef', 'targetRef', 'outcome', 'damage', 'weapon', 'element', 'move', 'mishap', 'others']);
     o.c('payload.attackerRef', estRef(p.attackerRef), 'une ref de pion lié');
     o.c('payload.targetRef', estRef(p.targetRef), 'une ref de pion lié');
     o.c('payload.outcome', ISSUES_ATTAQUE.includes(p.outcome), `une des cinq issues (${ISSUES_ATTAQUE.join(', ')}, §9.3), reçu ${JSON.stringify(p.outcome)}`);
@@ -303,6 +324,9 @@ const CHARGES = Object.freeze({
     if ('targets' in p) verifierCibles(o, p.targets);
     if ('impactId' in p) o.c('payload.impactId', estQueryId(p.impactId), 'le queryId d’un point d’impact (§9.4)');
   },
+  'fx.prayer': chargePouvoir('casterRef', 'outcome', PRECISIONS_PRIERE),
+  'fx.trait': chargePouvoir('ref', 'trait', PRECISIONS_TRAIT),
+  'fx.point': chargePouvoir('ref', 'point', PRECISIONS_POINT),
   'mount.split': (p, o) => {
     o.inconnus('payload', p, ['riderRef', 'mountRef']);
     o.c('payload.riderRef', estRef(p.riderRef), 'la ref du cavalier');
@@ -508,6 +532,15 @@ export const EXEMPLES = geler(/** @type {Exemple[]} */ ([
     message: deLOutil('fx.spell', { casterRef: 'pj:c1', outcome: 'cast', domain: 'fire', form: 'missile', targets: [{ ref: 'p:o', damage: 6 }] }) },
   { nom: 'fx.spell : focalisation, incident mineur', effet: 'la tablette montre la focalisation et l’incident sur le lanceur (§9.4)',
     message: deLOutil('fx.spell', { casterRef: 'pj:c1', outcome: 'cast', form: 'channel', mishap: 'minor' }) },
+  { nom: 'fx.attack : souffle de feu', effet: 'la tablette montre le cône de flammes (§9.3)',
+    message: deLOutil('fx.attack', { attackerRef: 'p:o', targetRef: 'pj:c1', outcome: 'hit', damage: 9, weapon: 'breath', element: 'fire' }) },
+  { nom: 'fx.prayer : bénédiction', effet: 'la tablette montre la lumière du dieu sur le béni (§9.5)',
+    message: deLOutil('fx.prayer', { casterRef: 'pj:c1', outcome: 'granted', god: 'sigmar', rite: 'blessing', targets: [{ ref: 'p:o' }] }) },
+  { nom: 'fx.prayer : sans réponse, courroux', effet: 'la tablette montre le Courroux sur le prêtre (§9.5)',
+    message: deLOutil('fx.prayer', { casterRef: 'pj:c1', outcome: 'unanswered', god: 'ulric', rite: 'miracle', wrath: true }) },
+  { nom: 'fx.trait : régénération', effet: 'la tablette montre les plaies qui se referment (§9.6)', message: deLOutil('fx.trait', { ref: 'p:o', trait: 'regeneration' }) },
+  { nom: 'fx.point : ralliement', effet: 'la tablette montre l’onde du meneur vers l’allié (§9.7)',
+    message: deLOutil('fx.point', { ref: 'pj:c1', point: 'rally', targets: [{ ref: 'p:o' }] }) },
   { nom: 'mount.request : demande de remonte', effet: 'la carte répond mount.accepted ou mount.refused selon l’adjacence (§8.2)',
     message: deLOutil('mount.request', { riderRef: 'pj:c1', mountRef: 'p:h' }) },
   { nom: 'mount.split : démontage', effet: 'la carte sépare le pion fusionné, la monture reste sur la case (§8.2)',
@@ -565,6 +598,7 @@ export const EXEMPLES_INVALIDES = geler(/** @type {ExempleInvalide[]} */ ([
     message: avec(exemple('fx.attack : coup paré, sans dégâts'), { payload: { attackerRef: 'p:o', targetRef: 'pj:c1', outcome: 'hit', weapon: 'Arc long' } }) },
   { nom: 'fx.spell avec un nom de Vent au lieu du domaine', erreur: 'fx.spell : payload.domain',
     message: avec(exemple('fx.spell : projectile magique'), { payload: { casterRef: 'pj:c1', outcome: 'cast', domain: 'Aqshy' } }) },
+  { nom: 'fx.trait sans trait', erreur: 'fx.trait : payload.trait doit être présent', message: avec(exemple('fx.trait : régénération'), { payload: { ref: 'p:o' } }) },
   { nom: 'niveau de marqueur 1', erreur: 'payload.markerLevels.ablaze doit être un entier ≥ 2',
     message: avec(pnjBlesse, { payload: { ...pnjBlesse.payload, markers: ['ablaze'], markerLevels: { ablaze: 1 } } }) },
   { nom: 'marqueur inconnu', erreur: 'payload.markers[0] doit être un des 23 marqueurs',

@@ -45,6 +45,7 @@ function contexte(traits) {
       traits.push({ op: 'image', ...place(x + (w ?? 0) / 2, y + (h ?? 0) / 2), alpha: ctx.globalAlpha, taille: w, sprite: image.width !== 128 });
     },
     createRadialGradient: () => ({ addColorStop() {} }),
+    createLinearGradient: () => ({ addColorStop() {} }),
     measureText: () => ({ width: 10 }),
   };
   for (const nom of ['beginPath', 'closePath', 'clip', 'fillRect', 'strokeText', 'quadraticCurveTo', 'rect', 'roundRect', 'setLineDash']) ctx[nom] ??= () => {};
@@ -451,7 +452,7 @@ function sortDe(plus, options = {}, autres = []) {
   const b = banc();
   const pions = [pion('pj', 2, 1, { kind: 'pc' }), pion('gob', 7, 1), ...autres];
   b.image(pions, 1000, options);
-  b.arcane.playSpell({ from: { a: 2, b: 1 }, levelId: 'l', outcome: 'cast', targets: [{ cell: { a: 7, b: 1 } }], ...plus }, { now: 1000 });
+  b.arcane.playPower({ kind: 'spell', from: { a: 2, b: 1 }, levelId: 'l', outcome: 'cast', targets: [{ cell: { a: 7, b: 1 } }], ...plus }, { now: 1000 });
   return b.film(pions, 1000, 9000, options);
 }
 const trait = (/** @type {any[]} */ film) => JSON.stringify(film.map((i) => i.traits));
@@ -497,7 +498,7 @@ function trajetApres(op, options = {}) {
   const b = banc();
   const pj = pion('pj', 2, 1, { kind: 'pc' });
   b.image([pj], 1000, options);
-  if (op) b.arcane.playSpell({ from: { a: 2, b: 1 }, levelId: 'l', outcome: 'cast', targets: [{ cell: { a: 2, b: 1 } }], ...op }, { now: 1000 });
+  if (op) b.arcane.playPower({ kind: 'spell', from: { a: 2, b: 1 }, levelId: 'l', outcome: 'cast', targets: [{ cell: { a: 2, b: 1 } }], ...op }, { now: 1000 });
   b.film([pj], 1000, 4000, options);
   const parti = marche(pj, [[2, 1], [3, 1], [4, 1], [5, 1], [6, 1], [7, 1], [8, 1]], 4000);
   const film = b.film([parti], 4000, 12000, options);
@@ -525,10 +526,82 @@ test('invocation : le PNJ qui arrive ensuite sort du cercle, un PJ non', () => {
     const b = banc();
     const pj = pion('pj', 2, 1, { kind: 'pc' });
     b.image([pj], 1000);
-    if (op) b.arcane.playSpell({ from: { a: 2, b: 1 }, levelId: 'l', outcome: 'cast', ...op }, { now: 1000 });
+    if (op) b.arcane.playPower({ kind: 'spell', from: { a: 2, b: 1 }, levelId: 'l', outcome: 'cast', ...op }, { now: 1000 });
     b.film([pj], 1000, 8000);
     return b.film([pj, pion('x', 7, 1, { kind })], 8020, 10000).reduce((n, i) => n + i.traits.length, 0);
   };
   assert.ok(arrivee('npc', { form: 'summon' }) > arrivee('npc', null));
   assert.equal(arrivee('pc', { form: 'summon' }), arrivee('pc', null));
+});
+
+// ── Prières, Traits de créature, points, attaques naturelles (contrat §9.3, §9.5 à §9.7) ───────
+
+const POUVOIRS = [
+  ...['blessing', 'miracle'].map((rite) => ({ kind: 'prayer', outcome: 'granted', god: 'sigmar', rite })),
+  { kind: 'prayer', outcome: 'unanswered', god: 'morr' }, { kind: 'prayer', outcome: 'unanswered', wrath: true }, { kind: 'prayer', outcome: 'granted', rite: 'blessing', wrath: true },
+  ...['regeneration', 'corrosive', 'split', 'phoenix'].map((trait) => ({ kind: 'trait', trait })),
+  ...['fortune', 'fate', 'momentum', 'momentum-lost', 'rally', 'corruption'].map((point) => ({ kind: 'point', point })),
+];
+/** Joue un pouvoir de `pj` (2,1), par défaut vers `gob` (7,1). @param {any} op @param {any} [options] */
+function pouvoirDe(op, options = {}) {
+  const b = banc();
+  const pions = [pion('pj', 2, 1, { kind: 'pc' }), pion('gob', 7, 1)];
+  b.image(pions, 1000, options);
+  if (op) b.arcane.playPower({ from: { a: 2, b: 1 }, levelId: 'l', targets: [{ cell: { a: 7, b: 1 } }], ...op }, { now: 1000 });
+  return b.film(pions, 1000, 9000, options);
+}
+
+test('chaque prière, Trait et point a son dessin, et revient au repos', () => {
+  const films = POUVOIRS.map((op) => [JSON.stringify(op), pouvoirDe(op)]);
+  for (const [nom, film] of /** @type {[string, any[]][]} */ (films)) assert.equal(film[film.length - 1].animationActive, false, nom);
+  assert.equal(new Set([trait(pouvoirDe(null)), ...films.map(([, film]) => trait(/** @type {any[]} */ (film)))]).size, films.length + 1, 'autant de dessins que d’effets');
+  assert.equal(trait(pouvoirDe({ kind: 'point', point: 'toString' })), trait(pouvoirDe(null)), 'point inconnu : rien');
+  assert.equal(trait(pouvoirDe({ kind: 'trait' })), trait(pouvoirDe(null)), 'trait absent : rien');
+});
+
+test('prière, Trait et point : rien si l’auteur ou toutes les cibles ne sont pas vus', () => {
+  for (const op of POUVOIRS) {
+    for (const masqueVu of [masque(0, 4), masque(5, 11)]) {
+      assert.equal(trait(pouvoirDe(op, { masque: masqueVu })), trait(pouvoirDe(null, { masque: masqueVu })), JSON.stringify(op));
+    }
+  }
+});
+
+test('chaque attaque naturelle a son dessin, porte à temps et revient au repos', () => {
+  const NATURELLES = ['breath', 'gaze', 'web', 'vomit', 'howl', 'tentacles'];
+  const jouer = (/** @type {any} */ plus) => {
+    const b = banc();
+    const pions = [pion('pj', 2, 1, { kind: 'pc' }), pion('gob', 5, 1)];
+    b.image(pions, 1000);
+    b.arcane.playAttack({ from: { a: 5, b: 1 }, to: { a: 2, b: 1 }, levelId: 'l', outcome: 'hit', damage: 7, ...plus }, { now: 1000 });
+    return b.film(pions, 1000, 9000);
+  };
+  const films = [jouer({}), ...NATURELLES.map((weapon) => jouer({ weapon })), jouer({ weapon: 'breath', element: 'lightning' })];
+  for (const film of films) {
+    assert.equal(film[film.length - 1].animationActive, false);
+    const impact = film.find((i) => i.textes.includes('7'));
+    assert.ok(impact && impact.now - 1000 <= 1000, `chiffre à ${impact && impact.now - 1000} ms`);
+  }
+  assert.equal(new Set(films.map(trait)).size, films.length);
+  const lignes = (/** @type {any[]} */ film) => film.reduce((n, i) => n + i.traits.filter((/** @type {any} */ t) => t.op === 'stroke').length, 0);
+  assert.ok(lignes(jouer({ weapon: 'breath', element: 'lightning' })) > lignes(jouer({ weapon: 'breath', element: 'fire' })), 'la foudre a ses éclairs');
+});
+
+test('scission : le corps se déchire même si la liaison retire le pion dans la foulée ; démon renvoyé : une mort à part', () => {
+  const suite = (/** @type {boolean} */ joue) => {
+    const b = banc();
+    b.image([pion('gob', 5, 1), pion('pj', 2, 1, { kind: 'pc' })], 1000);
+    if (joue) b.arcane.playPower({ kind: 'trait', trait: 'split', from: { a: 5, b: 1 }, levelId: 'l' }, { now: 1000 });
+    return trait(b.film([pion('pj', 2, 1, { kind: 'pc' })], 1000, 6000));
+  };
+  assert.ok(suite(true) !== suite(false), 'le corps se déchire');
+  const mort = (/** @type {import('../js/render/layers/fx.js').DeathCause} */ cause) => {
+    const b = banc();
+    b.image([pion('gob', 5, 1)], 1000);
+    b.arcane.playFx({ kind: 'death', cause }, { tokenId: 'gob', levelId: 'l', now: 1000 });
+    const film = b.film([pion('gob', 5, 1, { dead: true })], 1000, 9000);
+    return { film: trait(film), faille: film.some((i) => i.traits.some((/** @type {any} */ t) => t.op === 'stroke')) };
+  };
+  assert.deepEqual([mort('banished').faille, mort('poison').faille], [true, false], 'la faille s’ouvre');
+  for (const cause of /** @type {const} */ (['blood', 'magic'])) assert.ok(mort('banished').film !== mort(cause).film, cause);
 });

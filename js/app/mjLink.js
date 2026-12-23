@@ -386,7 +386,9 @@ export function parseEngagements(payload) {
  * Précisions facultatives d'une attaque (contrat §9.3, révision du 23/12/2026), listes fermées : ce que la
  * tablette montre de l'arme, du mouvement et de la maladresse. Une valeur inconnue est lâchée sans refuser le coup.
  */
-const ATTACK_WEAPONS = /** @type {const} */ (['arrow', 'powder', 'thrown', 'bomb', 'net', 'brawl']);
+const ATTACK_WEAPONS = /** @type {const} */ (['arrow', 'powder', 'thrown', 'bomb', 'net', 'brawl', 'breath', 'gaze', 'web', 'vomit', 'howl', 'tentacles']);
+/** Nature d'un souffle. */
+const ATTACK_ELEMENTS = /** @type {const} */ (['fire', 'cold', 'poison', 'corrosion', 'lightning', 'smoke']);
 const ATTACK_MOVES = /** @type {const} */ (['charge', 'sweep']);
 const ATTACK_MISHAPS = /** @type {const} */ (['fumble', 'explosion']);
 /** Au-delà, les autres cibles d'un même coup ne sont plus montrées. */
@@ -395,6 +397,7 @@ const ATTACK_OTHERS_MAX = 12;
 /**
  * @typedef {{
  *   weapon?: typeof ATTACK_WEAPONS[number],
+ *   element?: typeof ATTACK_ELEMENTS[number],
  *   move?: typeof ATTACK_MOVES[number],
  *   mishap?: typeof ATTACK_MISHAPS[number],
  *   others?: { cell: Cell, damage?: number }[],
@@ -407,7 +410,7 @@ const ATTACK_OUTCOMES = /** @type {const} */ (['hit', 'miss', 'critical', 'parri
 /**
  * Pouvoirs montrés à la table (contrat §9.4) : un message de l'outil MJ devient un `fx` du genre indiqué, avec des cases.
  * Chaque champ a sa liste fermée ; une valeur inconnue est lâchée sans refuser le message.
- * @type {Record<string, { kind: PowerFx['kind'], ref: string, fields: Record<string, readonly string[]> }>}
+ * @type {Record<string, { kind: PowerFx['kind'], ref: string, fields: Record<string, readonly (string|boolean)[]> }>}
  */
 export const POWER_FX = {
   'fx.spell': {
@@ -421,6 +424,18 @@ export const POWER_FX = {
       mishap: ['minor', 'major'],
     },
   },
+  'fx.prayer': {
+    kind: 'prayer',
+    ref: 'casterRef',
+    fields: {
+      outcome: ['granted', 'unanswered'],
+      god: ['sigmar', 'ulric', 'shallya', 'morr', 'manann', 'myrmidia', 'rhya', 'taal', 'verena', 'ranald', 'handrich', 'solkan', 'stromfels', 'mathlann'],
+      rite: ['blessing', 'miracle'],
+      wrath: [true],
+    },
+  },
+  'fx.trait': { kind: 'trait', ref: 'ref', fields: { trait: ['regeneration', 'corrosive', 'split', 'phoenix'] } },
+  'fx.point': { kind: 'point', ref: 'ref', fields: { point: ['fortune', 'fate', 'momentum', 'momentum-lost', 'rally', 'corruption'] } },
 };
 /** Cibles montrées d'un même pouvoir. */
 const POWER_TARGETS_MAX = 24;
@@ -428,7 +443,7 @@ const POWER_TARGETS_MAX = 24;
 /**
  * @typedef {{ queryId: string|number, levelId: string, cell: Cell, radiusCells: number }} ImpactAnswered dernier point d'impact validé
  * @typedef {{
- *   kind: 'spell',
+ *   kind: 'spell'|'prayer'|'trait'|'point',
  *   levelId: string, from: Cell, targets?: { cell: Cell, damage?: number }[], area?: { cell: Cell, radiusCells: number },
  *   [field: string]: any,
  * }} PowerFx
@@ -506,6 +521,7 @@ function planAttack(campaign, payload) {
   };
   if (typeof damage === 'number' && Number.isFinite(damage) && damage > 0) op.damage = damage;
   if (ATTACK_WEAPONS.includes(payload.weapon)) op.weapon = payload.weapon;
+  if (ATTACK_ELEMENTS.includes(payload.element)) op.element = payload.element;
   if (ATTACK_MOVES.includes(payload.move)) op.move = payload.move;
   if (ATTACK_MISHAPS.includes(payload.mishap)) op.mishap = payload.mishap;
   // ⛔ Un pion caché n'entre jamais dans la liste : elle part telle quelle vers la tablette.
@@ -553,7 +569,7 @@ export function planMjMessage(campaign, message, version = MJ_LINK_VERSION, impa
         : null;
       return fx && token ? [{ op: 'fx', tokenId: token.id, hidden: token.hidden === true, fx }] : [];
     }
-    case 'fx.spell':
+    case 'fx.spell': case 'fx.prayer': case 'fx.trait': case 'fx.point':
       return planPower(campaign, message.type, payload, impact);
     case 'fx.attack':
       // Attaque (contrat §9.3) : effet éphémère, la carte résout les deux `ref` en cases avant de
