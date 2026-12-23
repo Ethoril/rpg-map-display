@@ -1,7 +1,7 @@
 # Cadrage et passation : rendu « Arcane » de la vue joueurs (23/12/2026)
 
-> **État au 23/12/2026** : **lot 1 codé** (branche `claude/project-thread-99gd8p`), pas en ligne : il attend
-> l'essai sur la tablette et l'accord de David. Le lot 2 reste à cadrer.
+> **État au 23/12/2026** : **lot 1 en ligne** (`93d0f64`, accord de David) ; l'essai sur la tablette reste à
+> faire. Le lot 2 reste à cadrer.
 
 ## Demande et choix de David
 
@@ -100,6 +100,8 @@ locale de `CLAUDE.md`, puis demande de fusion et porte complète sur GitHub.
 - Soin et « 0 Blessure » : pions des joueurs seulement, la table ne connaît pas les PV des PNJ.
 - Marche : 381 ms par case, mais un trajet long est pressé pour tenir en 4,5 s (jamais plus vite que le MJ).
 - Attaque à distance : un trait de lumière relie les deux pions, le corps à corps garde l'élan.
+- Mort puis retrait : le pion retiré par le MJ reste dessiné jusqu'à la fin de sa mort (`DEATH_LIFE`), puis se
+  défait. Caché ou hors de vue, il part tout de suite.
 - Un pion découvert (porte ouverte, joueur qui avance) arrive en simple fondu : il était déjà là.
 
 ### Mesure sur un poste sans carte graphique (23/12), 12 pions, écran de la tablette
