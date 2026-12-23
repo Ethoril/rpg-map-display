@@ -28,6 +28,8 @@ export const SITE_MANIFEST = Object.freeze({
     // fermer que depuis l'appareil réel.
     'diag.html',
     'attributions.html',
+    // Démonstration des effets pour les joueurs : publiée, liée depuis aucune page (23/12/2026).
+    'demo.html',
     'firebase-config.js',
     // Tête de cheval du pion monté (chantier C-9). Hors de `assets/icons/status/`, qui fait
     // autorité sur les 14 marqueurs : sans cette ligne, Pages servirait une 404 sur le cheval.
@@ -37,6 +39,7 @@ export const SITE_MANIFEST = Object.freeze({
     'js/app/gm.js',
     'js/app/player.js',
     'js/app/diag.js',
+    'js/app/demo.js',
     // Aucun module ne l'importe : `docs/SONDE-LATENCE.md` le fait charger à la main depuis la
     // console de la vraie fenêtre MJ. Sans cette entrée, la ligne rendait une 404 sur Pages
     // (audit du 22/09, D11 — même famille que E-15).
@@ -51,6 +54,8 @@ export const SITE_MANIFEST = Object.freeze({
     // Cerclages des médaillons des pions liés (lot P2, dont les cinq cerclages de PJ `pj-<nom>`) : sans cette ligne, Pages servirait une
     // 404 et les pions liés resteraient au disque simple.
     Object.freeze({ source: 'assets/medaillons', extension: '.webp' }),
+    // Portraits et salle de `demo.html`.
+    Object.freeze({ source: 'assets/demo', extension: '.webp' }),
   ]),
   generatedFiles: Object.freeze([
     'maps/catalog.json',
