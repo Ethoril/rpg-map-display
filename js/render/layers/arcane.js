@@ -61,6 +61,7 @@ import { ArcanePen, TAU, clamp, drawStates, easeOut, hash, hex6, overshoot, smoo
  * @property {{ token: Token, until: number }|null} old aspect encore montré pendant un effet
  * @property {{ from: number, t0: number }} lift hauteur au repos avant le dernier changement d'élévation
  * @property {number} deathAt dernière mort jouée
+ * @property {number} deathEnd fin de cette mort : retiré avant, le pion reste dessiné jusque-là
  *
  * @typedef {{ kind: 'dissolve'|'floor'|'saddle'|'mount', id: string, token: Token, sprite: Sprite, spot: Spot, place: Place, t0: number, life: number, to?: Spot, shade: boolean }} Ghost
  * @typedef {{ x: number, y: number, vx: number, vy: number, gravity: number, drag: number, delay: number, life: number, r0: number, r1: number, alpha: number, color: string, add: boolean, t0: number, place: Place|null }} Grain
@@ -77,6 +78,8 @@ const LATE = 2000 * PLAYER_FX_PACE;
 const EVENT_LIFE_MS = 2000;
 /** Délai laissé à l'effet de mort de l'outil MJ avant de jouer une mort sans cause. */
 const DEATH_GRACE = 600 * PLAYER_FX_PACE;
+/** Durée de la plus longue mort, du premier coup à l'âme envolée : le feu, puis l'âme (950 + 1300). */
+const DEATH_LIFE = 2300;
 /** La tache de sang s'estompe en 90 s réelles, comme sur l'écran du MJ. */
 const STAIN_LIFE = 90_000 * PLAYER_FX_PACE;
 const LABEL_LIFE = PLAYER_DAMAGE_MS * PLAYER_FX_PACE;
@@ -162,7 +165,7 @@ class ArcaneScene {
     this.place = null;
     /** @type {{ at: number, place: Place|null, run: () => void }[]} */
     this.tasks = [];
-    /** Événements reçus depuis la dernière image, datés à l'horloge LOCALE. @type {{ at: number, run: () => void }[]} */
+    /** Événements reçus depuis la dernière image, datés à l'horloge LOCALE. @type {{ at: number, tokenId?: string, run: () => void }[]} */
     this.inbox = [];
     /** @type {Ghost[]} */
     this.ghosts = [];
@@ -496,7 +499,7 @@ class ArcaneScene {
   /**
    * Réserve les pions d'un effet : il attend celui d'avant, une seconde réelle au plus, puis le recouvre.
    * Deux pions différents jouent en même temps.
-   * @param {Actor[]} actors @param {number} length @param {() => void} run
+   * @param {Actor[]} actors @param {number} length @param {() => void} run @returns {number} début de l'effet
    */
   queue(actors, length, run) {
     const start = Math.min(this.t + MAX_WAIT, Math.max(this.t, ...actors.map((a) => a.busyUntil)));
@@ -505,6 +508,7 @@ class ArcaneScene {
       if (start <= this.t) run();
       else this.later(start - this.t, run);
     });
+    return start;
   }
 
   // ── Une image ────────────────────────────────────────────────────────────────────────────────
@@ -518,7 +522,9 @@ class ArcaneScene {
     const seen = new Set(entries.map((e) => e.token.id));
     if (!this.fresh) {
       for (const actor of [...this.actors.values()]) {
-        if (!seen.has(actor.id)) this.vanish(actor, entries, everyone);
+        if (seen.has(actor.id)) continue;
+        if (this.dying(actor, everyone)) seen.add(actor.id);
+        else this.vanish(actor, entries, everyone);
       }
     }
     for (const id of this.actors.keys()) {
@@ -543,11 +549,31 @@ class ArcaneScene {
       const added = {
         id: token.id, token, shade, shown: this.fresh, spot: this.spotOf(token), cell: { ...token.cell },
         since: new Map(markers.map((id) => [id, -Infinity])), motions: new Map(), busyUntil: 0, old: null,
-        lift: { from: restLift(token), t0: -Infinity }, deathAt: -Infinity,
+        lift: { from: restLift(token), t0: -Infinity }, deathAt: -Infinity, deathEnd: -Infinity,
       };
       this.actors.set(token.id, added);
       this.ghosts = this.ghosts.filter((g) => g.id !== token.id);
     }
+  }
+
+  /**
+   * Le pion a quitté la table pendant sa mort : il reste à l'écran jusqu'au bout. Seulement s'il est
+   * retiré pour de bon ; caché, sorti de la vue ou changé d'étage, il part tout de suite.
+   * @param {Actor} actor @param {readonly Token[]} everyone
+   */
+  dying(actor, everyone) {
+    if (!actor.shown || this.layer.reduced || everyone.some((t) => t.id === actor.id)) return false;
+    // Mort et retrait arrivés entre deux images : la mort n'a pas encore été jouée.
+    const pending = this.inbox.filter((e) => e.tokenId === actor.id);
+    if (pending.length) {
+      this.inbox = this.inbox.filter((e) => e.tokenId !== actor.id);
+      for (const event of pending) if (this.layer.now - event.at < EVENT_LIFE_MS) event.run();
+      if (this.t < actor.deathEnd && !actor.token.dead) {
+        actor.old = { token: actor.token, until: this.t + MAX_WAIT };
+        actor.token = { ...actor.token, dead: true };
+      }
+    }
+    return this.t < actor.deathEnd;
   }
 
   /**
@@ -900,10 +926,12 @@ class ArcaneScene {
     if (this.t - actor.deathAt > 3000 * PLAYER_FX_PACE) {
       actor.old = { token: before, until: this.t + MAX_WAIT };
       this.motion(actor, 'die', 900);
+      actor.deathEnd = this.t + DEATH_LIFE;
       // L'outil MJ envoie d'ordinaire la cause juste avant ou juste après ; sinon, une mort sobre.
       this.within(this.placeOf(actor), () => this.later(DEATH_GRACE, () => {
         if (this.t - actor.deathAt > 3000 * PLAYER_FX_PACE && actor.token.dead) {
           actor.deathAt = this.t;
+          actor.deathEnd = this.t + DEATH_LIFE;
           this.soul(actor, before);
         }
       }));
@@ -915,7 +943,7 @@ class ArcaneScene {
     const living = actor.token.dead ? actor.old?.token ?? { ...actor.token, dead: false } : actor.token;
     actor.deathAt = this.t;
     if (!actor.token.dead) this.motion(actor, 'die', 900);
-    this.queue([actor], 900, () => {
+    actor.deathEnd = DEATH_LIFE + this.queue([actor], 900, () => {
       const { x, y, w } = actor.spot;
       const color = { fire: '#3a2a22', magic: '#5a3a9a', poison: '#5f8a24' }[cause] ?? BLOOD[1];
       this.stain(x, y, w * (cause === 'dismemberment' ? 1.25 : 0.95), color, 1500);
@@ -978,6 +1006,7 @@ class ArcaneScene {
   /** @param {Actor} actor @param {Token} before */
   revive(actor, before) {
     actor.deathAt = -Infinity;
+    actor.deathEnd = -Infinity;
     if (this.layer.reduced) return;
     actor.old = { token: before, until: this.t + MAX_WAIT };
     this.within(this.placeOf(actor), () => {
@@ -1504,6 +1533,8 @@ class ArcaneScene {
     /** @type {number[]} */
     const waits = this.labels.map((l) => (LABEL_LIFE - 200 - (this.t - l.t0)) / PLAYER_FX_PACE);
     if (this.stains.length) waits.push(1000);
+    // Un mort retiré attend, immobile, la fin de sa mort : l'image d'après le défait.
+    for (const actor of this.actors.values()) if (this.t < actor.deathEnd) waits.push((actor.deathEnd - this.t) / PLAYER_FX_PACE);
     return waits.length ? Math.max(16, Math.min(...waits)) : null;
   }
 }
@@ -1608,6 +1639,7 @@ export class ArcaneLayer {
     if (!scene) return;
     scene.inbox.push({
       at: now,
+      tokenId,
       run: () => {
         const actor = scene.actors.get(tokenId);
         if (!actor || !scene.sees(scene.placeOf(actor))) return;
@@ -1673,6 +1705,10 @@ export class ArcaneLayer {
       if (!actor.shown && !scene.fresh) scene.enter(actor);
       actor.shown = true;
       drawn.push(actor);
+    }
+    // Retirés pendant leur mort : toujours là, à leur dernière place, tant que la table la voit.
+    for (const actor of scene.actors.values()) {
+      if (!entries.some((e) => e.token.id === actor.id) && scene.sees(scene.placeOf(actor))) drawn.push(actor);
     }
     // Les morts dessous, ceux qui marchent dessus, puis du haut vers le bas de l'écran.
     drawn.sort((a, b) => Number(Boolean(b.token.dead)) - Number(Boolean(a.token.dead)) ||
