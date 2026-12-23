@@ -183,6 +183,11 @@ rpg-map-display/                  racine du dépôt — les deux postes de déve
 │   │                                  ⚠ éphémères, ne lisent PAS l'état de campagne pour décider
 │   │                                  quoi jouer, jamais persistés ; âge compté depuis la réception
 │   │                                  LOCALE ; sur les pions, SOUS le fog
+│   │                                  (vue MJ depuis le rendu Arcane ; `parseFx` sert aux deux vues)
+│   │       ├─ arcane.js          [Arcane] pions flottants et effets de la vue JOUEURS (23/12/2026) —
+│   │                                  ⛔ vue joueurs SEULE, présentation seule : ni store, ni réseau ;
+│   │                                  rien ne se dessine hors des cases vues ; aucune image au repos
+│   │       ├─ arcaneStates.js    [Arcane] pinceaux partagés et marques des 16 états d'arcane.js
 │   │       ├─ fogLayer.js        [2]  masque + trois états de rendu
 │   │       ├─ templates.js       [2]  gabarits de zone d'effet
 │   │       ├─ engagements.js     [L5] traits d'engagement du contrat de liaison §10, et halo
@@ -369,6 +374,7 @@ rpg-map-display/                  racine du dépôt — les deux postes de déve
 │   ├─ preparePions.test.mjs      [I-7] pack de pions : chemins opaques de la carte, vignettes, passes incrémentales
 │   ├─ publicationPacks.test.mjs  [I-8] cartes en ligne : plan, ordre envoi → catalogue → retrait, retrait sans confirmation refusé
 │   ├─ preparePublication.spec.mjs [I-8] onglet « Publication » de l'outil : cases, jauge, confirmation du retrait
+│   ├─ arcane.test.mjs            [Arcane] rendu joueurs : rien de caché révélé, repos sans image, rythme, enchaînements, reprise sans effet
 │   ├─ drawings.test.mjs         [G-8] dessin du MJ : simplification, schéma, store, drawing.*, aller-retour Firestore, gomme
 │   ├─ drawings.spec.mjs         [G-8] e2e MJ + tablette : publié au relâcher, caché par le fog, gomme, Tout effacer, F5
 │   ├─ marqueursOmbre.test.mjs    [O0] sept marqueurs de L'Ombre du Seigneur Démon (afflictions du livre de base p. 41-42) : ids, libellés, catégories, icônes et exemples du contrat §5

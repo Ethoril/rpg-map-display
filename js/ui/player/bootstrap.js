@@ -13,7 +13,7 @@ import {
 } from '../../input/tokenHit.js';
 import { boutonsPorte } from '../../render/layers/portals.js';
 import { boutonLiaison } from '../../render/layers/links.js';
-import { TOKEN_MOVE_STEP_MS } from '../../render/layers/tokens.js';
+import { playerMoveStepMs } from '../../render/layers/tokens.js';
 
 /**
  * Teste si un point en unités carte se trouve dans un rectangle en unités carte.
@@ -48,7 +48,7 @@ function isAnyTokenMoveAnimating(tokens, levelId, now) {
     if (!path || path.length < 2) continue;
     const last = path[path.length - 1];
     if (last.a !== token.cell.a || last.b !== token.cell.b) continue;
-    if (now - token.move.startedAt < (path.length - 1) * TOKEN_MOVE_STEP_MS) {
+    if (now - token.move.startedAt < (path.length - 1) * playerMoveStepMs(path.length - 1)) {
       return true;
     }
   }

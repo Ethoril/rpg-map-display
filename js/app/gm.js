@@ -1419,7 +1419,8 @@ export async function bootstrapGMApp(options = {}) {
       },
       fx: () => {
         if (isCutoutFloor && !cutoutDrawable) return;
-        const result = fxLayer.render(targetCtx, floorGrid, floorLevel, {
+        // ⚠ `stage.context` : la couche `fog` vient de déposer l'étage découpé, un dessin dans sa toile se perdrait.
+        const result = fxLayer.render(stage.context, floorGrid, floorLevel, {
           tokens: allTokens,
           now: Date.now(),
           requestRender,

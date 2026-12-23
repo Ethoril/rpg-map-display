@@ -16,14 +16,15 @@ import { GridLayer } from '../render/layers/gridLayer.js';
 import { LightLayer } from '../render/layers/light.js';
 import { MoveZoneLayer } from '../render/layers/moveZone.js';
 import { MovePlanLayer } from '../render/layers/movePlan.js';
-import { TokensLayer } from '../render/layers/tokens.js';
+import { TokensLayer, playerMoveStepMs } from '../render/layers/tokens.js';
 import { FogLayer } from '../render/layers/fogLayer.js';
 import { PortalsLayer } from '../render/layers/portals.js';
 import { LinksLayer } from '../render/layers/links.js';
 import { DrawingsLayer } from '../render/layers/drawings.js';
 import { TemplatesLayer, resolveAttachedTemplates, obscuringZones, obscuringZoneRim, tokenObscurity } from '../render/layers/templates.js';
 import { PingsLayer } from '../render/layers/pings.js';
-import { FxLayer, parseFx, prefersReducedMotion, shouldPlayFx } from '../render/layers/fx.js';
+import { ArcaneLayer } from '../render/layers/arcane.js';
+import { parseFx, prefersReducedMotion, shouldPlayFx } from '../render/layers/fx.js';
 import { decodeFogPng, getOrExtractMaskAlpha, isCellVisibleInMask } from '../vision/fog.js';
 import { createPlayerLevelSelector } from '../ui/player/levelSelector.js';
 import { createSelectionStrip } from '../ui/player/selectionStrip.js';
@@ -369,8 +370,6 @@ export async function bootstrapPlayerApp(options = {}) {
    */
   let templateDragPreview = null;
   const pingsLayer = new PingsLayer();
-  /** Effets de blessure et de mort (contrat §9) : éphémères, `at` posé à la réception locale. */
-  const fxLayer = new FxLayer();
   /**
    * Ping courant. ⛔ `at` est posé à la **réception locale**, jamais lu de `event.at` : c'est le
    * poste où la règle compte le plus, la tablette de ce projet ayant été mesurée 5,3 s en avance.
@@ -378,7 +377,18 @@ export async function bootstrapPlayerApp(options = {}) {
    * @type {{levelId: string, mapPos: {x: number, y: number}, at: number, fromGm?: boolean}|null}
    */
   let currentPing = null;
-  const tokensLayer = new TokensLayer({ invalidate: requestRender, resolveUrl: resoudreUrl });
+  const tokensLayer = new TokensLayer({
+    invalidate: () => {
+      arcaneLayer.refreshSprites();
+      requestRender();
+    },
+    resolveUrl: resoudreUrl,
+  });
+  /**
+   * Rendu Arcane (23/12/2026) : pions en relief et effets, vue joueurs seule. Il remplace ici le dessin
+   * de `TokensLayer` et `FxLayer`, qui restent ceux du MJ. Éphémère : ni store, ni réseau.
+   */
+  const arcaneLayer = new ArcaneLayer({ tokensLayer, requestRender });
   const fogLayer = new FogLayer();
   // Pile d'étages empilés (Chantier C) : mécanique commune aux deux vues, `stackView.js`.
   const {
@@ -749,6 +759,12 @@ export async function bootstrapPlayerApp(options = {}) {
     videoBackdrop.place(camera, etendue.width, etendue.height, stage.width, stage.height);
     let animationActive = false;
     let tokensAnimating = false;
+    arcaneLayer.beginFrame({
+      now: Date.now(),
+      zoom: camera.zoom,
+      resolution: stage.resolution,
+      reducedMotion: prefersReducedMotion(),
+    });
     layerDurations.background = 0;
     layerDurations.grid = 0;
     layerDurations.light = 0;
@@ -937,11 +953,13 @@ export async function bootstrapPlayerApp(options = {}) {
         const posees = resolveAttachedTemplates(
           state.campaign?.templates ?? [], campaignTokens, floorGrid, Date.now(),
           (token, template) => visibleALaTable(token, floorLevel, floorMaskAlpha, floorOmbres) ||
-            (Boolean(template.obscures) && floorOmbres.has(token.id) && bordVu(template.id))
+            (Boolean(template.obscures) && floorOmbres.has(token.id) && bordVu(template.id)),
+          playerMoveStepMs
         );
         templatesLayer.render(
           targetCtx, floorGrid, floorLevel,
-          withTemplatePreview(posees, templateDragPreview), true, camera.zoom
+          withTemplatePreview(posees, templateDragPreview), true, camera.zoom,
+          arcaneLayer.zoneStyle(floorLevel, floorGrid, posees)
         );
         layerDurations.templates += (typeof performance !== 'undefined' ? performance.now() : Date.now()) - lStart;
       },
@@ -956,9 +974,10 @@ export async function bootstrapPlayerApp(options = {}) {
                 (t) => t.levelId !== floorLevel.id || !isTokenOccludedAbove(0, t, floorGrid, stack, floorExtent)
               )
             : campaignTokens;
-        const result = tokensLayer.render(
+        const result = arcaneLayer.render(
           targetCtx,
           floorGrid,
+          floorLevel,
           floorTokens,
           state.selectedTokenId,
           {
@@ -972,9 +991,12 @@ export async function bootstrapPlayerApp(options = {}) {
             now: Date.now(),
             zoom: camera.zoom,
             resolution: stage.resolution,
+            everyone: campaignTokens,
+            turnTokenId: store.getTurn()?.tokenId ?? null,
+            context: `${floorIndex}|${roofed}`,
           }
         );
-        tokensAnimating ||= result.animationActive;
+        tokensAnimating ||= result.moving;
         animationActive ||= result.animationActive;
         layerDurations.tokens += (typeof performance !== 'undefined' ? performance.now() : Date.now()) - lStart;
       },
@@ -1010,17 +1032,8 @@ export async function bootstrapPlayerApp(options = {}) {
       },
       fx: () => {
         if (isCutoutFloor && !cutoutDrawable) return;
-        const result = fxLayer.render(targetCtx, floorGrid, floorLevel, {
-          tokens: campaignTokens,
-          now: Date.now(),
-          requestRender,
-          role: 'players',
-          visibleCanvas: getPlayerVisibleCanvas(floorLevel),
-          activeLevelWidthCells: floorLevel.widthCells,
-          activeLevelHeightCells: floorLevel.heightCells,
-          visionPublished: store.getSessionVision(floorLevel.id) !== null,
-        });
-        animationActive ||= result.animationActive;
+        // ⚠ `stage.context`, pas `targetCtx` : l'étage découpé vient d'être déposé par la couche `fog`.
+        arcaneLayer.renderLabels(stage.context, floorLevel);
       },
       feedback: () => {
         if (!isTop) return;
@@ -1095,6 +1108,7 @@ export async function bootstrapPlayerApp(options = {}) {
           ping: currentPing,
           now: Date.now(),
           zoom: camera.zoom,
+          style: arcaneLayer.pingStyle(),
           edge: currentPing?.fromGm ? { camera, top: levelTabsMount?.offsetHeight ?? 0, strip: strip?.width ? strip : undefined } : undefined,
         });
         animationActive ||= result.animationActive;
@@ -1565,11 +1579,12 @@ export async function bootstrapPlayerApp(options = {}) {
       // Effets de blessure et de mort (contrat §9) : éphémères, hors `applyNetworkEvent`, jamais
       // rejoués. Un pion caché ou inconnu ne joue rien sur la tablette.
       if (event.type === 'fx') {
+        if (event.recovered) return;
         const p = /** @type {any} */ (event.payload) || {};
         const fx = parseFx(p.kind, p);
         const token = typeof p.tokenId === 'string' ? store.getRenderSnapshot().campaign?.tokens.find((t) => t.id === p.tokenId) : null;
         if (fx && token && shouldPlayFx(token, true)) {
-          fxLayer.play(fx, { tokenId: token.id, now: Date.now(), reducedMotion: prefersReducedMotion() });
+          arcaneLayer.playFx(fx, { tokenId: token.id, levelId: token.levelId, now: Date.now() });
           requestRender();
         }
         return;
@@ -1579,7 +1594,8 @@ export async function bootstrapPlayerApp(options = {}) {
       // ci-dessus. Aucun test de visibilité ici : la liaison ne publie l'attaque que si aucune
       // des deux extrémités n'est cachée, et la couche reteste les DEUX cases à chaque image.
       if (event.type === 'attack') {
-        fxLayer.playAttack(/** @type {any} */ (event.payload), { now: Date.now(), reducedMotion: prefersReducedMotion() });
+        if (event.recovered) return;
+        arcaneLayer.playAttack(event.payload, { now: Date.now() });
         requestRender();
         return;
       }
@@ -1592,6 +1608,10 @@ export async function bootstrapPlayerApp(options = {}) {
       // partagé par les deux vues, et le MJ, lui, doit continuer de l'appliquer.
       if (event.type === 'level.select') return;
 
+      // Rejeu après coupure, scène ou étage remplacé : l'écran suivant sert de référence, sans effet.
+      if (event.recovered || ['scene.load', 'level.add', 'level.replace', 'level.grid', 'level.variant'].includes(event.type)) {
+        arcaneLayer.reset();
+      }
       applyingRemote = true;
       try {
         applyNetworkEvent(event);
@@ -1622,6 +1642,7 @@ export async function bootstrapPlayerApp(options = {}) {
           // MJ : le découplage tiendrait pendant la séance et se déferait au premier F5.
           // `restoreFromSnapshot` retombe sur le premier étage si l'identifiant mémorisé ne
           // désigne plus rien — un étage supprimé entre deux séances, par exemple.
+          arcaneLayer.reset();
           store.restoreFromSnapshot(snapshot, {
             sessionId,
             activeLevelId: lireEtageMemorise() ?? undefined,
@@ -1712,6 +1733,7 @@ export async function bootstrapPlayerApp(options = {}) {
           if (snapshot && (snapshot.campaign || snapshot.levels)) {
             // ⛔ L'étage de la TABLE, comme au démarrage (audit du 22/09, A3) : l'instantané
             // porte celui du MJ, et le relire tel quel faisait basculer l'écran des joueurs.
+            arcaneLayer.reset();
             store.restoreFromSnapshot(snapshot, {
               sessionId,
               activeLevelId: lireEtageMemorise() ?? undefined,
@@ -1881,6 +1903,7 @@ export async function bootstrapPlayerApp(options = {}) {
     videoBackdrop.detach();
     frameProbe.stop();
     transport?.disconnect();
+    arcaneLayer.destroy();
     networkStatus.remove();
   };
 
@@ -1893,6 +1916,7 @@ export async function bootstrapPlayerApp(options = {}) {
     pointerInput: playerControls.pointerInput,
     backgroundLayer,
     tokensLayer,
+    arcaneLayer,
     getPlayerVisibleCanvas,
     getPlayerExploredCanvas,
     transport,

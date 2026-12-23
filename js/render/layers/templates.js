@@ -13,10 +13,11 @@ import { tokenPosition } from './tokens.js';
  * @param {import('../../core/types.js').Token} token
  * @param {import('../../grid/GridAdapter.js').GridAdapter} grid Grille de l'étage du pion
  * @param {number} now
+ * @param {(steps: number) => number} [stepMs] pas de marche de l'écran (`tokenPosition`)
  * @returns {import('../../core/types.js').MapPoint}
  */
-export function attachedTemplateOrigin(token, grid, now) {
-  const position = tokenPosition(token, now);
+export function attachedTemplateOrigin(token, grid, now, stepMs) {
+  const position = tokenPosition(token, now, stepMs);
   const bounds = grid.cellBounds(position, Math.max(1, token.sizeCells || 1));
   return { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
 }
@@ -43,9 +44,10 @@ export function attachedTemplateOrigin(token, grid, now) {
  * @param {number} now
  * @param {(token: import('../../core/types.js').Token, template: import('../../core/types.js').Template) => boolean} [isTokenShown]
  *   Reçoit aussi le gabarit : une zone de ténèbres se montre même quand son porteur est caché dedans.
+ * @param {(steps: number) => number} [stepMs] pas de marche de l'écran : la zone suit le pion au même pas
  * @returns {import('../../core/types.js').Template[]}
  */
-export function resolveAttachedTemplates(templates, tokens, grid, now, isTokenShown) {
+export function resolveAttachedTemplates(templates, tokens, grid, now, isTokenShown, stepMs) {
   if (!Array.isArray(templates) || !templates.some((t) => t?.attachedTo)) return templates;
   /** @type {import('../../core/types.js').Template[]} */
   const resolved = [];
@@ -57,7 +59,7 @@ export function resolveAttachedTemplates(templates, tokens, grid, now, isTokenSh
     const token = (tokens ?? []).find((t) => t.id === template.attachedTo);
     if (!token?.cell) continue;
     if (isTokenShown && !isTokenShown(token, template)) continue;
-    resolved.push({ ...template, levelId: token.levelId, origin: attachedTemplateOrigin(token, grid, now) });
+    resolved.push({ ...template, levelId: token.levelId, origin: attachedTemplateOrigin(token, grid, now, stepMs) });
   }
   return resolved;
 }
@@ -214,6 +216,16 @@ function getLevelObstacleSegments(level, grid) {
 }
 
 /**
+ * Habillage des zones côté joueurs. `opening` : part du rayon déjà ouverte, de 0 à 1. `circle` peint un
+ * cercle centré sur l'origine du gabarit, dans la découpe des murs.
+ *
+ * @typedef {{
+ *   opening: (template: import('../../core/types.js').Template) => number,
+ *   circle: (ctx: CanvasRenderingContext2D, template: import('../../core/types.js').Template, radiusPx: number, cellPx: number) => void,
+ * }} ZoneStyle
+ */
+
+/**
  * Couche d'affichage des gabarits de zone d'effet (L-10).
  * Rendu continu de la forme réelle (cercle, cône) découpée par les murs via sweep.
  */
@@ -293,9 +305,10 @@ export class TemplatesLayer {
    *   (`findHitTemplate`). ⛔ Pas le zoom du contexte (audit du 22/09, E6) : `ctx.getTransform()`
    *   inclut la résolution de la scène (jusqu'à 1,5 sur la tablette), et la poignée se dessinait
    *   1,5 fois plus petite que la zone qui réagit au doigt.
+   * @param {ZoneStyle|null} [style] Habillage de la vue joueurs (rendu Arcane) ; absent, rendu d'origine
    * @returns {number} Nombre de gabarits rendus
    */
-  render(ctx, grid, level, templates, isPlayerView = false, cameraZoom) {
+  render(ctx, grid, level, templates, isPlayerView = false, cameraZoom, style = null) {
     if (!ctx || !grid || !level || !Array.isArray(templates) || templates.length === 0) {
       return 0;
     }
@@ -341,7 +354,8 @@ export class TemplatesLayer {
       }
 
       const origin = template.origin;
-      const radiusPx = (template.radiusCells || 1) * cellPx;
+      const fullRadiusPx = (template.radiusCells || 1) * cellPx;
+      const radiusPx = fullRadiusPx * (style ? style.opening(template) : 1);
       const color = template.color || '#ef4444';
       const shape = template.shape || 'circle';
       // Absence de `widthCells` = 1 : les gabarits d'avant UX-06 ne le portent pas.
@@ -356,7 +370,7 @@ export class TemplatesLayer {
       // l'arrête. Pour une ligne, ce point est un coin du rectangle, à `hypot(longueur, demi-
       // largeur)` : une ligne de 4 cases sur 3 de large perdrait ses deux coins avant. Élargir
       // le disque ne fait rien fuir, c'est la forme tracée ensuite qui borne la peinture.
-      const sweepRadiusPx = shape === 'line' ? Math.hypot(radiusPx, halfWidthPx) : radiusPx;
+      const sweepRadiusPx = shape === 'line' ? Math.hypot(fullRadiusPx, halfWidthPx) : fullRadiusPx;
       const cle = `${template.id}|${origin.x},${origin.y}|${sweepRadiusPx}`;
       clesVues.add(cle);
       let sweepPoly = this._polygones.get(cle);
@@ -406,19 +420,23 @@ export class TemplatesLayer {
         ctx.closePath();
       }
 
-      ctx.fillStyle = color;
-      ctx.globalAlpha = 0.35;
-      ctx.fill();
+      if (style && shape === 'circle') {
+        style.circle(ctx, template, radiusPx, cellPx);
+      } else {
+        ctx.fillStyle = color;
+        ctx.globalAlpha = 0.35;
+        ctx.fill();
 
-      ctx.lineWidth = 2 / zoom;
-      ctx.strokeStyle = color;
-      ctx.globalAlpha = 0.85;
-      ctx.stroke();
+        ctx.lineWidth = 2 / zoom;
+        ctx.strokeStyle = color;
+        ctx.globalAlpha = 0.85;
+        ctx.stroke();
+      }
 
       ctx.restore();
 
       // 3. Poignée de pointe (cône) ou de centre (cercle) en pixels écran divisés par le zoom
-      const handleRadiusMap = getTemplateHandleRadiusMap(radiusPx, zoom);
+      const handleRadiusMap = getTemplateHandleRadiusMap(fullRadiusPx, zoom);
       ctx.save();
       ctx.beginPath();
       ctx.arc(origin.x, origin.y, handleRadiusMap, 0, 2 * Math.PI);

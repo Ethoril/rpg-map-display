@@ -1487,7 +1487,7 @@ test.describe('G-7 — zones attachées à un pion', () => {
 
 /**
  * G-7, lot 2 — ténèbres. Observé : les pions que la couche de dessin de la TABLETTE dessine
- * (`TokensLayer.render`, `renderedTokenIds`). Le pion « derrière » sort de la zone : s'il
+ * (`ArcaneLayer.render`, `renderedTokenIds`). Le pion « derrière » sort de la zone : s'il
  * disparaît, c'est la vision du Mac qui l'a caché (zone opaque), pas le masquage des pions.
  */
 test.describe('G-7 lot 2 — ténèbres', () => {
@@ -1519,8 +1519,8 @@ test.describe('G-7 lot 2 — ténèbres', () => {
   /** @param {import('@playwright/test').Page} page */
   const dessines = (page) => page.evaluate(async () => {
     const w = /** @type {any} */ (window);
-    const mod = await import('../js/render/layers/tokens.js');
-    const proto = /** @type {any} */ (mod.TokensLayer.prototype);
+    const mod = await import('../js/render/layers/arcane.js');
+    const proto = /** @type {any} */ (mod.ArcaneLayer.prototype);
     if (!proto.__nuit) {
       const render = proto.render;
       proto.__nuit = true;

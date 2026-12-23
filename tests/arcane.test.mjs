@@ -1,0 +1,328 @@
+// @ts-check
+// Rendu Arcane de la vue joueurs (docs/CADRAGE-RENDU-ARCANE-2026-12-23.md, critères 2 à 8).
+// ⚠ On juge ce qui est PEINT (place, opacité, texte), jamais un drapeau interne : un contexte factice
+// relève chaque dessin dans le repère de la carte.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { ArcaneLayer } from '../js/render/layers/arcane.js';
+import { TokensLayer, TOKEN_MOVE_STEP_MS, PLAYER_DAMAGE_MS, playerMoveStepMs } from '../js/render/layers/tokens.js';
+import { createLevel, createToken } from '../js/core/schema.js';
+import { FOG_MASK_PX_PER_CELL } from '../js/core/constants.js';
+import { gridFor } from '../js/grid/index.js';
+
+/** @typedef {{ op: string, x: number, y: number, alpha: number, text?: string, taille?: number, sprite?: boolean }} Trait */
+
+/** @type {any} */ (globalThis).Path2D ??= class {};
+
+/** Contexte qui suit ses transformations et relève les dessins. @param {Trait[]} traits */
+function contexte(traits) {
+  let m = [1, 0, 0, 1, 0, 0];
+  /** @type {any[]} */
+  const pile = [];
+  const place = (/** @type {number} */ x, /** @type {number} */ y) => ({ x: m[0] * x + m[2] * y + m[4], y: m[1] * x + m[3] * y + m[5] });
+  const fois = (/** @type {number[]} */ n) => {
+    const [a, b, c, d, e, f] = m;
+    m = [a * n[0] + c * n[1], b * n[0] + d * n[1], a * n[2] + c * n[3], b * n[2] + d * n[3], a * n[4] + c * n[5] + e, b * n[4] + d * n[5] + f];
+  };
+  /** @type {any} */
+  const ctx = {
+    globalAlpha: 1, globalCompositeOperation: 'source-over', dernier: { x: 0, y: 0 },
+    save() { pile.push([m, ctx.globalAlpha, ctx.globalCompositeOperation]); },
+    restore() { [m, ctx.globalAlpha, ctx.globalCompositeOperation] = pile.pop(); },
+    translate(/** @type {number} */ x, /** @type {number} */ y) { fois([1, 0, 0, 1, x, y]); },
+    scale(/** @type {number} */ x, /** @type {number} */ y) { fois([x, 0, 0, y, 0, 0]); },
+    rotate(/** @type {number} */ r) { fois([Math.cos(r), Math.sin(r), -Math.sin(r), Math.cos(r), 0, 0]); },
+    transform(/** @type {number[]} */ ...n) { fois(n); },
+    moveTo(/** @type {number} */ x, /** @type {number} */ y) { ctx.dernier = place(x, y); },
+    lineTo(/** @type {number} */ x, /** @type {number} */ y) { ctx.dernier = place(x, y); },
+    arc(/** @type {number} */ x, /** @type {number} */ y) { ctx.dernier = place(x, y); },
+    ellipse(/** @type {number} */ x, /** @type {number} */ y) { ctx.dernier = place(x, y); },
+    fill() { traits.push({ op: 'fill', ...ctx.dernier, alpha: ctx.globalAlpha }); },
+    stroke() { traits.push({ op: 'stroke', ...ctx.dernier, alpha: ctx.globalAlpha }); },
+    fillText(/** @type {string} */ text, /** @type {number} */ x, /** @type {number} */ y) { traits.push({ op: 'text', ...place(x, y), alpha: ctx.globalAlpha, text }); },
+    drawImage(/** @type {any} */ image, /** @type {number[]} */ ...r) {
+      const [x, y, w, h] = r.length === 8 ? r.slice(4) : r;
+      traits.push({ op: 'image', ...place(x + (w ?? 0) / 2, y + (h ?? 0) / 2), alpha: ctx.globalAlpha, taille: w, sprite: image.width !== 128 });
+    },
+    createRadialGradient: () => ({ addColorStop() {} }),
+    measureText: () => ({ width: 10 }),
+  };
+  for (const nom of ['beginPath', 'closePath', 'clip', 'fillRect', 'strokeText', 'quadraticCurveTo', 'rect', 'roundRect', 'setLineDash']) ctx[nom] ??= () => {};
+  return ctx;
+}
+
+const NIVEAU = createLevel({ id: 'l', name: 'Salle', widthCells: 12, heightCells: 4 });
+const GRILLE = gridFor(NIVEAU);
+const PAS = GRILLE.cellBounds({ cellX: 0, cellY: 0 }, 1).width;
+const milieu = (/** @type {number} */ a, /** @type {number} */ b) => GRILLE.cellCenter({ a, b });
+
+/** Masque où seules les colonnes `de` à `a` sont vues. @param {number} de @param {number} a */
+function masque(de, a) {
+  const width = NIVEAU.widthCells * FOG_MASK_PX_PER_CELL;
+  const height = NIVEAU.heightCells * FOG_MASK_PX_PER_CELL;
+  const alpha = new Uint8Array(width * height);
+  for (let i = 0; i < alpha.length; i++) if (i % width >= de * FOG_MASK_PX_PER_CELL && i % width < (a + 1) * FOG_MASK_PX_PER_CELL) alpha[i] = 255;
+  return { width, height, maskWidth: width, maskHeight: height, maskAlpha: alpha };
+}
+
+/** @param {string} id @param {number} a @param {number} b @param {any} [plus] @returns {any} */
+const pion = (id, a, b, plus = {}) => Object.freeze({
+  ...createToken({ id, levelId: 'l', cell: { a, b }, label: id, kind: 'npc', hp: { current: 10, max: 12 }, speedCells: 4 }), borderColor: '#c0392b', ...plus,
+});
+/** @param {any} p @param {[number, number][]} cases @param {number} startedAt */
+const marche = (p, cases, startedAt) => {
+  const path = cases.map(([a, b]) => ({ a, b }));
+  return Object.freeze({ ...p, cell: path[path.length - 1], move: { from: path[0], to: path[path.length - 1], path, startedAt } });
+};
+
+function banc() {
+  /** @type {any[]} */
+  const toiles = [];
+  const fabrique = (/** @type {number} */ width, /** @type {number} */ height) => {
+    const toile = { width, height, getContext: () => contexte([]) };
+    if (width !== 128) toiles.push(toile);
+    return /** @type {any} */ (toile);
+  };
+  const tokensLayer = new TokensLayer({ canvasFactory: fabrique, medallionImageFactory: null });
+  const arcane = new ArcaneLayer({ tokensLayer, canvasFactory: fabrique, loadImage: () => /** @type {any} */ ({ complete: true, naturalWidth: 64, width: 64 }) });
+  /** @param {any[]} pions @param {number} now @param {any} [o] */
+  const image = (pions, now, o = {}) => {
+    /** @type {Trait[]} */
+    const traits = [];
+    const ctx = contexte(traits);
+    arcane.beginFrame({ now, zoom: o.zoom ?? 1, resolution: 1, reducedMotion: o.reduit });
+    const rendu = arcane.render(ctx, GRILLE, o.niveau ?? NIVEAU, pions, null, {
+      role: 'players', activeLevelId: 'l', activeLevelWidthCells: 12, activeLevelHeightCells: 4, now, zoom: o.zoom ?? 1, resolution: 1,
+      visibleCanvas: o.masque ?? masque(0, 11), visionPublished: true, everyone: o.tous ?? pions, turnTokenId: o.tour ?? null,
+    });
+    arcane.renderLabels(ctx, NIVEAU);
+    return { traits, ...rendu, textes: traits.filter((t) => t.op === 'text').map((t) => t.text) };
+  };
+  /** Joue jusqu'à `fin`, image par image. @param {any[]} pions @param {number} debut @param {number} fin @param {any} [o] */
+  const film = (pions, debut, fin, o = {}) => {
+    const images = [];
+    for (let now = debut; now <= fin; now += 20) images.push({ now, ...image(pions, now, o) });
+    return images;
+  };
+  return { arcane, image, film, toiles };
+}
+
+const sprites = (/** @type {{ traits: Trait[] }} */ i) => i.traits.filter((t) => t.sprite);
+
+test('au chargement rien ne se joue, et au repos deux images à une minute d’écart sont identiques', () => {
+  const { image } = banc();
+  const pions = [pion('pj', 2, 1, { kind: 'pc' }), pion('gob', 4, 1, { markers: ['stunned', 'ablaze', 'terror', 'poisoned'] }), pion('mort', 6, 1, { dead: true })];
+  const premiere = image(pions, 1000, { tour: 'pj' });
+  assert.equal(premiere.animationActive, false);
+  const plusTard = image(pions, 61_000, { tour: 'pj' });
+  assert.equal(plusTard.animationActive, false);
+  assert.deepEqual(plusTard.traits, premiere.traits);
+});
+
+test('la marche bondit case par case, au pas des joueurs, puis tout s’arrête', () => {
+  const { image, film } = banc();
+  const depart = pion('pj', 1, 2, { kind: 'pc' });
+  image([depart], 1000);
+  const enRoute = marche(depart, [[1, 2], [2, 2], [3, 2], [4, 2]], 1000);
+  const pas = playerMoveStepMs(3);
+  assert.ok(pas > TOKEN_MOVE_STEP_MS, 'la table voit marcher plus lentement que le MJ');
+  const corps = (/** @type {number} */ now) => { const s = sprites(image([enRoute], now)); return s[s.length - 1]; };
+  const auSol = corps(1000 + pas);
+  const enLAir = corps(1000 + pas * 1.5);
+  const auSolEncore = corps(1000 + pas * 2);
+  assert.ok(Math.abs(auSol.x - milieu(2, 2).x) < PAS * 0.05);
+  assert.ok(Math.abs(enLAir.x - (milieu(2, 2).x + milieu(3, 2).x) / 2) < PAS * 0.05);
+  assert.ok(auSol.y - enLAir.y > PAS * 0.2 && auSolEncore.y - enLAir.y > PAS * 0.2, 'un bond entre deux cases');
+  const suite = film([enRoute], 1000 + pas * 2, 9000);
+  const fin = suite[suite.length - 1];
+  assert.equal(fin.animationActive, false);
+  assert.ok(Math.abs(sprites(fin)[0].x - milieu(4, 2).x) < 1);
+});
+
+test('une longue marche ne retient pas la table', () => {
+  assert.ok(playerMoveStepMs(16) * 16 <= 4500);
+  assert.equal(playerMoveStepMs(60), TOKEN_MOVE_STEP_MS);
+});
+
+test('un pion qui sort de la vue se défait à sa dernière place, sans rien trahir de son chemin', () => {
+  const { image, film } = banc();
+  const vue = masque(0, 5);
+  const gob = pion('gob', 3, 1);
+  image([gob], 1000, { masque: vue });
+  const parti = marche(gob, [[3, 1], [4, 1], [5, 1], [6, 1], [7, 1], [8, 1]], 1020);
+  const images = film([parti], 1020, 6000, { masque: vue });
+  assert.ok(sprites(images[10]).length > 20, 'le portrait se défait en tuiles');
+  for (const { traits } of images) {
+    for (const t of traits) assert.ok(Math.abs(t.x - milieu(3, 1).x) < PAS * 1.3, `dessin à ${t.x}, vers la fuite`);
+  }
+  assert.equal(images[images.length - 1].animationActive, false);
+  assert.deepEqual(images[images.length - 1].traits, []);
+});
+
+test('mis en caché : se défait si la case est encore vue, disparaît sans un trait si elle ne l’est plus', () => {
+  const vu = banc();
+  const gob = pion('gob', 3, 1);
+  const cache = Object.freeze({ ...gob, hidden: true });
+  vu.image([gob], 1000);
+  assert.ok(vu.film([cache], 1020, 1400)[10].traits.length > 0);
+
+  const perdu = banc();
+  perdu.image([gob], 1000);
+  for (const { traits } of perdu.film([cache], 1020, 4000, { masque: masque(6, 11) })) assert.deepEqual(traits, []);
+});
+
+test('un PNJ qui vient du noir n’est dessiné qu’une fois dans la vue', () => {
+  const { image, film } = banc();
+  const vue = masque(0, 4);
+  image([], 1000, { masque: vue });
+  const images = film([marche(pion('gob', 8, 1), [[8, 1], [7, 1], [6, 1], [5, 1], [4, 1], [3, 1]], 1020)], 1020, 6000, { masque: vue });
+  for (const { traits } of images) for (const t of traits) assert.ok(t.x < GRILLE.cellBounds({ cellX: 5, cellY: 1 }, 1).x + PAS * 0.6, `dessin à ${t.x}, dans le noir`);
+  assert.ok(sprites(images[images.length - 1]).length === 1, 'il finit par être montré');
+});
+
+test('attaque : jouée entre deux pions vus, muette si la table ne dessine pas l’un des deux', () => {
+  const pj = pion('pj', 2, 1, { kind: 'pc' });
+  const coup = { from: { a: 2, b: 1 }, to: { a: 3, b: 1 }, levelId: 'l', outcome: 'critical', damage: 7 };
+  const vu = banc();
+  const deux = [pj, pion('gob', 3, 1)];
+  vu.image(deux, 1000);
+  vu.arcane.playAttack(coup, { now: 1000 });
+  assert.ok(vu.film(deux, 1000, 2000).some((i) => i.textes.includes('7')));
+
+  for (const [nom, cible, options] of /** @type {[string, any, any][]} */ ([
+    ['caché', pion('gob', 3, 1, { hidden: true }), {}],
+    ['hors de vue', pion('gob', 9, 1), { masque: masque(0, 5) }],
+  ])) {
+    const muet = banc();
+    const pions = [pj, cible];
+    const repos = muet.image(pions, 1000, options);
+    muet.arcane.playAttack({ ...coup, to: cible.cell }, { now: 1000 });
+    muet.arcane.playFx({ kind: 'death', cause: 'fire' }, { tokenId: 'gob', levelId: 'l', now: 1000 });
+    for (const i of muet.film(pions, 1000, 2500, options)) assert.deepEqual(i.traits, repos.traits, nom);
+  }
+});
+
+test('les dégâts restent affichés quatre secondes, puis plus rien n’est demandé', () => {
+  const { arcane, image, film } = banc();
+  const pions = [pion('pj', 2, 1, { kind: 'pc' }), pion('gob', 3, 1)];
+  image(pions, 1000);
+  arcane.playAttack({ from: { a: 2, b: 1 }, to: { a: 3, b: 1 }, levelId: 'l', outcome: 'hit', damage: 7 }, { now: 1000 });
+  const images = film(pions, 1000, 8000);
+  const avec = images.filter((i) => i.textes.includes('7'));
+  const duree = avec[avec.length - 1].now - avec[0].now;
+  assert.ok(Math.abs(duree - PLAYER_DAMAGE_MS) <= 60, `${duree} ms`);
+  // Le chiffre posé ne coûte rien : aucune image n'est réclamée pendant qu'il se lit.
+  assert.equal(images.find((i) => i.now === 4500)?.animationActive, false);
+  assert.equal(images[images.length - 1].animationActive, false);
+  arcane.destroy();
+});
+
+test('trois coups d’affilée sur un pion se suivent sans attendre plus d’une seconde', () => {
+  const { arcane, image, film } = banc();
+  const pions = [pion('pj', 2, 1, { kind: 'pc' }), pion('gob', 3, 1)];
+  image(pions, 1000);
+  for (const damage of [4, 5, 6]) arcane.playAttack({ from: { a: 2, b: 1 }, to: { a: 3, b: 1 }, levelId: 'l', outcome: 'hit', damage }, { now: 1000 });
+  const images = film(pions, 1000, 4000);
+  const debut = (/** @type {string} */ n) => images.find((i) => i.textes.includes(n))?.now ?? Infinity;
+  assert.ok(debut('5') > debut('4') + 500, 'le deuxième attend le premier');
+  assert.ok(debut('6') - debut('4') <= 1040, 'le troisième n’attend pas plus d’une seconde');
+  assert.ok(images.every((i) => i.textes.filter((t) => /^[456]$/.test(t ?? '')).length <= 2), 'l’ancien chiffre cède la place');
+  arcane.destroy();
+});
+
+test('la mort s’affiche en moins d’une seconde, même derrière un coup', () => {
+  const { arcane, image, film } = banc();
+  const vivant = pion('gob', 3, 1);
+  const pj = pion('pj', 2, 1, { kind: 'pc' });
+  image([pj, vivant], 1000);
+  arcane.playAttack({ from: { a: 2, b: 1 }, to: { a: 3, b: 1 }, levelId: 'l', outcome: 'hit', damage: 7 }, { now: 1000 });
+  const mort = Object.freeze({ ...vivant, dead: true });
+  arcane.playFx({ kind: 'death', cause: 'blood' }, { tokenId: 'gob', levelId: 'l', now: 1000 });
+  film([pj, mort], 1000, 2020);
+  assert.match(arcane.scenes.get('l')?.sprites.get('gob')?.key ?? '', new RegExp(JSON.stringify(arcane.aspect(mort)).slice(1, -1).replace(/\\"/g, '"').replace(/[[\]{}()*+?.\\^$|]/g, '\\$&')));
+  arcane.destroy();
+});
+
+test('reprise du réseau, retour sur un étage, toit : l’image suivante sert de référence', () => {
+  const avant = [pion('gob', 3, 1)];
+  const apres = [pion('gob', 6, 1, { markers: ['ablaze'] }), pion('orc', 2, 1)];
+  const reprise = banc();
+  reprise.image(avant, 1000);
+  reprise.arcane.reset();
+  assert.equal(reprise.image(apres, 1020).animationActive, false);
+
+  const etage = banc();
+  etage.image(avant, 1000);
+  etage.arcane.beginFrame({ now: 1010, zoom: 1, resolution: 1 }); // une image où cet étage n'est pas montré
+  etage.arcane.beginFrame({ now: 1015, zoom: 1, resolution: 1 });
+  assert.equal(etage.image(apres, 1020).animationActive, false);
+});
+
+test('les PV d’un PNJ ne se devinent pas ; ceux d’un PJ se voient remonter', () => {
+  for (const [kind, attendu] of /** @type {[string, boolean][]} */ ([['pc', true], ['npc', false]])) {
+    const { image, film, arcane } = banc();
+    image([pion('x', 3, 1, { kind, hp: { current: 2, max: 12 } })], 1000);
+    const images = film([pion('x', 3, 1, { kind, hp: { current: 8, max: 12 } })], 1020, 1600);
+    assert.equal(images.some((i) => i.textes.includes('+6')), attendu, kind);
+    assert.equal(images.some((i) => i.animationActive), attendu, kind);
+    arcane.destroy();
+  }
+});
+
+test('mouvement réduit : ni bond, ni particule, ni secousse ; le chiffre reste', () => {
+  const { arcane, image, film } = banc();
+  const o = { reduit: true };
+  const pj = pion('pj', 1, 1, { kind: 'pc' });
+  const gob = pion('gob', 4, 1);
+  image([pj, gob], 1000, o);
+  const enRoute = marche(pj, [[1, 1], [2, 1], [3, 1]], 1000);
+  const route = film([enRoute, gob], 1000, 1700, o);
+  const hauteurs = new Set(route.map((i) => Math.round(sprites(i)[0].y)));
+  assert.equal(hauteurs.size, 1, 'il glisse');
+  image([enRoute, gob], 3000, o);
+  const repos = image([enRoute, gob], 3020, o);
+  arcane.playAttack({ from: { a: 3, b: 1 }, to: { a: 4, b: 1 }, levelId: 'l', outcome: 'critical', damage: 9 }, { now: 3020 });
+  const coup = film([enRoute, gob], 3040, 4000, o);
+  assert.ok(coup.some((i) => i.textes.includes('9')));
+  for (const i of coup) assert.deepEqual(i.traits.filter((t) => t.text !== '9'), repos.traits);
+  arcane.destroy();
+});
+
+test('un état entre en scène puis se fige ; l’état d’un autre jeu garde son seul badge', () => {
+  const { image, film } = banc();
+  image([pion('gob', 3, 1)], 1000);
+  const sonne = [pion('gob', 3, 1, { markers: ['stunned'] })];
+  const images = film(sonne, 1020, 5000);
+  assert.ok(images[5].animationActive);
+  const fin = images[images.length - 1];
+  assert.equal(fin.animationActive, false);
+  const tous = ['prone', 'unconscious', 'deafened', 'bleeding', 'surprised', 'ablaze', 'poisoned', 'fatigued', 'tainted', 'terror', 'frenzy'];
+  const charge = [pion('gob', 3, 1, { markers: tous })];
+  const poses = film(charge, 5020, 9000);
+  assert.deepEqual(poses[poses.length - 1].traits, image(charge, 30_000).traits, 'les marques posées ne lisent plus le temps');
+  const nu = banc().image([pion('gob', 3, 1)], 1000).traits.length;
+  assert.ok(fin.traits.length > nu, 'les étoiles restent');
+  assert.equal(banc().image([pion('gob', 3, 1, { markers: ['charmed'] })], 1000).traits.length, nu);
+});
+
+test('un pincement étire les pions déjà peints et ne les repeint qu’une fois fini', () => {
+  const { image, toiles, arcane } = banc();
+  const pions = [pion('a', 2, 1), pion('b', 4, 1)];
+  image(pions, 1000);
+  image(pions, 1500);
+  const avant = toiles.length;
+  for (let i = 1; i <= 30; i++) image(pions, 1500 + i * 16, { zoom: 1 + i / 30 });
+  assert.equal(toiles.length, avant, 'aucun repeint pendant le geste');
+  image(pions, 2300, { zoom: 2 });
+  assert.equal(toiles.length, avant + 2, 'un repeint par pion après');
+  arcane.destroy();
+});
+
+test('une porte s’ouvre à l’écran seulement si la table en voyait un côté', () => {
+  const porte = (/** @type {string} */ state) => createLevel({ ...NIVEAU, portals: [/** @type {any} */ ({ id: 'p', a: { cellX: 6, cellY: 1 }, b: { cellX: 6, cellY: 2 }, state, freestanding: false })] });
+  for (const [vue, attendu] of /** @type {[any, boolean][]} */ ([[masque(0, 5), true], [masque(0, 2), false]])) {
+    const { image } = banc();
+    image([], 1000, { niveau: porte('closed'), masque: vue });
+    assert.equal(image([], 1020, { niveau: porte('open'), masque: vue }).animationActive, attendu);
+  }
+});

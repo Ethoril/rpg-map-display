@@ -1,0 +1,529 @@
+// @ts-check
+
+import { mixHex } from '../medallion.js';
+import { FX_IMAGE_DIR } from './fx.js';
+
+/**
+ * Rendu « Arcane » de la vue joueurs : le pinceau partagé (halos, silhouettes, flammes) et les
+ * marques des seize états de Warhammer (docs/CADRAGE-RENDU-ARCANE-2026-12-23.md).
+ *
+ * Un état a une entrée animée de `STATE_ENTRY` unités, puis une marque FIXE : passé cet âge, aucune
+ * fonction d'ici ne lit plus le temps, et la tablette n'a donc rien à redessiner. Les badges chiffrés
+ * de `statusBadges.js` restent la source des niveaux ; les états des autres jeux n'ont que leur badge.
+ */
+
+export const TAU = Math.PI * 2;
+
+/** Durée de l'entrée d'un état, à l'horloge des effets. */
+export const STATE_ENTRY = 900;
+
+/** @param {number} v @param {number} [a] @param {number} [b] */
+export const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+/** @param {number} t */
+export const smooth = (t) => { const k = clamp(t); return k * k * (3 - 2 * k); };
+/** @param {number} t */
+export const easeOut = (t) => 1 - (1 - clamp(t)) ** 3;
+/** @param {number} t */
+export const overshoot = (t) => { const k = clamp(t); return Math.max(0, 1 + 2.2 * (k - 1) ** 3 + 1.2 * (k - 1) ** 2); };
+/** Hasard reproductible, entre 0 et 1. @param {number} n */
+export const hash = (n) => { const s = Math.sin(n * 127.1 + 11.7) * 43758.5453; return s - Math.floor(s); };
+
+/** Une couleur `#rrggbb`, ou un gris neutre : les halos lui ajoutent leur opacité. @param {unknown} c */
+export function hex6(c) {
+  if (typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c)) return c;
+  if (typeof c === 'string' && /^#[0-9a-f]{3}$/i.test(c)) return `#${c[1]}${c[1]}${c[2]}${c[2]}${c[3]}${c[3]}`;
+  return '#8a8f98';
+}
+
+/** Silhouettes, sur une trame de 24 × 24. */
+const SHAPES = {
+  crane: 'M12 1a10 10 0 0 0-10 10c0 3 1 5 4 7v5h3v-3h1.500v3h3v-3H15v3h3v-5c3-2 4-4 4-7A10 10 0 0 0 12 1zM8 9a2.500 2.500 0 1 0 .01 0zM16 9a2.500 2.500 0 1 0 .01 0zM12 14l1.500 3h-3z',
+  oeil: 'M0 12C5 4 19 4 24 12 19 20 5 20 0 12zM12 7a5 5 0 1 0 .01 0z',
+  fleche: 'M12 1l9 10h-6v12H9V11H3z',
+};
+
+/** Couleurs de halo gardées en mémoire. */
+const GLOW_CACHE_LIMIT = 64;
+
+/**
+ * @typedef {CanvasRenderingContext2D} Ctx
+ * @typedef {HTMLCanvasElement} Toile
+ * @typedef {{ complete: boolean, naturalWidth: number } & CanvasImageSource} FxImage
+ */
+
+/** Les dessins élémentaires, communs aux effets et aux états. */
+export class ArcanePen {
+  /**
+   * @param {{
+   *   canvasFactory?: (width: number, height: number) => Toile,
+   *   loadImage?: (url: string) => FxImage,
+   *   invalidate?: () => void,
+   * }} [options]
+   */
+  constructor(options = {}) {
+    this.canvasFactory = options.canvasFactory ?? ((width, height) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      return canvas;
+    });
+    this.loadImage = options.loadImage ?? ((url) => {
+      const image = new Image();
+      image.onload = () => options.invalidate?.();
+      image.src = url;
+      return image;
+    });
+    /** @type {Map<string, Toile>} */
+    this.glows = new Map();
+    /** @type {Map<string, FxImage>} */
+    this.images = new Map();
+    /** @type {Map<string, Path2D>} */
+    this.paths = new Map();
+  }
+
+  /** @param {number} width @param {number} [height] */
+  canvas(width, height = width) {
+    return this.canvasFactory(Math.max(1, Math.ceil(width)), Math.max(1, Math.ceil(height)));
+  }
+
+  /** Disque dégradé d'une couleur, peint une fois. @param {string} color @param {number} [core] part pleine */
+  glow(color, core = 0) {
+    const key = `${color}|${core}`;
+    let canvas = this.glows.get(key);
+    if (canvas) return canvas;
+    if (this.glows.size >= GLOW_CACHE_LIMIT) this.glows.clear();
+    canvas = this.canvas(128);
+    const ctx = /** @type {Ctx} */ (canvas.getContext('2d'));
+    const gradient = ctx.createRadialGradient(64, 64, 64 * core, 64, 64, 64);
+    gradient.addColorStop(0, `${color}ff`);
+    gradient.addColorStop(0.5, `${color}80`);
+    gradient.addColorStop(1, `${color}00`);
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, 128, 128);
+    this.glows.set(key, canvas);
+    return canvas;
+  }
+
+  /**
+   * Lumière additive.
+   * @param {Ctx} ctx @param {number} x @param {number} y @param {number} radius @param {string} color
+   * @param {number} [alpha] @param {number} [radiusY]
+   */
+  light(ctx, x, y, radius, color, alpha = 1, radiusY = radius) {
+    if (alpha <= 0 || radius <= 0) return;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha *= clamp(alpha);
+    ctx.drawImage(this.glow(color), x - radius, y - radiusY, radius * 2, radiusY * 2);
+    ctx.restore();
+  }
+
+  /**
+   * Voile coloré, qui couvre au lieu d'éclairer.
+   * @param {Ctx} ctx @param {number} x @param {number} y @param {number} radius @param {string} color @param {number} [alpha]
+   */
+  veil(ctx, x, y, radius, color, alpha = 1) {
+    if (alpha <= 0 || radius <= 0) return;
+    ctx.save();
+    ctx.globalAlpha *= clamp(alpha);
+    ctx.drawImage(this.glow(color, 0.35), x - radius, y - radius, radius * 2, radius * 2);
+    ctx.restore();
+  }
+
+  /**
+   * @param {Ctx} ctx @param {keyof typeof SHAPES} name @param {number} x @param {number} y @param {number} size
+   * @param {string} color @param {number} [alpha] @param {number} [rotation]
+   */
+  shape(ctx, name, x, y, size, color, alpha = 1, rotation = 0) {
+    let path = this.paths.get(name);
+    if (!path) this.paths.set(name, path = new Path2D(SHAPES[name]));
+    ctx.save();
+    ctx.globalAlpha *= clamp(alpha);
+    ctx.translate(x, y);
+    ctx.rotate(rotation);
+    ctx.scale(size / 24, size / 24);
+    ctx.translate(-12, -12);
+    ctx.fillStyle = color;
+    ctx.fill(path, 'evenodd');
+    ctx.restore();
+  }
+
+  /**
+   * Nappe de flammes (image sur fond noir, posée en `screen`). `age` constant : flammes fixes.
+   * @param {Ctx} ctx @param {number} x @param {number} y @param {number} radius @param {number} alpha
+   * @param {number} age @param {0|1} sheet
+   */
+  flame(ctx, x, y, radius, alpha, age, sheet) {
+    const url = `${FX_IMAGE_DIR}${sheet ? 'flammes-2' : 'flammes-1'}.webp`;
+    let image = this.images.get(url);
+    if (!image) this.images.set(url, image = this.loadImage(url));
+    if (!image.complete || !image.naturalWidth || radius <= 0) return;
+    const half = radius * (1 + 0.08 * Math.sin(age / 85 + sheet));
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+    ctx.globalAlpha *= clamp(alpha);
+    ctx.translate(x, y);
+    ctx.rotate(sheet * 2.1);
+    ctx.drawImage(image, -half, -half, half * 2, half * 2);
+    ctx.restore();
+  }
+
+  /**
+   * Cordes serrées autour d'un pion.
+   * @param {Ctx} ctx @param {number} x @param {number} y @param {number} w @param {string} color @param {number} progress
+   */
+  ropes(ctx, x, y, w, color, progress) {
+    ctx.save();
+    ctx.lineCap = 'round';
+    [-0.75, 0.7, -0.1, 0.25].forEach((angle, j) => {
+      const half = w * 0.5;
+      const offset = (j - 1.5) * w * 0.12;
+      ctx.beginPath();
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(angle);
+      ctx.moveTo(-half, offset);
+      ctx.quadraticCurveTo(0, offset + w * 0.22, -half + 2 * half * progress, offset);
+      ctx.restore();
+      ctx.strokeStyle = mixHex(color, '#000000', 0.65);
+      ctx.lineWidth = w * 0.085;
+      ctx.stroke();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = w * 0.045;
+      ctx.stroke();
+    });
+    ctx.restore();
+  }
+}
+
+/**
+ * Ce qu'une marque reçoit : le pion (centre, diamètre), l'avancement de l'entrée `k` (0 à 1), sa
+ * version amortie `e`, l'âge, et `live` tant que l'entrée court. `live` faux : rien ne dépend du temps.
+ * @typedef {{ x: number, y: number, w: number, k: number, e: number, age: number, live: boolean }} Mark
+ */
+
+/** Découpe le disque du pion. @param {Ctx} ctx @param {Mark} m */
+function clipDisc(ctx, { x, y, w }) {
+  ctx.beginPath();
+  ctx.arc(x, y, w * 0.49, 0, TAU);
+  ctx.clip();
+}
+
+/** Fissures d'un pion Brisé, en fractions du diamètre : départ puis arrivée. */
+const CRACKS = [
+  [0, 0, -0.5, -0.35], [0, 0, 0.12, -0.5], [0, 0, 0.5, -0.1], [0, 0, 0.3, 0.45], [0, 0, -0.25, 0.48],
+  [0, 0, -0.5, 0.12], [-0.25, -0.17, -0.1, -0.5], [0.25, -0.05, 0.4, -0.4], [0.15, 0.22, 0.5, 0.25],
+  [-0.12, 0.24, -0.45, 0.35],
+];
+
+/** @param {ArcanePen} pen @param {Ctx} ctx @param {Mark} m @param {boolean} terror */
+function drawFear(pen, ctx, m, terror) {
+  const { x, y, w, k, e, age, live } = m;
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.globalAlpha *= 0.8;
+  ctx.strokeStyle = terror ? '#7a1fd0' : '#6b63c8';
+  ctx.lineWidth = w * 0.03;
+  ctx.beginPath();
+  for (let i = 0; i <= 48; i++) {
+    const a = TAU * i / 48;
+    const radius = w * (0.55 + (i % 2 ? (terror ? 0.17 : 0.08) : 0) * e);
+    ctx.lineTo(x + Math.cos(a) * radius, y + Math.sin(a) * radius);
+  }
+  ctx.stroke();
+  ctx.restore();
+  pen.shape(ctx, terror ? 'crane' : 'oeil', x, y - w * 0.68, w * (terror ? 0.46 : 0.36) * overshoot(age / 350), terror ? '#d8b8ff' : '#b8b4ff');
+  if (terror && live) {
+    pen.veil(ctx, x, y - w * 0.3, w * 1.5 * e, '#12041f', 0.7 * (1 - k));
+    pen.shape(ctx, 'crane', x, y - w * 0.4, w * 1.7 * e, '#b48aff', 0.7 * (1 - k));
+  }
+}
+
+/**
+ * Une marque par état. L'appelant encadre chaque appel de `save` / `restore`.
+ * @type {Record<string, (pen: ArcanePen, ctx: Ctx, m: Mark) => void>}
+ */
+const MARKS = {
+  // À Terre et Fatigué se lisent d'abord à la posture du pion (`statePose`).
+  prone: () => {},
+  stunned: (pen, ctx, { x, y, w, e }) => {
+    for (let i = 0; i < 4; i++) {
+      const a = TAU * i / 4 - (1 - e) * 5;
+      const sx = x + Math.cos(a) * w * 0.46;
+      const sy = y - w * 0.38 + Math.sin(a) * w * 0.14;
+      pen.light(ctx, sx, sy, w * 0.13, '#ffe25a', 0.8);
+      ctx.fillStyle = '#fff3a8';
+      ctx.beginPath();
+      for (let j = 0; j < 10; j++) {
+        const radius = w * (j % 2 ? 0.032 : 0.08);
+        ctx.lineTo(sx + Math.cos(j * TAU / 10 - 1.57) * radius, sy + Math.sin(j * TAU / 10 - 1.57) * radius);
+      }
+      ctx.fill();
+    }
+  },
+  unconscious: (_pen, ctx, { x, y, w, e }) => {
+    ctx.fillStyle = `rgba(16,12,34,${0.62 * e})`;
+    ctx.beginPath();
+    ctx.arc(x, y, w * 0.49, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = '#cfd6ff';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (let i = 0; i < 3; i++) {
+      const z = clamp(e * 3 - i);
+      ctx.globalAlpha = z;
+      ctx.font = `800 ${w * (0.2 + i * 0.07)}px sans-serif`;
+      ctx.fillText('z', x + w * (0.12 + i * 0.16), y - w * (0.12 + i * 0.17) + (1 - z) * w * 0.2);
+    }
+  },
+  blinded: (pen, ctx, m) => {
+    const { x, y, w, e } = m;
+    clipDisc(ctx, m);
+    ctx.fillStyle = '#0b0a12';
+    ctx.save();
+    ctx.translate(x, y - w * 0.1);
+    ctx.rotate(-0.08);
+    ctx.fillRect(-w * e / 2, -w * 0.09, w * e, w * 0.18);
+    ctx.restore();
+    pen.veil(ctx, x - w * 0.25, y - w * 0.1, w * 0.26, '#0b0a12', e);
+    pen.veil(ctx, x + w * 0.25, y - w * 0.12, w * 0.26, '#0b0a12', e);
+  },
+  deafened: (_pen, ctx, { x, y, w, k, live }) => {
+    ctx.strokeStyle = '#d5dcec';
+    ctx.lineCap = 'round';
+    ctx.lineWidth = w * 0.035;
+    for (const side of [0, Math.PI]) {
+      for (let i = 0; i < 3; i++) {
+        ctx.globalAlpha = clamp((live ? Math.sin(Math.PI * clamp(k * 2 - i * 0.2)) + 0.75 * k : 0.75) * (1 - i * 0.2));
+        ctx.beginPath();
+        ctx.arc(x, y, w * (0.55 + i * 0.09), side - 0.4, side + 0.4);
+        ctx.stroke();
+      }
+    }
+    ctx.globalAlpha = k;
+    ctx.strokeStyle = '#ff5a4a';
+    ctx.lineWidth = w * 0.05;
+    for (const side of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(x + side * w * 0.55, y + w * 0.2);
+      ctx.lineTo(x + side * w * 0.75, y - w * 0.2);
+      ctx.stroke();
+    }
+  },
+  bleeding: (_pen, ctx, { x, y, w, k, e, live }) => {
+    ctx.strokeStyle = '#b0121a';
+    ctx.lineWidth = w * 0.045;
+    ctx.globalAlpha *= 0.85;
+    ctx.beginPath();
+    ctx.arc(x, y, w * 0.47, 0.35, Math.PI - 0.35);
+    ctx.stroke();
+    ctx.fillStyle = '#c4141d';
+    for (let i = 0; i < 6; i++) {
+      const offset = (i - 2.5) * 0.14;
+      const dropX = x + offset * w;
+      const top = y + Math.sqrt(Math.max(0, 0.22 - offset ** 2)) * w;
+      const length = w * (0.07 + 0.13 * hash(i * 3)) * e;
+      ctx.beginPath();
+      ctx.moveTo(dropX - w * 0.022, top);
+      ctx.lineTo(dropX - w * 0.03, top + length);
+      ctx.arc(dropX, top + length, w * 0.034, Math.PI, 0, true);
+      ctx.lineTo(dropX + w * 0.022, top);
+      ctx.fill();
+      if (live) {
+        const fall = (k * 2 + i * 0.17) % 1;
+        ctx.beginPath();
+        ctx.arc(dropX, top + length + fall * w * 0.35, w * 0.03 * (1 - fall), 0, TAU);
+        ctx.fill();
+      }
+    }
+  },
+  surprised: (pen, ctx, { x, y, w, k, age, live }) => {
+    const scale = overshoot(age / 300);
+    const top = y - w * 0.62;
+    pen.light(ctx, x, top, w * 0.4 * scale, '#ffb02a', live ? 1 - k * 0.6 : 0.4);
+    ctx.translate(x, top);
+    ctx.scale(scale, scale);
+    ctx.fillStyle = '#ffd24a';
+    ctx.strokeStyle = '#4a2200';
+    ctx.lineWidth = w * 0.03;
+    ctx.beginPath();
+    ctx.moveTo(-w * 0.07, -w * 0.24);
+    ctx.lineTo(w * 0.07, -w * 0.24);
+    ctx.lineTo(w * 0.035, w * 0.06);
+    ctx.lineTo(-w * 0.035, w * 0.06);
+    ctx.closePath();
+    ctx.stroke();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(0, w * 0.15, w * 0.05, 0, TAU);
+    ctx.stroke();
+    ctx.fill();
+  },
+  entangled: (pen, ctx, { x, y, w, e }) => pen.ropes(ctx, x, y, w, '#b89a62', e),
+  ablaze: (pen, ctx, { x, y, w, e, age, live }) => {
+    const flicker = live ? age : 0;
+    pen.light(ctx, x, y, w * 0.95, '#ff6a1f', 0.55);
+    pen.flame(ctx, x, y - w * 0.05, w * 0.72 * e, 0.9, flicker, 0);
+    pen.flame(ctx, x, y - w * 0.05, w * 0.62 * e, 0.7, flicker, 1);
+  },
+  broken: (_pen, ctx, m) => {
+    const { x, y, w, e } = m;
+    clipDisc(ctx, m);
+    ctx.fillStyle = `rgba(190,200,225,${0.2 * e})`;
+    ctx.fillRect(x - w, y - w, w * 2, w * 2);
+    for (const [color, width] of /** @type {[string, number][]} */ ([['#0a0c14', 0.05], ['#eef3ff', 0.018]])) {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = w * width;
+      ctx.beginPath();
+      for (const [x0, y0, x1, y1] of CRACKS) {
+        const dx = (x1 - x0) * e;
+        const dy = (y1 - y0) * e;
+        ctx.moveTo(x + x0 * w, y + y0 * w);
+        ctx.lineTo(x + (x0 + dx * 0.5 + 0.03) * w, y + (y0 + dy * 0.5 - 0.03) * w);
+        ctx.lineTo(x + (x0 + dx) * w, y + (y0 + dy) * w);
+      }
+      ctx.stroke();
+    }
+  },
+  poisoned: (_pen, ctx, m) => {
+    const { x, y, w, k, e, live } = m;
+    ctx.save();
+    clipDisc(ctx, m);
+    ctx.fillStyle = `rgba(70,150,30,${0.38 * e})`;
+    ctx.fillRect(x - w, y - w, w * 2, w * 2);
+    ctx.restore();
+    ctx.globalAlpha *= 0.9 * e;
+    for (let i = 0; i < 9; i++) {
+      const distance = w * (0.3 + 0.24 * hash(i));
+      const rise = live ? (k * 1.5 + hash(i * 4)) % 1 : hash(i * 4);
+      const bx = x + Math.cos(i * 2.4) * distance;
+      const by = y + Math.sin(i * 2.4) * distance - rise * w * 0.2;
+      ctx.fillStyle = '#8fe04a';
+      ctx.strokeStyle = '#234a10';
+      ctx.lineWidth = w * 0.012;
+      ctx.beginPath();
+      ctx.arc(bx, by, w * (0.03 + 0.045 * hash(i * 6)), 0, TAU);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#f0ffd8';
+      ctx.beginPath();
+      ctx.arc(bx - w * 0.015, by - w * 0.015, w * 0.012, 0, TAU);
+      ctx.fill();
+    }
+  },
+  fatigued: (pen, ctx, { x, y, w, e }) => {
+    ctx.fillStyle = `rgba(60,62,80,${0.42 * e})`;
+    ctx.beginPath();
+    ctx.arc(x, y, w * 0.49, 0, TAU);
+    ctx.fill();
+    for (let i = -1; i <= 1; i++) pen.shape(ctx, 'fleche', x + i * w * 0.24, y - w * 0.62 + w * 0.12 * e, w * 0.17, '#b9c0d8', 0.9 * e, Math.PI);
+  },
+  tainted: (_pen, ctx, { x, y, w, e }) => {
+    ctx.globalAlpha *= 0.85 * e;
+    for (let i = 0; i < 8; i++) {
+      const a = i * 2.1;
+      const distance = w * (0.36 * hash(i * 3) + 0.08);
+      ctx.fillStyle = i % 2 ? '#5b4a16' : '#7a6a22';
+      ctx.beginPath();
+      ctx.ellipse(x + Math.cos(a) * distance, y + Math.sin(a) * distance, w * (0.05 + 0.07 * hash(i)) * e, w * (0.04 + 0.05 * hash(i * 7)) * e, a, 0, TAU);
+      ctx.fill();
+    }
+    ctx.fillStyle = '#b4bc5a';
+    for (let i = 0; i < 6; i++) {
+      const a = i * 1.05 + (1 - e) * 8;
+      ctx.beginPath();
+      ctx.ellipse(x + Math.cos(a) * w * 0.55, y - w * 0.12 + Math.sin(a) * w * 0.42, w * 0.036, w * 0.022, a, 0, TAU);
+      ctx.fill();
+    }
+  },
+  fear: (pen, ctx, m) => drawFear(pen, ctx, m, false),
+  terror: (pen, ctx, m) => drawFear(pen, ctx, m, true),
+  frenzy: (pen, ctx, { x, y, w, e, age, live }) => {
+    pen.light(ctx, x, y, w * 0.9, '#ff1f2a', 0.45);
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.fillStyle = '#ff3a2a';
+    ctx.globalAlpha *= 0.85;
+    for (let i = 0; i < 14; i++) {
+      const a = TAU * i / 14;
+      const tip = w * (0.62 + 0.13 * hash(i + (live ? Math.floor(age / 60) : 0))) * e;
+      ctx.beginPath();
+      ctx.moveTo(x + Math.cos(a - 0.1) * w * 0.49, y + Math.sin(a - 0.1) * w * 0.49);
+      ctx.lineTo(x + Math.cos(a) * tip, y + Math.sin(a) * tip);
+      ctx.lineTo(x + Math.cos(a + 0.1) * w * 0.49, y + Math.sin(a + 0.1) * w * 0.49);
+      ctx.fill();
+    }
+  },
+};
+
+/** Les états qui ont une marque Arcane : ceux de Warhammer. */
+export const ARCANE_STATES = Object.freeze(Object.keys(MARKS));
+
+/**
+ * Peint les marques d'un pion.
+ * @param {ArcanePen} pen @param {Ctx} ctx @param {readonly string[]} markers
+ * @param {(id: string) => number} ageOf âge de l'état, à l'horloge des effets
+ * @param {{ x: number, y: number, w: number }} at
+ */
+export function drawStates(pen, ctx, markers, ageOf, at) {
+  for (const id of markers) {
+    const draw = Object.hasOwn(MARKS, id) ? MARKS[id] : null;
+    if (!draw) continue;
+    const live = ageOf(id) < STATE_ENTRY;
+    const age = live ? Math.max(0, ageOf(id)) : STATE_ENTRY;
+    const k = age / STATE_ENTRY;
+    ctx.save();
+    ctx.globalAlpha *= Math.min(1, age / 200);
+    draw(pen, ctx, { ...at, k, e: easeOut(k), age, live });
+    ctx.restore();
+  }
+}
+
+/**
+ * Posture d'un pion, modifiée par ses effets et ses états. `dx`, `dy` en pixels carte, `lift` en cases.
+ * @typedef {{
+ *   dx: number, dy: number, lift: number, rotation: number, scaleX: number, scaleY: number, scale: number,
+ *   flash: number, walk: number, headingX: number, halo: number, grounded: boolean,
+ * }} Pose
+ */
+
+/**
+ * @param {Pose} pose @param {readonly string[]} markers @param {(id: string) => number} ageOf @param {number} w
+ */
+export function statePose(pose, markers, ageOf, w) {
+  /** @param {string} id */
+  const age = (id) => (markers.includes(id) ? Math.max(0, ageOf(id)) : -1);
+  let a = age('prone');
+  if (a >= 0) {
+    const k = overshoot(a / 420);
+    pose.grounded = true;
+    pose.scaleY *= 1 - 0.42 * k;
+    pose.rotation += 0.5 * k;
+    pose.dy += w * 0.12 * k;
+    pose.halo = 0.35;
+  }
+  a = age('unconscious');
+  if (a >= 0) {
+    const k = smooth(a / 700);
+    pose.grounded = true;
+    pose.rotation -= 0.28 * k;
+    pose.halo = 1 - k;
+    pose.dy += w * 0.05 * k;
+  }
+  a = age('fatigued');
+  if (a >= 0) {
+    const k = smooth(a / 600);
+    pose.grounded = true;
+    pose.scaleY *= 1 - 0.07 * k;
+    pose.dy += w * 0.05 * k;
+    pose.halo = Math.min(pose.halo, 1 - 0.7 * k);
+  }
+  a = age('stunned');
+  if (a >= 0 && a < STATE_ENTRY) pose.rotation += Math.sin(a / 60) * 0.12 * (1 - a / STATE_ENTRY);
+  a = Math.max(age('fear'), age('terror'));
+  if (a >= 0 && a < STATE_ENTRY) pose.dx += Math.sin(a / 18) * w * 0.035 * (1 - a / STATE_ENTRY);
+  a = age('frenzy');
+  if (a >= 0) {
+    pose.scale *= 1 + 0.06 * overshoot(a / 400);
+    if (a < STATE_ENTRY) pose.dx += Math.sin(a / 22) * w * 0.025 * (1 - a / STATE_ENTRY);
+  }
+}
