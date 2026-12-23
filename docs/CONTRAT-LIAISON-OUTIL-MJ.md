@@ -354,6 +354,7 @@ ne montre rien de plus.
 - La carte écarte une cible inconnue, non posée, cachée ou d'un autre étage. Lanceur non posé ou caché, ou aucune
   cible montrable d'un sort qui en vise : **rien** ne part. La tablette reteste à chaque image que le lanceur et la
   cible sont vus.
+- Cavalier et monture fusionnés (§8), touchés tous les deux : une seule cible, avec le `damage` du cavalier.
 - `impactId` : seul le **dernier** point validé compte, et seulement sur l'étage du lanceur.
 - `teleport` et `summon` : la carte montre le départ, puis attend le geste du MJ, 60 secondes au plus. Le prochain
   trajet du pion se fait alors sans être vu ; le prochain PNJ qui arrive sort du cercle.

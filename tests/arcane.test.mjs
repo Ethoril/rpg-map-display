@@ -505,7 +505,11 @@ function trajetApres(op, options = {}) {
   // Les braises du départ débordent un peu de la case : on ne suit que le portrait.
   const portraits = (/** @type {any[]} */ images) => images.flatMap(sprites).filter((t) => (t.taille ?? 0) > PAS * 0.5);
   const milieux = portraits(film).filter((t) => t.x > milieu(3, 1).x && t.x < milieu(7, 1).x);
-  return { milieux, film, encore: () => {
+  return { milieux, film, encore: (relance = false) => {
+    if (relance) {
+      b.arcane.playPower({ kind: 'spell', from: { a: 8, b: 1 }, levelId: 'l', outcome: 'cast', targets: [{ cell: { a: 8, b: 1 } }], ...op }, { now: 12000 });
+      b.film([parti], 12000, 13000, options);
+    }
     const retour = marche(parti, [[8, 1], [7, 1], [6, 1], [5, 1], [4, 1]], 13000);
     return portraits(b.film([retour], 13000, 20000, options)).filter((t) => t.x > milieu(5, 1).x && t.x < milieu(7, 1).x);
   } };
@@ -519,6 +523,8 @@ test('téléportation : le trajet suivant du MJ n’est pas montré, celui d’a
   assert.ok(fin.some((t) => Math.abs(t.x - milieu(8, 1).x) < PAS * 0.2), 'le pion est arrivé');
   assert.equal(saut.film[saut.film.length - 1].animationActive, false);
   assert.ok(saut.encore().length > 0, 'un seul trajet caché');
+  const deux = trajetApres({ form: 'teleport' });
+  assert.deepEqual(deux.encore(true), [], 'un second sort cache le trajet suivant');
 });
 
 test('invocation : le PNJ qui arrive ensuite sort du cercle, un PJ non', () => {
@@ -532,6 +538,17 @@ test('invocation : le PNJ qui arrive ensuite sort du cercle, un PJ non', () => {
   };
   assert.ok(arrivee('npc', { form: 'summon' }) > arrivee('npc', null));
   assert.equal(arrivee('pc', { form: 'summon' }), arrivee('pc', null));
+  // Le suivant n'est pas un invoqué : le montrer comme tel tromperait la table.
+  const suivant = (/** @type {any} */ op) => {
+    const b = banc();
+    const pj = pion('pj', 2, 1, { kind: 'pc' });
+    b.image([pj], 1000);
+    if (op) b.arcane.playPower({ kind: 'spell', from: { a: 2, b: 1 }, levelId: 'l', outcome: 'cast', ...op }, { now: 1000 });
+    b.film([pj], 1000, 8000);
+    b.film([pj, pion('x', 7, 1)], 8020, 16000);
+    return b.film([pj, pion('x', 7, 1), pion('y', 5, 1)], 16020, 18000).reduce((n, i) => n + i.traits.length, 0);
+  };
+  assert.equal(suivant({ form: 'summon' }), suivant(null));
 });
 
 // ── Prières, Traits de créature, points, attaques naturelles (contrat §9.3, §9.5 à §9.7) ───────
@@ -564,6 +581,22 @@ test('prière, Trait et point : rien si l’auteur ou toutes les cibles ne sont 
     for (const masqueVu of [masque(0, 4), masque(5, 11)]) {
       assert.equal(trait(pouvoirDe(op, { masque: masqueVu })), trait(pouvoirDe(null, { masque: masqueVu })), JSON.stringify(op));
     }
+  }
+});
+
+test('un pouvoir s’éteint sur une cible que la table cesse de voir', () => {
+  for (const op of [{ kind: 'prayer', outcome: 'granted', rite: 'blessing' }, { kind: 'prayer', outcome: 'granted', rite: 'miracle' }, { kind: 'trait', trait: 'corrosive' }, { kind: 'point', point: 'rally' }]) {
+    const jouer = (/** @type {any} */ joue) => {
+      const b = banc();
+      const pions = [pion('pj', 2, 1, { kind: 'pc' }), pion('gob', 7, 1)];
+      b.image(pions, 1000);
+      if (joue) b.arcane.playPower({ from: { a: 2, b: 1 }, levelId: 'l', targets: [{ cell: { a: 7, b: 1 } }], ...joue }, { now: 1000 });
+      const vu = b.film(pions, 1000, 1500);
+      return { vu, cache: b.film(pions, 1520, 9000, { masque: masque(0, 4) }) };
+    };
+    // Rien ne reste dessiné sur la case perdue de vue (l'onde et l'ombre partent du lanceur, elles).
+    const chez = (/** @type {any[]} */ film) => film.flatMap((i) => i.traits).filter((/** @type {any} */ t) => Math.hypot(t.x - milieu(7, 1).x, t.y - milieu(7, 1).y) < PAS * 0.6).length;
+    assert.equal(chez(jouer(op).cache), chez(jouer(null).cache), JSON.stringify(op));
   }
 });
 

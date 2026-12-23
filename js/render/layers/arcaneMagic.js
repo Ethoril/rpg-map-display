@@ -1079,11 +1079,11 @@ export function playPrayer(scene, caster, victims, op) {
     }
     for (const actor of blessed) {
       if (op.rite === 'miracle' && actor === caster) continue;
-      scene.later(op.rite === 'miracle' ? HIT : 0, () => {
+      scene.within(scene.placeOf(caster, actor), () => scene.later(op.rite === 'miracle' ? HIT : 0, () => {
         scene.rune(actor.spot.x, actor.spot.y, actor.spot.w * 0.75, color, 1500);
         ray(scene, actor.spot, color, 1500, 0.5);
         scene.rise(actor.spot, 14, color, { height: 0.7 });
-      });
+      }));
     }
   } else if (!op.wrath) {
     scene.effect(1300, (ctx, k) => scene.pen.light(ctx, x, y - w * (0.95 - 0.2 * k), w * 0.45, '#9a96a4', 0.8 * Math.sin(Math.PI * k), w * 0.9));
@@ -1209,11 +1209,11 @@ function rally(scene, actor, victims) {
   scene.flash(x, y, w, GOLD);
   for (const { actor: ally } of victims) {
     if (ally === actor) continue;
-    scene.later(420, () => {
+    scene.within(scene.placeOf(actor, ally), () => scene.later(420, () => {
       scene.motion(ally, 'land', 420);
       scene.rise(ally.spot, 18, GOLD);
       scene.flash(ally.spot.x, ally.spot.y, ally.spot.w * 0.8, GOLD);
-    });
+    }));
   }
 }
 

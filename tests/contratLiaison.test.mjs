@@ -160,6 +160,14 @@ test('fx.spell : la carte reconnaît chaque valeur du contrat, et n’en connaî
   assert.deepEqual(POWER_FX['fx.spell'].fields, PRECISIONS_SORT);
 });
 
+test('fx.spell : cavalier et monture fusionnés font une seule cible, au chiffre du cavalier', () => {
+  const message = exemple('fx.spell : projectile magique');
+  const cibles = (/** @type {any[]} */ targets) => /** @type {any} */ (planMjMessage(campagne({ monte: true }), { ...message, payload: { ...message.payload, casterRef: 'p:o', targets } })[0]).targets;
+  const cell = { a: 6, b: 6 };
+  assert.deepEqual(cibles([{ ref: 'p:h', damage: 2 }, { ref: 'pj:c1', damage: 9 }]), [{ cell, damage: 9 }]);
+  assert.deepEqual(cibles([{ ref: 'p:h', damage: 2 }]), [{ cell, damage: 2 }], 'monture seule');
+});
+
 test('fx.prayer, fx.trait, fx.point : la carte connaît exactement les valeurs du contrat', () => {
   for (const [type, nom, precisions] of /** @type {[string, string, Record<string, readonly any[]>][]} */ ([['fx.prayer', 'fx.prayer : bénédiction', PRECISIONS_PRIERE],
     ['fx.trait', 'fx.trait : régénération', PRECISIONS_TRAIT], ['fx.point', 'fx.point : ralliement', PRECISIONS_POINT]])) {

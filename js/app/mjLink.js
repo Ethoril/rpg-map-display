@@ -470,11 +470,15 @@ function planPower(campaign, type, payload, impact) {
   const author = placedByRef(campaign, payload[ref]);
   if (!author) return [];
   const rows = (Array.isArray(payload.targets) ? payload.targets : []).slice(0, POWER_TARGETS_MAX);
-  const targets = rows.flatMap((/** @type {any} */ row) => {
-    const token = placedByRef(campaign, row?.ref);
+  // Cavalier et monture fusionnés sont un seul pion : une seule cible, avec le chiffre du cavalier s'il est touché.
+  /** @type {{ aim: any, token: Token|null }[]} */
+  const pairs = rows.map((/** @type {any} */ row) => ({ aim: row, token: placedByRef(campaign, row?.ref) }));
+  const targets = pairs.flatMap(({ aim, token }) => {
     if (!token || token.hidden === true || token.levelId !== author.levelId) return [];
-    const counted = typeof row.damage === 'number' && Number.isFinite(row.damage) && row.damage >= 0;
-    return [{ cell: { a: token.cell.a, b: token.cell.b }, ...(counted ? { damage: row.damage } : {}) }];
+    const same = pairs.filter((pair) => pair.token === token);
+    if (aim !== (same.find((pair) => pair.aim.ref === token.link?.ref) ?? same[0]).aim) return [];
+    const counted = typeof aim.damage === 'number' && Number.isFinite(aim.damage) && aim.damage >= 0;
+    return [{ cell: { a: token.cell.a, b: token.cell.b }, ...(counted ? { damage: aim.damage } : {}) }];
   });
   // Le point visé sur la carte, si c'est bien celui de ce pouvoir : l'outil MJ ne connaît pas les cases.
   const area = impact && payload.impactId === impact.queryId && impact.levelId === author.levelId

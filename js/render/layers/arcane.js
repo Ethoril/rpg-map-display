@@ -646,7 +646,9 @@ export class ArcaneScene {
   /** Le sort dit QUI se téléporte ; où, c'est le MJ qui le dira en déplaçant le pion. @param {Actor} actor */
   expectBlink(actor) {
     if (this.layer.reduced) return;
-    this.blinks.set(actor.id, { until: this.layer.now + GESTURE_WAIT_MS, from: actor.token.move?.startedAt, still: new WeakMap() });
+    // Après un premier saut, le pion dessiné n'a plus de `move` : le trajet déjà caché tient lieu de départ.
+    const from = this.blinks.get(actor.id)?.hidden ?? actor.token.move?.startedAt;
+    this.blinks.set(actor.id, { until: this.layer.now + GESTURE_WAIT_MS, from, still: new WeakMap() });
   }
 
   /** @param {string} color */
@@ -704,6 +706,7 @@ export class ArcaneScene {
       const summoned = this.summoning && this.summoning.until > this.layer.now && actor.token.kind !== 'pc' && !this.blinks.has(actor.id) ? this.summoning.color : null;
       const tint = summoned ?? tintOf(actor.token);
       if (summoned) {
+        this.summoning = null;
         this.gather(actor.spot, 24, summoned, 500);
         this.rise(actor.spot, 26, summoned, { height: 1.6 });
         this.quake(0.06, 400);

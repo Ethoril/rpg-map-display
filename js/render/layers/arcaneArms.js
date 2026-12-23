@@ -377,11 +377,13 @@ export function playTrait(scene, actor, victims, op) {
       for (const victim of victims) {
         const { x: vx, y: vy, w: vw } = victim.actor.spot;
         const angle = Math.atan2(vy - y, vx - x);
-        scene.burst(x, y, w, 26, ['#c8f03a', '#7ab81a', '#eaff8a'], { angle, spread: 1.2, speed: 4, solid: true, size: 0.07 });
-        scene.later(180, () => {
-          scene.cloud({ x: vx, y: vy, w: vw }, 12, '#c8e08a', { alpha: 0.35, rise: 0.6 });
-          scene.recoil(victim.actor, { ux: Math.cos(angle), uy: Math.sin(angle) }, 0.12, 380);
-          scene.rise({ x: vx, y: vy, w: vw }, 14, '#c8f03a', { height: 0.6 });
+        scene.within(scene.placeOf(actor, victim.actor), () => {
+          scene.burst(x, y, w, 26, ['#c8f03a', '#7ab81a', '#eaff8a'], { angle, spread: 1.2, speed: 4, solid: true, size: 0.07 });
+          scene.later(180, () => {
+            scene.cloud({ x: vx, y: vy, w: vw }, 12, '#c8e08a', { alpha: 0.35, rise: 0.6 });
+            scene.recoil(victim.actor, { ux: Math.cos(angle), uy: Math.sin(angle) }, 0.12, 380);
+            scene.rise({ x: vx, y: vy, w: vw }, 14, '#c8f03a', { height: 0.6 });
+          });
         });
       }
       break;

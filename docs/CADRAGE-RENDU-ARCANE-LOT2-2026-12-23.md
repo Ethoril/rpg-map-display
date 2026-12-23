@@ -1,9 +1,8 @@
 # Cadrage et passation : rendu « Arcane », lot 2 (23/12/2026)
 
-> **Reprise** : dans chacun des deux dépôts, `git fetch origin claude/project-thread-b2v1y4 && git checkout
-> claude/project-thread-b2v1y4`, puis coder **2B côté outil** (l'envoi de `fx.spell`). 2A est écrit des deux côtés, 2B
-> est écrit côté carte ; rien n'est en ligne. Lire « État après 2B, carte » en fin de fichier : il l'emporte sur ce
-> qui précède. Lot 1 : `docs/CADRAGE-RENDU-ARCANE-2026-12-23.md`.
+> **Reprise** : tout est écrit dans les deux dépôts, branche `claude/project-thread-x3pbxm`. Il reste la mise en ligne,
+> sur accord de David, **carte d'abord**, puis outil 4.16.0. Lire « Clôture » en fin de fichier : elle l'emporte sur ce
+> qui précède, gardé pour l'historique. Lot 1 : `docs/CADRAGE-RENDU-ARCANE-2026-12-23.md`.
 
 ## Demande
 
@@ -233,3 +232,42 @@ dieux sans source.
 `arcaneArms.js` et `arcaneMagic.js` ajoutés au manifeste ; `mishap` ajouté au contrat ; une demande de fusion par dépôt et non par
 lot ; téléportation et invocation jouées au geste suivant du MJ ; mur montré seulement avec un point d'impact ou une cible ;
 symboles des dieux sans source.
+
+## Clôture (24/12/2026)
+
+**67 effets sur 68.** Manque l'Éthéré : aucun moment ne le déclenche dans l'outil.
+
+Côté outil, un seul point d'entrée : le Store émet `command:applied` (type, faits, états d'avant et d'après) à chaque commande ;
+`js/core/map-link-effects.js` en tire sorts, prières, Traits et points. Annuler, rétablir, importer ou relire les fiches ne montre rien.
+
+### Choix faits en codant, à éprouver à la table
+
+- Attaques naturelles (souffle, regard, toile, vomissement, hurlement, tentacules) : par `fx.attack`, qui dit aussi si elles portent.
+- Une saisie du MJ qui retire un seul point de Chance ou de Destin est montrée comme une dépense ; un autre écart est une correction.
+- Téléportation : jouée au prochain déplacement du pion. Invocation : le **premier** PNJ qui arrive ensuite, dans la minute.
+- Mur : montré seulement avec un point d'impact ou une cible.
+- Prières : lumière à la couleur du dieu, sans symbole. Les couleurs viennent du catalogue validé, pas d'un livre.
+- Cavalier et monture touchés par le même sort : un seul chiffre, celui du cavalier.
+- Corruption : dessinée côté carte ; l'envoi attend David (`pointEffectsOf`, dans l'outil).
+
+### Vérification
+
+| Contrôle | Résultat |
+|---|---|
+| Relecture du code des deux dépôts | 6 défauts trouvés et corrigés, chacun avec son test (second saut de téléportation, bénédiction visible sur une case perdue de vue, PNJ pris pour des invoqués, conflit de fiche montré comme une dépense, mort jouée sur une scission, chiffre du cavalier perdu) |
+| Mutations | toutes rouges, sauf une garde redondante conservée (`sees` sur le lanceur, `power()`) |
+| Planches d'images | tous les effets regardés, tous reviennent au repos |
+| Carte, en local | types, dépendances, tests unitaires, gestes et specs du sujet ; la porte GitHub tranche |
+| Fluidité sur la tablette | **non mesurée** |
+
+Coût sur un poste sans carte graphique, 12 pions, 2000 × 1200 (dessin complet par image, `outils-arcane/cout.cjs`) :
+
+| Situation | Médiane | 95e centile |
+|---|---|---|
+| Repos | 4,3 ms | 4,8 ms |
+| Lot 1, coup critique | 4,4 ms | 6,5 ms |
+| Lot 1, mort | 4,7 ms | 5,3 ms |
+| Lot 2, effet médian | 5,0 ms | 6,0 ms |
+| Lot 2, le plus lourd (phénix ; miracle en médiane) | 7,7 ms | 10,0 ms |
+
+Ces chiffres comparent, ils ne prédisent pas la tablette.
