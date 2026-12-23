@@ -1,9 +1,9 @@
 # Cadrage et passation : rendu « Arcane », lot 2 (23/12/2026)
 
-> **Reprise** : `git fetch origin claude/project-thread-99gd8p && git checkout claude/project-thread-99gd8p`
-> (carte, à jour de `main` `642b564`), puis coder le lot 2A. **Aucun code du lot 2 n'est écrit.** Outil MJ :
-> partir de `main` (4.15.1, `22e39e4`). Le lot 1, ses critères et ses points de branchement sont dans
-> `docs/CADRAGE-RENDU-ARCANE-2026-12-23.md`, à lire d'abord.
+> **Reprise** : dans chacun des deux dépôts, `git fetch origin claude/project-thread-im7y0o && git checkout
+> claude/project-thread-im7y0o`, puis coder **2B**. Le lot **2A est écrit**, pas en ligne ; 2B à 2E ne sont pas
+> commencés. Lire « État après 2A » en fin de fichier. Le lot 1, ses critères et ses points de branchement sont
+> dans `docs/CADRAGE-RENDU-ARCANE-2026-12-23.md`.
 
 ## Demande
 
@@ -115,3 +115,62 @@ GitHub. Outil : les deux suites unitaires (la suite `.test.js` prend plus de cin
 arrière-plan vers un fichier). Dans un fil cloud, Playwright demande une configuration temporaire avec
 `executablePath: '/opt/pw-browsers/chromium'`, et cinq tests navigateur y étaient rouges sans lien avec le rendu
 (l'un a depuis été corrigé) : la porte GitHub tranche.
+
+## État après 2A
+
+**Écrit et poussé, non fusionné** : carte `9dcb97a` et `cc1485b` (base `642b564`), outil `4ecc037` (base `22e39e4`).
+Aucune demande de fusion ouverte. Un fil cloud n'a qu'une branche par dépôt : une seule demande par dépôt, avec
+des commits par lot, au lieu d'une demande par lot. À dire à David.
+
+| Vérification de 2A | Résultat |
+|---|---|
+| Carte, tests ciblés (arcane, liaison, contrat, architecture), sur `cc1485b` | 157 réussis, 0 échec |
+| Carte, `pnpm run typecheck`, sur `cc1485b` | vert |
+| Outil, `liaison-carte-attaque` et `liaison-carte-contrat` | 39 réussis, 0 échec |
+| Mutations | carte 6 rouges sur 7 (la septième visait une garde inutile, retirée) ; outil 4 sur 4 |
+| Planches d'images des dix effets | regardées, tous reviennent au repos ; la bagarre n'a pas été regardée de nouveau depuis le retrait de son croissant de lame |
+| **Pas fait** | suites complètes, `check-deps`, `test:unit`, `test:gestes`, Playwright, coût contre le lot 1, contre-vérification indépendante |
+
+### Le moule posé par 2A
+
+- `js/render/layers/arcaneArms.js` : familles `arrow`, `powder`, `thrown`, `bomb`, `net`, `brawl`. `blast(scene, x, y,
+  rayon, couleur)` sert aussi à la magie. `ArcaneScene` est exportée par `arcane.js` et porte les briques (`shoot`,
+  `rune`, `burst`, `ring`, `gather`, `rise`, `cloud`, `claw`, `quake`, `motion`, `label`, `sees`…).
+- **Horloge** : un effet compte en unités (temps réel × 0,42). La blessure reçue avec le coup joue au plus tard à
+  420 unités : **tout impact arrive à 400 au plus** (`IMPACT_LIMIT`). Les sorts de la démo touchent vers 750 à 900
+  (330 de rune, puis le vol) : il faut les resserrer.
+- `mjLink.js` : `planAttack`, `placedByRef`, listes `ATTACK_*`. Le filtre des messages périmés
+  (`fx.wound|fx.death|fx.attack`) est à étendre aux nouveaux `fx.*`.
+- Champs réels de `fx.attack` : `weapon`, `move`, `mishap`, `others: [{ ref, damage }]` (et non `sweepRefs`).
+- `tests/contratLiaisonExemples.mjs` (carte) et `tests/fixtures/liaison-carte-exemples.mjs` (outil) restent
+  identiques, comme les deux copies du contrat : comparer avec `cmp`.
+- Outils d'atelier, dans les fichiers du projet, `outils-arcane/` : `run.cjs` et `page.html` (planche d'images, qui
+  signale un effet qui ne s'arrête pas), `2a.cjs` (scénarios), `muter.py` (mutation puis restauration). Chemins
+  `/tmp/planche` à recréer.
+
+### 2B : ce qui est lu, rien n'est écrit
+
+- **Dessins** : `js/render/demo/atelier.js`, `sort()` = les signatures, `VENTS` et `DESSINS` à côté (déjà typés) ;
+  `js/render/demo/catalogue.js`, groupe `sorts` = les formes. `SHAPES` (`arcaneStates.js`) n'a que crâne, œil et
+  flèche : y ajouter feuille et poing.
+- **Moment, côté outil** : le chemin principal est `applySpellExecution` (`store.js`, vers 5836), par `magicCommand`.
+  S'y ajoutent `applyChannelling` (5040), `applyCasting` (5051, sort sans contrat), `applyMiscast` (5061),
+  `applyDispelCasting` (5218) et `applyDispelPersistent`. Seul `applyResolution` passe `onCommitted` à
+  `executeCommand` : le faire suivre aussi par le chemin magique et émettre par exemple `magic:applied`, donc avant
+  `combat`. `js/main.js:2355` montre le branchement. Vérifier qu'annuler et rétablir n'émettent rien.
+- **Domaine** (`contract.domain`) : `fire` Aqshy, `heavens` Azyr, `metal` Chamon, `beasts` Ghur, `life` Ghyran, `light`
+  Hysh, `death` Shyish, `shadow` Ulgu, `petty` et `arcane` mineure, `high` haute, `hedgecraft` naturelle, `witchcraft`
+  sorcellerie, `mathlann` mer, `elven-arcane`, `elven-petty`, `vaul` et `hoeth` elfique, `little-waaagh` et
+  `big-waaagh` Waaagh, `maw` Gueule ; `daemonology`, `necromancy`, `nurgle`, `slaanesh`, `tzeentch` à l'identique.
+- **Forme**, déduite de `contract.effects` : `magic-missile` ou `missile` projectile ; `aoe` zone ; `vortex` ou
+  `isVortex` vortex ; `ward` ou `armor` bouclier ; `healing` soin ; `summon` ou `summonProfile` invocation ;
+  `specialState.teleport` téléportation ; `specialState.firewall` mur ; traits et modificateurs, bénéfice ou
+  malédiction selon le camp ; sinon `form` omis.
+- **Issue** : champs `spellSuccess`, `dispelled`, `castFailed`, `miscast` (table mineure ou majeure) du résultat.
+
+### Fin du chantier
+
+Suites complètes des deux dépôts, coût mesuré, `docs/ETAT.md` (table « Suite produit »), `docs/SUIVI_EVOLUTION.md` et
+version de l'outil, contre-vérification indépendante, puis les deux demandes de fusion. `main` attend l'accord de
+David. À lui signaler : fichiers ajoutés au manifeste, `mishap` au contrat, une demande par dépôt, symboles des
+dieux sans source.
