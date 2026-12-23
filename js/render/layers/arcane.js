@@ -929,6 +929,8 @@ class ArcaneScene {
           });
           this.rise(actor.spot, 40, '#ff7a2a', { height: 1.5, span: 1200 });
           this.cloud(actor.spot, 10, '#241e22', { alpha: 0.5, life: 1600, rise: 0.6 });
+          // Toute mort libère une âme (David, 23/12/2026) ; ici, une fois les flammes ouvertes, sinon elles la cachent.
+          this.later(950, () => this.soul(actor, living));
           break;
         case 'magic':
           this.gather(actor.spot, 26, '#b58aff', 500);
@@ -942,6 +944,7 @@ class ArcaneScene {
         case 'poison':
           this.cloud(actor.spot, 22, '#5da82a', { life: 1700, rise: 0.4 });
           this.rise(actor.spot, 18, '#9be04a', { height: 0.7 });
+          this.later(500, () => this.soul(actor, living));
           break;
         case 'decapitation':
           this.effect(520, (ctx, k) => {

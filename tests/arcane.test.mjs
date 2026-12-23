@@ -243,6 +243,21 @@ test('la mort s’affiche en moins d’une seconde, même derrière un coup', ()
   arcane.destroy();
 });
 
+test('toute mort libère une âme : le portrait du vivant s’élève au-dessus du corps', () => {
+  for (const cause of /** @type {const} */ (['blood', 'fire', 'magic', 'poison', 'decapitation', 'dismemberment'])) {
+    const { arcane, image, film } = banc();
+    const vivant = pion('gob', 3, 1);
+    image([vivant], 1000);
+    arcane.playFx({ kind: 'death', cause }, { tokenId: 'gob', levelId: 'l', now: 1000 });
+    const corps = milieu(3, 1);
+    // Un portrait peint, translucide, à plus d'une demi-case au-dessus du corps.
+    const hauteurs = film([Object.freeze({ ...vivant, dead: true })], 1000, 7000).flatMap((i) => i.traits
+      .filter((t) => t.op === 'image' && t.sprite && t.alpha > 0.1 && t.alpha < 0.6 && Math.abs(t.x - corps.x) < PAS * 0.2 && t.y < corps.y - PAS * 0.5).map((t) => t.y));
+    assert.ok(hauteurs.length > 5, `aucune âme pour ${cause}`);
+    arcane.destroy();
+  }
+});
+
 test('reprise du réseau, retour sur un étage, toit : l’image suivante sert de référence', () => {
   const avant = [pion('gob', 3, 1)];
   const apres = [pion('gob', 6, 1, { markers: ['ablaze'] }), pion('orc', 2, 1)];
