@@ -146,6 +146,19 @@ const etatVariante = (/** @type {import('@playwright/test').Page} */ page) =>
     };
   });
 
+/**
+ * La page MJ publie une fois sa vision et son brouillard au démarrage, à un moment qui dépend de la
+ * machine. Une vision de test posée avant leur arrivée est écrasée en plein scénario (deux passages
+ * rouges sur GitHub le 23/12/2026) : on attend donc les deux.
+ * @param {import('@playwright/test').Page} player
+ */
+async function premiereVisionDuMj(player) {
+  await expect.poll(() => player.evaluate(() => {
+    const recus = /** @type {any} */ (window).__RPG_TEST_WIRE__.received.map((/** @type {any} */ e) => e.type);
+    return recus.includes('vision.update') && recus.includes('fog.update');
+  }), { timeout: 10000 }).toBe(true);
+}
+
 test.describe('J-1 — Variantes visuelles à la volée (MJ + Tablette)', () => {
   test('bascule rapide fixe ↔ WebM synchronisée sur 2 pages, zéro UI joueurs, état et caméra préservés', async ({
     browser,
@@ -169,6 +182,7 @@ test.describe('J-1 — Variantes visuelles à la volée (MJ + Tablette)', () => 
       gm.goto(`/gm.html?session=${sessionId}`),
     ]);
     await Promise.all([waitForApp(player), waitForApp(gm)]);
+    await premiereVisionDuMj(player);
     await setPlayerTestVision(player, undefined, true);
 
     // Zéro UI de variante sur la tablette
@@ -266,6 +280,7 @@ test.describe('J-1 — Variantes visuelles à la volée (MJ + Tablette)', () => 
       gm.goto(`/gm.html?session=${sessionId}`),
     ]);
     await Promise.all([waitForApp(player), waitForApp(gm)]);
+    await premiereVisionDuMj(player);
     await setPlayerTestVision(player, undefined, true);
 
     // Attendre que la variante d'origine (vert vif) soit peinte sur les deux écrans
