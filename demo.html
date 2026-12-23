@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#17101c">
+  <title>Les effets de la carte — démo</title>
+  <script type="importmap">
+  {
+    "imports": {
+      "firebase/app": "https://www.gstatic.com/firebasejs/12.16.0/firebase-app.js",
+      "firebase/auth": "https://www.gstatic.com/firebasejs/12.16.0/firebase-auth.js",
+      "firebase/database": "https://www.gstatic.com/firebasejs/12.16.0/firebase-database.js",
+      "firebase/firestore": "https://www.gstatic.com/firebasejs/12.16.0/firebase-firestore.js"
+    }
+  }
+  </script>
+  <link rel="icon" type="image/webp" href="./assets/demo/elysia.webp">
+  <link rel="stylesheet" href="./css/demo.css">
+</head>
+<body>
+  <!-- Démonstration pour les joueurs : aucune session, aucune connexion, rien n'est enregistré.
+       Page volontairement absente de l'accueil : on y vient par son adresse. -->
+  <main id="demo">
+    <h1 class="invisible">Les effets de la carte</h1>
+    <canvas id="scene" role="img" aria-label="La scène où les effets se jouent"></canvas>
+    <section class="panneau" aria-label="Choix du héros et de l’effet">
+      <div class="fiche">
+        <div class="texte" aria-live="polite">
+          <p id="nom"></p>
+          <p id="desc"></p>
+        </div>
+        <button id="tout" type="button" aria-pressed="false">Tout voir</button>
+        <button id="rejouer" type="button">Rejouer</button>
+      </div>
+      <div id="heros" role="group" aria-label="Votre héros"></div>
+      <div id="familles" role="group" aria-label="Familles d’effets"></div>
+      <div id="liste">
+        <div id="choix" role="group" hidden></div>
+        <div id="effets"></div>
+      </div>
+    </section>
+  </main>
+  <script type="module" src="./js/app/demo.js"></script>
+</body>
+</html>

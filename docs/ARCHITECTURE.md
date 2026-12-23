@@ -24,6 +24,10 @@ rpg-map-display/                  racine du dépôt — les deux postes de déve
 │                                      des versions), reste de la page construit en T-22
 ├─ player.html                    [1a] vue joueurs — URL autonome, zéro UI. Import map
 │                                      IDENTIQUE à gm.html (T-23)
+├─ demo.html                      [Démo] démonstration des effets Arcane pour les joueurs (demande de
+│                                      David, 23/12/2026). Publiée mais liée depuis AUCUNE page.
+│                                      ⛔ Ni session, ni Firebase, ni donnée de campagne. Import map
+│                                      IDENTIQUE à gm.html
 ├─ attributions.html               [R1] attribution des assets tiers et statut de publication
 │                                      des cartes ; liée depuis l'accueil et la vue MJ
 ├─ firebase-config.js            [1b] configuration Firebase Web publique. Script CLASSIQUE,
@@ -51,6 +55,7 @@ rpg-map-display/                  racine du dépôt — les deux postes de déve
 │                                      statique pur, rien n'est à transformer
 │
 ├─ css/
+│   ├─ demo.css                   [Démo] page de démonstration, pensée d'abord pour le téléphone
 │   ├─ gm.css                     [1a] vue MJ
 │   └─ player.css                 [1a] Zero-UI, overscroll/touch-action
 │
@@ -160,6 +165,10 @@ rpg-map-display/                  racine du dépôt — les deux postes de déve
 │   │   │                              le compositeur, jamais par drawImage, donc le rendu
 │   │   │                              reste à la demande — cf. CHANTIER-W §2
 
+│   │   ├─ demo/                  ⛔ demo.html SEULE : la carte ne charge rien de ce dossier
+│   │   │   ├─ scene.js           [Démo] moteur de scène : pions flottants, déplacements, particules, repos
+│   │   │   ├─ atelier.js         [Démo] briques d'effets, signatures des vents, des dieux et des souffles
+│   │   │   └─ catalogue.js       [Démo] les 117 effets, une fiche chacun
 │   │   └─ layers/
 │   │       ├─ background.js      [1a] image de fond, vignette G-2 locale et pack externe (L2)
 │   │       ├─ gridLayer.js       [1a] délègue le tracé à GridAdapter.renderGrid
@@ -261,6 +270,7 @@ rpg-map-display/                  racine du dépôt — les deux postes de déve
 │       ├─ networkEvents.js       [1a] application idempotente des NetEvent au store
 │       ├─ gm.js                  [1a] point d'entrée vue MJ
 │       ├─ player.js              [1a] point d'entrée vue joueurs (+ verrous mobiles, bouton plein écran)
+│       ├─ demo.js                [Démo] point d'entrée de demo.html : combat libre et catalogue d'effets
 │       ├─ diag.js                [1a] point d'entrée de diag.html (mesures matérielles)
 │       ├─ endurance.js           [R2] protocole passif : décodage post-inactivité et journal
 │       │                              manuel cast/endurance, sans sondage ni minuterie
@@ -342,6 +352,9 @@ rpg-map-display/                  racine du dépôt — les deux postes de déve
 │   │                                  fer à pointes, plus cinq cerclages `pj-<nom>` : elysia,
 │   │                                  hellaya, wren, caelel, bhelgi, choisis par la `color` du
 │   │                                  PJ) des pions liés, générés avec Magnific (E1, 06/11). Provenance : SOURCES.md du dossier. Contenu clos
+│   ├─ demo/                      [Démo] images de demo.html : portraits WebP 320 px des cinq héros et des
+│   │                                  monstres, et la salle. Copies réduites : la page ne dépend ni
+│   │                                  de R2 ni de la bibliothèque de pions
 │   └─ icons/mounted.svg        [C-9] tête de cheval du pion monté — game-icons.net
 │                                      `delapouite/horse-head`, CC BY 3.0, crédit dans
 │                                      attributions.html. Mêmes normalisations que les icônes
@@ -375,6 +388,7 @@ rpg-map-display/                  racine du dépôt — les deux postes de déve
 │   ├─ publicationPacks.test.mjs  [I-8] cartes en ligne : plan, ordre envoi → catalogue → retrait, retrait sans confirmation refusé
 │   ├─ preparePublication.spec.mjs [I-8] onglet « Publication » de l'outil : cases, jauge, confirmation du retrait
 │   ├─ arcane.test.mjs            [Arcane] rendu joueurs : rien de caché révélé, repos sans image, rythme, enchaînements, reprise sans effet
+│   ├─ demo.spec.mjs              [Démo] e2e téléphone : aucun appel hors du site, chaque effet se joue et revient au repos, combat au doigt
 │   ├─ drawings.test.mjs         [G-8] dessin du MJ : simplification, schéma, store, drawing.*, aller-retour Firestore, gomme
 │   ├─ drawings.spec.mjs         [G-8] e2e MJ + tablette : publié au relâcher, caché par le fog, gomme, Tout effacer, F5
 │   ├─ marqueursOmbre.test.mjs    [O0] sept marqueurs de L'Ombre du Seigneur Démon (afflictions du livre de base p. 41-42) : ids, libellés, catégories, icônes et exemples du contrat §5

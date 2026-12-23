@@ -75,6 +75,13 @@ test('R1-06 : le paquet Pages suit exactement la liste blanche et est détermini
   // dans la vraie fenêtre MJ. Aucun module ne l'importe, donc il n'entrait pas dans le paquet :
   // sur Pages, la ligne rendait une 404. Même famille que E-15, les vignettes.
   assert.equal(fs.existsSync(path.join(siteDir, 'js/app/sondeLatence.js')), true);
+  // La démo des joueurs est publiée avec ses images, mais aucune page n'y mène : David donne l'adresse.
+  assert.equal(fs.existsSync(path.join(siteDir, 'demo.html')), true);
+  assert.equal(fs.existsSync(path.join(siteDir, 'js/app/demo.js')), true);
+  assert.equal(fs.existsSync(path.join(siteDir, 'assets/demo/salle.webp')), true);
+  for (const page of filesBelow(siteDir).filter((file) => /\.(?:html|js)$/.test(file) && file !== 'demo.html')) {
+    assert.doesNotMatch(fs.readFileSync(path.join(siteDir, page), 'utf8'), /(?:href|location)[^\n]*demo\.html/, `${page} mène à la démo`);
+  }
   // `prepare.html` reste dehors, et pour une raison qui n'est pas la même : il parle à
   // `scripts/prepare-server.mjs`, qui n'existe pas sur Pages. Publié, il serait inerte
   // et mentirait sur ce qu'il sait faire.
