@@ -150,6 +150,10 @@ const etatVariante = (/** @type {import('@playwright/test').Page} */ page) =>
  * La page MJ publie une fois sa vision et son brouillard au démarrage, à un moment qui dépend de la
  * machine. Une vision de test posée avant leur arrivée est écrasée en plein scénario (deux passages
  * rouges sur GitHub le 23/12/2026) : on attend donc les deux.
+ *
+ * Le MJ répond ensuite à la `vision.request` de la tablette : la vision 250 ms plus tard, le
+ * brouillard au plus tard une seconde après le précédent (`scheduleFogPublish`). Ce second envoi
+ * tombait au milieu du scénario : on attend que le fil se taise plus longtemps que ces deux délais.
  * @param {import('@playwright/test').Page} player
  */
 async function premiereVisionDuMj(player) {
@@ -157,6 +161,11 @@ async function premiereVisionDuMj(player) {
     const recus = /** @type {any} */ (window).__RPG_TEST_WIRE__.received.map((/** @type {any} */ e) => e.type);
     return recus.includes('vision.update') && recus.includes('fog.update');
   }), { timeout: 10000 }).toBe(true);
+  await expect.poll(() => player.evaluate(() => {
+    const envois = /** @type {any} */ (window).__RPG_TEST_WIRE__.received
+      .filter((/** @type {any} */ e) => e.type === 'vision.update' || e.type === 'fog.update');
+    return Date.now() - Math.max(...envois.map((/** @type {any} */ e) => e.at));
+  }), { timeout: 10000 }).toBeGreaterThan(1500);
 }
 
 test.describe('J-1 — Variantes visuelles à la volée (MJ + Tablette)', () => {
