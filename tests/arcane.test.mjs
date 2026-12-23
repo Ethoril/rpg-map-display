@@ -258,6 +258,48 @@ test('toute mort libère une âme : le portrait du vivant s’élève au-dessus 
   }
 });
 
+test('un mort que le MJ retire aussitôt joue sa mort jusqu’au bout, puis se défait', () => {
+  const vivant = pion('gob', 3, 1);
+  const mort = Object.freeze({ ...vivant, dead: true });
+  const chez = milieu(3, 1);
+  const portraits = (/** @type {{ traits: Trait[] }} */ i) => sprites(i).filter((t) => Math.abs(t.x - chez.x) < PAS * 0.2);
+  // Retiré une demi-seconde après la mort, ou dans la même salve de messages, sans image entre les deux.
+  for (const [nom, vuMort] of /** @type {[string, boolean][]} */ ([['après', true], ['même salve', false]])) {
+    const { arcane, image, film } = banc();
+    image([vivant], 1000);
+    arcane.playFx({ kind: 'death', cause: 'blood' }, { tokenId: 'gob', levelId: 'l', now: 1000 });
+    if (vuMort) film([mort], 1000, 1500);
+    const images = film([], vuMort ? 1520 : 1000, 16_000);
+    const a = (/** @type {number} */ now) => /** @type {any} */ (images.find((i) => i.now === now));
+    assert.equal(portraits(a(5200)).length, 1, `${nom} : le corps est entier pendant la mort`);
+    assert.ok(images.some((i) => i.now > 5000 && sprites(i).length > 20), `${nom} : puis il se défait en tuiles`);
+    const fin = images[images.length - 1];
+    assert.equal(fin.animationActive, false, nom);
+    assert.equal(sprites(fin).length, 0, nom);
+    arcane.destroy();
+  }
+});
+
+test('un mort retiré ne s’attarde ni hors de vue, ni s’il est caché, ni si sa mort est finie', () => {
+  const vivant = pion('gob', 3, 1);
+  const mort = Object.freeze({ ...vivant, dead: true });
+  const tuer = () => {
+    const b = banc();
+    b.image([vivant], 1000);
+    b.arcane.playFx({ kind: 'death', cause: 'blood' }, { tokenId: 'gob', levelId: 'l', now: 1000 });
+    b.film([mort], 1000, 1500);
+    return b;
+  };
+  const noir = tuer();
+  for (const { traits } of noir.film([], 1520, 6000, { masque: masque(6, 11) })) assert.deepEqual(traits, []);
+  const cache = tuer();
+  assert.ok(sprites(cache.film([Object.freeze({ ...mort, hidden: true })], 1520, 2520)[50]).length > 20, 'caché par le MJ : se défait tout de suite');
+  const fini = tuer();
+  fini.film([mort], 1520, 12_000);
+  assert.ok(sprites(fini.film([], 12_020, 13_020)[50]).length > 20, 'mort finie : se défait tout de suite');
+  for (const b of [noir, cache, fini]) b.arcane.destroy();
+});
+
 test('reprise du réseau, retour sur un étage, toit : l’image suivante sert de référence', () => {
   const avant = [pion('gob', 3, 1)];
   const apres = [pion('gob', 6, 1, { markers: ['ablaze'] }), pion('orc', 2, 1)];
