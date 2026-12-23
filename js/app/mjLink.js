@@ -16,7 +16,9 @@ import { movementRulesFor } from '../state/selection.js';
 import { ranStartIndex } from '../state/movePlan.js';
 import { movementStepCost } from '../movement/reachable.js';
 import { parseFx } from '../render/layers/fx.js';
-import { distanceBetweenFootprints, footprintsAdjacent } from '../grid/index.js';
+import { distanceBetweenFootprints, footprintsAdjacent, gridFor } from '../grid/index.js';
+import { attachedTemplateOrigin } from '../render/layers/templates.js';
+import { AURA_TEMPLATE_PREFIX, AURA_ZONE_COLOR, AURA_DARKNESS_COLOR, TOKEN_TORCH_DEFAULT, VISION_MAX_RANGE_CELLS } from '../core/constants.js';
 import { LIAISON_CARTE } from '../core/donnees-communes.js';
 import { parseMjTurnPayload, filterTurnOrderForPlayers, turnSelectPayload } from './turnOrder.js';
 
@@ -616,7 +618,19 @@ function restoreRememberedPlace(deps, token, place) {
     return; // étage disparu, case hors carte ou occupée : le pion attend en réserve
   }
   const posed = store.getCampaign()?.tokens.find((t) => t.id === token.id);
-  if (posed) publish('token.add', { token: posed });
+  if (posed) publish('token.add', { token: withoutLightAura(posed) });
+}
+
+/**
+ * Le pion tel qu'il voyage vers la tablette : `lightAura` est la mémoire de la liaison (contrat §10.2),
+ * la tablette ne reçoit que `emitsLight`.
+ *
+ * @param {Token} token
+ * @returns {Omit<Token, 'lightAura'>}
+ */
+function withoutLightAura(token) {
+  const { lightAura, ...wire } = token;
+  return wire;
 }
 
 /**
@@ -631,7 +645,7 @@ function placeLinkedFromReserve(deps, tokenId, levelId, cell) {
   if (!store.placeTokenFromReserve?.(tokenId, levelId, cell)) return;
   const token = store.getCampaign()?.tokens.find((t) => t.id === tokenId);
   if (!token) return;
-  publish('token.add', { token });
+  publish('token.add', { token: withoutLightAura(token) });
 }
 
 /**
@@ -737,6 +751,283 @@ function placeOnFreeAdjacentCell(deps, tokenId, around) {
   return false;
 }
 
+/**
+ * Aura déclarée par l'outil MJ (`mj.aura`, contrat §10.2), normalisée. `obscures` n'existe que pour
+ * `darkness`.
+ * @typedef {{ auraId: string, ref: string, label: string, radiusCells: number, kind: 'zone'|'light'|'darkness',
+ *   obscures?: 'partial'|'total', fixed: boolean }} MjAura
+ */
+
+/**
+ * Lecture d'un `mj.aura` (ou d'une ligne de `auras` d'un instantané), contrat §10.2 : `auraId`, `ref`
+ * et `label` textes (`auraId` et `ref` non vides), `radiusCells` nombre fini > 0, `kind` connu.
+ * `label` borné comme celui d'un point d'impact ; `obscures` lu pour `darkness` seulement, `total`
+ * pour toute valeur absente ou inconnue ; `fixed` vrai seulement s'il vaut `true`. Sinon `null`.
+ *
+ * @param {any} payload
+ * @returns {MjAura|null}
+ */
+export function parseAura(payload) {
+  if (!payload || typeof payload !== 'object') return null;
+  const { auraId, ref, label, radiusCells, kind, obscures, fixed } = payload;
+  if (typeof auraId !== 'string' || auraId === '' || typeof ref !== 'string' || ref === '' || typeof label !== 'string') return null;
+  if (typeof radiusCells !== 'number' || !Number.isFinite(radiusCells) || radiusCells <= 0) return null;
+  if (kind !== 'zone' && kind !== 'light' && kind !== 'darkness') return null;
+  return {
+    auraId, ref, label: label.slice(0, IMPACT_LABEL_MAX), radiusCells, kind,
+    ...(kind === 'darkness' ? { obscures: obscures === 'partial' ? /** @type {const} */ ('partial') : /** @type {const} */ ('total') } : {}),
+    fixed: fixed === true,
+  };
+}
+
+/** @typedef {NonNullable<Token['emitsLight']>} TokenLight */
+
+/** @param {TokenLight|null|undefined} a @param {TokenLight|null|undefined} b */
+const sameLight = (a, b) => (!a || !b ? !a && !b : a.range === b.range && a.intensity === b.intensity && a.color === b.color);
+
+/** Lumière qu'une aura `light` pose sur son porteur : portée bornée, intensité et teinte d'une torche. @param {MjAura} aura @returns {TokenLight} */
+const lightOf = (aura) => ({ range: Math.min(aura.radiusCells, VISION_MAX_RANGE_CELLS), intensity: TOKEN_TORCH_DEFAULT.intensity, color: TOKEN_TORCH_DEFAULT.color });
+
+/** Une aura n'assombrit pas une torche qui porte plus loin : la plus grande des deux éclaire. @param {TokenLight|null} before @param {MjAura} aura @returns {TokenLight} */
+const auraLightOver = (before, aura) => (before && before.range > lightOf(aura).range ? { ...before } : lightOf(aura));
+
+/**
+ * Les auras que la carte tient en mémoire et leur effet sur la campagne (contrat §10.2). Tient
+ * `auras` (ce que l'outil MJ a déclaré), `placedOn` (aura → pion sur lequel la carte l'a posée, pour ne
+ * pas remettre dans le dos du MJ ce qu'il a effacé ou détaché) et `applied` (contenu déjà aligné, pour
+ * ne pas défaire ses réglages à chaque notification du store). Tout est en mémoire : après un
+ * rechargement, l'instantané refait la mémoire et adopte les gabarits restés dans la campagne.
+ *
+ * ⚠ Le store notifie à chaque mutation, y compris les nôtres : `busy` coupe la réentrance.
+ *
+ * @param {{ store: { getCampaign: () => Campaign|null, updateToken: Function, updateReserveToken: Function,
+ *           placeTemplate?: (template: import('../core/types.js').Template) => void, removeTemplate?: (templateId: string) => boolean },
+ *   publish: (type: string, payload: any) => void, now: () => number }} deps
+ */
+function createAuraKeeper({ store, publish, now }) {
+  /** @type {Map<string, MjAura>} */
+  const auras = new Map();
+  /** @type {Map<string, string>} */
+  const placedOn = new Map();
+  /** @type {Map<string, string>} */
+  const applied = new Map();
+  let busy = false;
+  const templateIdOf = (/** @type {string} */ auraId) => AURA_TEMPLATE_PREFIX + auraId;
+  /** Porteur : le pion posé du `ref`, ou celui dont il est la monture fusionnée. @param {Campaign} campaign @param {string} ref */
+  const carrierOf = (campaign, ref) =>
+    campaign.tokens.find((t) => isLinkedToken(t) && t.link?.ref === ref) ??
+    campaign.tokens.find((t) => isLinkedToken(t) && t.rider?.ref === ref) ?? null;
+  /** @param {string} templateId */
+  const dropTemplate = (templateId) => {
+    // Publié seulement si le store a retiré quelque chose : un retrait d'absence ne voyage pas.
+    if (store.removeTemplate?.(templateId)) publish('template.remove', { templateId });
+  };
+  /** @param {import('../core/types.js').Template} template */
+  const putTemplate = (template) => {
+    if (!store.placeTemplate) return;
+    store.placeTemplate(template);
+    publish('template.place', { template });
+  };
+  /** @param {string} tokenId */
+  const findToken = (tokenId) => {
+    const campaign = store.getCampaign();
+    const board = campaign?.tokens.find((t) => t.id === tokenId);
+    if (board) return { token: board, onBoard: true };
+    const reserved = campaign?.reserve?.find((t) => t.id === tokenId);
+    return reserved ? { token: reserved, onBoard: false } : null;
+  };
+  /**
+   * Écrit sur un pion du plateau (puis `token.update { emitsLight }` vers la tablette, jamais
+   * `lightAura`) ou de la réserve (local).
+   * @param {string} tokenId @param {Record<string, any>} patch
+   */
+  const writeToken = (tokenId, patch) => {
+    const found = findToken(tokenId);
+    if (!found || Object.keys(patch).length === 0) return;
+    if (!found.onBoard) {
+      store.updateReserveToken(tokenId, patch);
+      return;
+    }
+    store.updateToken(tokenId, patch);
+    if ('emitsLight' in patch) publish('token.update', { tokenId, patch: { emitsLight: patch.emitsLight } });
+  };
+
+  /** Zone ou ténèbres : pose, alignement du contenu, changement de porteur. @param {MjAura} aura */
+  const reconcileZone = (aura) => {
+    const campaign = store.getCampaign();
+    if (!campaign) return;
+    const id = templateIdOf(aura.auraId);
+    const existing = (campaign.templates ?? []).find((t) => t.id === id);
+    if (aura.kind === 'light') {
+      // Une aura devenue lumière ne laisse pas son ancien cercle.
+      applied.delete(aura.auraId);
+      placedOn.delete(aura.auraId);
+      if (existing) dropTemplate(id);
+      return;
+    }
+    const carrier = carrierOf(campaign, aura.ref);
+    // Pas posé (réserve, retiré) : elle attend, et le pion reposé la retrouve.
+    if (!carrier) {
+      placedOn.delete(aura.auraId);
+      return;
+    }
+    const previous = placedOn.get(aura.auraId);
+    if (!existing) {
+      // Déjà posée sur le plateau puis absente : le MJ l'a effacée, on ne la remet pas.
+      // Son pion a disparu de la campagne (autre scène chargée) : ce n'est pas un effacement, on la pose.
+      if (previous !== undefined && findToken(previous)) {
+        placedOn.set(aura.auraId, carrier.id);
+        return;
+      }
+      const level = campaign.levels.find((l) => l.id === carrier.levelId);
+      if (!level) return;
+      /** @type {import('../core/types.js').Template} */
+      const template = {
+        id,
+        levelId: carrier.levelId,
+        shape: 'circle',
+        origin: attachedTemplateOrigin(carrier, gridFor(level), now()),
+        radiusCells: aura.radiusCells,
+        directionDeg: 0,
+        color: aura.kind === 'darkness' ? AURA_DARKNESS_COLOR : AURA_ZONE_COLOR,
+        // Une aura fixe sur un pion caché ne trahit pas sa place.
+        visibleToPlayers: !(aura.fixed && carrier.hidden === true),
+        ...(aura.fixed ? {} : { attachedTo: carrier.id }),
+        ...(aura.kind === 'darkness' ? { obscures: aura.obscures } : {}),
+      };
+      putTemplate(template);
+      placedOn.set(aura.auraId, carrier.id);
+      applied.set(aura.auraId, `${aura.radiusCells}|${aura.kind}|${aura.obscures ?? ''}`);
+      return;
+    }
+    const next = { ...existing };
+    const signature = `${aura.radiusCells}|${aura.kind}|${aura.obscures ?? ''}`;
+    // Contenu changé, ou gabarit adopté après un rechargement : rayon et ténèbres seulement.
+    if (applied.get(aura.auraId) !== signature) {
+      next.radiusCells = aura.radiusCells;
+      if (aura.kind === 'darkness') next.obscures = aura.obscures;
+      else delete next.obscures;
+      applied.set(aura.auraId, signature);
+    }
+    // Porteur changé (monture fusionnée ou séparée) : seule une aura encore attachée à l'ancien porteur suit.
+    if (existing.attachedTo && previous !== undefined && existing.attachedTo === previous && previous !== carrier.id) {
+      const level = campaign.levels.find((l) => l.id === carrier.levelId);
+      if (level) {
+        next.attachedTo = carrier.id;
+        next.levelId = carrier.levelId;
+        next.origin = attachedTemplateOrigin(carrier, gridFor(level), now());
+      }
+    }
+    placedOn.set(aura.auraId, carrier.id);
+    if (JSON.stringify(next) !== JSON.stringify(existing)) putTemplate(next);
+  };
+
+  /** Rend la lumière d'avant, si le MJ n'y a pas touché. @param {string} tokenId */
+  const releaseLight = (tokenId) => {
+    const token = findToken(tokenId)?.token;
+    const memo = token?.lightAura;
+    if (!token || !memo) return;
+    writeToken(tokenId, { lightAura: null, ...(sameLight(token.emitsLight, memo.set) ? { emitsLight: memo.before } : {}) });
+  };
+
+  /** @param {{ sweepIds: Set<string>, full: boolean }} scope */
+  const reconcileLights = ({ sweepIds, full }) => {
+    const campaign = store.getCampaign();
+    if (!campaign) return;
+    /** La plus grande aura de lumière par porteur (à égalité, la première déclarée). @type {Map<string, MjAura>} */
+    const best = new Map();
+    for (const aura of auras.values()) {
+      if (aura.kind !== 'light') continue;
+      const carrier = carrierOf(campaign, aura.ref);
+      const current = carrier ? best.get(carrier.id) : null;
+      if (carrier && (!current || aura.radiusCells > current.radiusCells)) best.set(carrier.id, aura);
+    }
+    for (const [tokenId, aura] of best) {
+      const token = findToken(tokenId)?.token;
+      if (!token) continue;
+      const memo = token.lightAura;
+      const set = auraLightOver(memo ? memo.before : token.emitsLight ?? null, aura);
+      if (!memo) {
+        writeToken(tokenId, { emitsLight: set, lightAura: { auraId: aura.auraId, set, before: token.emitsLight ?? null } });
+      } else if (memo.auraId !== aura.auraId || !sameLight(memo.set, set)) {
+        // Lumière encore la nôtre : on la met à jour ; changée ou éteinte par le MJ : on n'y touche pas.
+        const ours = sameLight(token.emitsLight, memo.set);
+        writeToken(tokenId, ours
+          ? { emitsLight: set, lightAura: { auraId: aura.auraId, set, before: memo.before } }
+          : (memo.auraId !== aura.auraId ? { lightAura: { ...memo, auraId: aura.auraId } } : {}));
+      }
+    }
+    const fresh = store.getCampaign();
+    for (const token of [...(fresh?.tokens ?? []), ...(fresh?.reserve ?? [])]) {
+      const memo = token.lightAura;
+      if (!memo || best.has(token.id)) continue;
+      const aura = auras.get(memo.auraId);
+      if (aura?.kind === 'light') {
+        // L'aura éclaire désormais un autre pion : celui-ci rend sa lumière. Sans porteur posé, elle attend.
+        const carrier = fresh ? carrierOf(fresh, aura.ref) : null;
+        if (carrier && carrier.id !== token.id) releaseLight(token.id);
+      } else if (aura || full || sweepIds.has(memo.auraId)) {
+        releaseLight(token.id);
+      }
+    }
+  };
+
+  /** @param {{ sweepIds?: Set<string>, full?: boolean }} [scope] */
+  const reconcileNow = ({ sweepIds = new Set(), full = false } = {}) => {
+    for (const aura of auras.values()) reconcileZone(aura);
+    reconcileLights({ sweepIds, full });
+    if (full) {
+      for (const template of store.getCampaign()?.templates ?? []) {
+        if (template.id.startsWith(AURA_TEMPLATE_PREFIX) && !auras.has(template.id.slice(AURA_TEMPLATE_PREFIX.length))) dropTemplate(template.id);
+      }
+    }
+  };
+  /** @param {() => void} work */
+  const guarded = (work) => {
+    if (busy) return;
+    busy = true;
+    try {
+      work();
+    } catch (err) {
+      console.error(`Liaison outil MJ : auras : ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      busy = false;
+    }
+  };
+
+  return {
+    /** @param {MjAura} aura */
+    put(aura) { auras.set(aura.auraId, aura); },
+    /** Fin d'une aura : son gabarit part, même détaché ou fixe ; sa lumière est rendue. @param {string} auraId */
+    end(auraId) {
+      guarded(() => {
+        auras.delete(auraId);
+        applied.delete(auraId);
+        placedOn.delete(auraId);
+        dropTemplate(templateIdOf(auraId));
+        reconcileNow({ sweepIds: new Set([auraId]) });
+      });
+    },
+    /** Liste complète d'un instantané : ce qui n'y est plus part, y compris les `aura:*` inconnues. @param {MjAura[]} list */
+    replaceAll(list) {
+      guarded(() => {
+        auras.clear();
+        for (const aura of list) auras.set(aura.auraId, aura);
+        for (const map of [applied, placedOn]) for (const id of [...map.keys()]) if (!auras.has(id)) map.delete(id);
+        reconcileNow({ full: true });
+      });
+    },
+    reconcile() { guarded(() => reconcileNow()); },
+    /** Reprise sur un changement du store : rien à faire sans aura. */
+    onStoreChange() { if (auras.size > 0) guarded(() => reconcileNow()); },
+    /** Nom de l'aura derrière un gabarit `aura:<id>` (liste du panneau MJ). @param {string} templateId */
+    label(templateId) {
+      const id = templateId.startsWith(AURA_TEMPLATE_PREFIX) ? templateId.slice(AURA_TEMPLATE_PREFIX.length) : templateId;
+      return auras.get(id)?.label || 'Aura';
+    },
+  };
+}
+
 // Constantes du contrat lues dans la copie des données communes (source : dépôt de l'outil MJ, ne pas modifier ici).
 export const MJ_LINK_CHANNEL = LIAISON_CARTE.canal;
 export const MJ_LINK_VERSION = LIAISON_CARTE.version;
@@ -763,6 +1054,8 @@ export const MJ_LINK_ECHO_MS = LIAISON_CARTE.echoMs;
  *     addTurnSpent?: (tokenId: string, cells: number) => void,
  *     getTurnSpent?: (tokenId: string) => number,
  *     setTurnOrder?: (frise: TurnFrise|null) => boolean,
+ *     placeTemplate?: (template: import('../core/types.js').Template) => void,
+ *     removeTemplate?: (templateId: string) => boolean,
  *   },
  *   publish: (type: string, payload: any) => void,
  *   createToken: (overrides: any) => Token,
@@ -777,6 +1070,7 @@ export const MJ_LINK_ECHO_MS = LIAISON_CARTE.echoMs;
  *   now?: () => number,
  * }} options
  * @returns {{ tick: () => void, close: () => void, status: () => { status: 'connected'|'disconnected'|'version-mismatch', awaiting: { ref: string, label: string }[] }, subscribe: (listener: () => void) => () => void, roster: () => { ref: string, label: string }[], bind: (tokenId: string, ref: string|null) => void, reportMove: (tokenId: string, path: import('../core/types.js').Cell[]) => boolean, reportTurnReset: (tokenId: string) => boolean, engagements: () => [string, string][], activeTurn: () => string|null,
+ *   auraLabel: (templateId: string) => string,
  *   impact: () => PendingImpact|null, subscribeImpact: (listener: (query: PendingImpact|null) => void) => () => void,
  *   answerImpact: (cell: import('../core/types.js').Cell) => (PendingImpact & { cell: import('../core/types.js').Cell, refs: string[] })|null, cancelImpact: () => boolean }|null}
  */
@@ -946,10 +1240,15 @@ export function startMjLink(options) {
       options.publish('turn.select', buildTurnSelectPayload());
     }
   };
+  // Auras (contrat §10.2). `executing` : pendant les opérations d'un message, le store passe par des états
+  // intermédiaires (monture rangée, cavalier pas encore à jour) ; la réconciliation attend leur fin.
+  const auraKeeper = createAuraKeeper({ store: options.store, publish: options.publish, now });
+  let executing = false;
   const onStoreChange = () => {
     syncPlaced();
     syncAdjacency();
     syncTurn();
+    if (!executing) auraKeeper.onStoreChange();
   };
   channel.onmessage = (event) => {
     const message = event?.data;
@@ -1020,6 +1319,7 @@ export function startMjLink(options) {
       return;
     }
     const levelId = options.activeLevelId() ?? campaign.levels[0]?.id ?? '';
+    executing = true;
     try {
       const { awaiting: refs } = executeMjOperations(planMjMessage(campaign, message, MJ_LINK_VERSION), {
         store: options.store,
@@ -1040,7 +1340,22 @@ export function startMjLink(options) {
       if (changed) notify();
     } catch (err) {
       console.error(`Liaison outil MJ : message "${message.type}" refusé : ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      executing = false;
     }
+    // Auras : la mémoire d'abord, puis la réconciliation, une fois les opérations du message exécutées.
+    if (message.type === 'mj.aura') {
+      const aura = parseAura(message.payload);
+      if (aura) auraKeeper.put(aura);
+    } else if (message.type === 'mj.auraEnd') {
+      const auraId = message.payload?.auraId;
+      if (typeof auraId === 'string' && auraId !== '') auraKeeper.end(auraId);
+    } else if (message.type === 'mj.snapshot' && Array.isArray(message.payload?.auras)) {
+      auraKeeper.replaceAll(message.payload.auras.map(parseAura).filter((/** @type {MjAura|null} */ a) => a !== null));
+      syncPlaced();
+      return;
+    }
+    auraKeeper.reconcile();
     syncPlaced();
   };
   // État de départ retenu sans rien émettre : l'outil MJ reçoit le « posé » complet à son instantané.
@@ -1067,6 +1382,8 @@ export function startMjLink(options) {
         setStatus('disconnected');
       }
     },
+    /** Nom d'une aura pour la liste des gabarits du panneau MJ (`aura:<id>`), « Aura » si inconnue. */
+    auraLabel: (templateId) => auraKeeper.label(templateId),
     /** Point d'impact en attente du clic du MJ (contrat §10.1), ou `null`. */
     impact: () => (pendingImpact ? { ...pendingImpact } : null),
     /**

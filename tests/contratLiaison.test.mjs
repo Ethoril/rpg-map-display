@@ -11,12 +11,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as store from '../js/state/store.js';
 import { createCampaign, createLevel, createToken } from '../js/core/schema.js';
-import { startMjLink, planMjMessage, MJ_LINK_VERSION, IMPACT_LABEL_MAX } from '../js/app/mjLink.js';
+import { startMjLink, planMjMessage, parseAura, MJ_LINK_VERSION, IMPACT_LABEL_MAX } from '../js/app/mjLink.js';
 import { STATUS_MARKER_IDS, HEALTH_STATE_IDS } from '../js/core/constants.js';
 import { FX_DEATH_CAUSES } from '../js/render/layers/fx.js';
 import {
   EXEMPLES, TYPES_OUTIL_VERS_CARTE, TYPES_CARTE_VERS_OUTIL, VERSION_LIAISON, MARQUEURS, CAUSES_MORT, ISSUES_ATTAQUE, SANTES,
-  LABEL_IMPACT_MAX, validerMessage,
+  LABEL_IMPACT_MAX, LABEL_AURA_MAX, NATURES_AURA, OBSCURITES_AURA, validerMessage,
 } from './contratLiaisonExemples.mjs';
 
 const rdc = createLevel({ id: 'rdc', widthCells: 12, heightCells: 12 });
@@ -109,6 +109,11 @@ function ouvrir(depart) {
 
 /** @typedef {ReturnType<typeof ouvrir>} Carte */
 
+/** Gabarits de la campagne, réduits à ce que le contrat fixe (§10.2). @returns {any[]} */
+const gabarits = () => (store.getCampaign()?.templates ?? []).map((g) => ({
+  id: g.id, shape: g.shape, radiusCells: g.radiusCells, attachedTo: g.attachedTo ?? null, obscures: g.obscures ?? null,
+}));
+
 /** @param {string} nom @returns {any} message de l'exemple */
 function exemple(nom) {
   const trouve = EXEMPLES.find((e) => e.nom === nom);
@@ -124,7 +129,14 @@ test('jeu d’exemples : même version, mêmes marqueurs, causes, santés et lib
   assert.deepEqual([...CAUSES_MORT], [...FX_DEATH_CAUSES]);
   assert.deepEqual([...SANTES], [...HEALTH_STATE_IDS]);
   assert.equal(LABEL_IMPACT_MAX, IMPACT_LABEL_MAX);
+  assert.equal(LABEL_AURA_MAX, IMPACT_LABEL_MAX);
   for (const { nom, message } of EXEMPLES) assert.deepEqual(validerMessage(message), [], nom);
+});
+
+test('mj.aura : la carte reconnaît chaque nature et chaque obscurité du contrat', () => {
+  const { payload } = exemple('mj.aura : ténèbres partielles');
+  for (const kind of NATURES_AURA) assert.equal(parseAura({ ...payload, kind })?.kind, kind);
+  for (const obscures of OBSCURITES_AURA) assert.equal(parseAura({ ...payload, obscures })?.obscures, obscures);
 });
 
 test('fx.attack : la carte reconnaît chacune des cinq issues du contrat', () => {
@@ -162,6 +174,39 @@ const RECEPTION_CARTE = {
       const retires = new Set(c.emis('map.unplaced').map((m) => m.payload.ref));
       const poses = c.emis('map.placed').map((m) => m.payload.ref).filter((ref) => !retires.has(ref));
       assert.deepEqual(poses.sort(), p.tokens.map((/** @type {any} */ t) => t.ref).sort(), 'placements redits');
+    },
+  },
+  'mj.snapshot : instantané avec une aura en cours': {
+    effet: () => assert.deepEqual(gabarits(), [{ id: 'aura:aura-1', shape: 'circle', radiusCells: 3, attachedTo: null, obscures: null }]),
+  },
+  'mj.snapshot : instantané sans aura en cours': {
+    avant: ['mj.aura : zone qui suit son porteur'],
+    effet: () => assert.deepEqual(gabarits(), [], 'aura finie pendant que la carte était fermée'),
+  },
+  'mj.aura : zone qui suit son porteur': {
+    effet: (c) => {
+      assert.deepEqual(gabarits(), [{ id: 'aura:aura-1', shape: 'circle', radiusCells: 20, attachedTo: 'o', obscures: null }]);
+      assert.ok(c.publies.some(([type]) => type === 'template.place'), 'publié vers la tablette');
+    },
+  },
+  'mj.aura : zone laissée sur place': {
+    effet: () => assert.deepEqual(gabarits(), [{ id: 'aura:aura-2', shape: 'circle', radiusCells: 2.5, attachedTo: null, obscures: null }]),
+  },
+  'mj.aura : lumière': {
+    effet: (c) => {
+      assert.equal(c.pion('pj:c1').emitsLight?.range, 6);
+      assert.equal(c.pion('pj:c1').lightAura?.auraId, 'aura-3', 'lumière d’avant retenue');
+      assert.deepEqual(gabarits(), [], 'pas de gabarit pour une lumière');
+    },
+  },
+  'mj.aura : ténèbres partielles': {
+    effet: () => assert.deepEqual(gabarits(), [{ id: 'aura:aura-4', shape: 'circle', radiusCells: 1, attachedTo: 'u', obscures: 'partial' }]),
+  },
+  'mj.auraEnd : l’aura est finie': {
+    avant: ['mj.aura : zone qui suit son porteur'],
+    effet: (c) => {
+      assert.deepEqual(gabarits(), []);
+      assert.ok(c.publies.some(([type]) => type === 'template.remove'), 'retiré aussi de la tablette');
     },
   },
   'mj.roster : liste des PJ': { effet: (c, p) => assert.deepEqual(c.lien.roster(), p.characters) },

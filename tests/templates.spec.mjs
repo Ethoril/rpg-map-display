@@ -1624,3 +1624,102 @@ test.describe('G-7 lot 2 — nuage d’un porteur caché dedans', () => {
     });
   }
 });
+
+/**
+ * G-7 lot 3 — auras déclarées par l'outil MJ (contrat §10.2). Le message arrive par le vrai
+ * BroadcastChannel de la page MJ ; on observe la pose que reçoit la couche de dessin sur les DEUX
+ * pages (comme le lot 1), et la liste des gabarits du panneau MJ.
+ */
+test.describe('G-7 lot 3 — auras de l’outil MJ', () => {
+  const NIVEAU = {
+    id: 'lvl-aura', name: 'Étage auras', order: 0, imageUrl: 'maps/minimal.webp', videoUrl: null,
+    animatedOverlays: [], pxPerCell: 140, widthCells: 12, heightCells: 8,
+    grid: { type: /** @type {const} */ ('square'), offsetX: 0, offsetY: 0, color: '#000000', opacity: 0.25, visible: false },
+    terrainCost: null, walls: [], portals: [], lights: [], ambient: { level: 1, baked: false },
+  };
+  const snapshot = {
+    campaign: {
+      schemaVersion: 2, campaignId: 'cmp-aura', name: 'Campagne auras', levels: [NIVEAU], links: [],
+      tokens: [{
+        id: 'pj', levelId: 'lvl-aura', cell: { a: 2, b: 2 }, sizeCells: 1, kind: 'pc', imageUrl: '', borderColor: '#000000',
+        label: 'pj', hidden: false, visionDim: 12, emitsLight: null, speedCells: 6, playerMovable: true, locked: false,
+        elevation: 0, markers: [], hp: null, health: /** @type {const} */ ('unharmed'),
+        link: { source: /** @type {const} */ ('outil-mj'), ref: 'pj:c1' },
+      }],
+      templates: [], settings: {},
+    },
+    activeLevelId: 'lvl-aura',
+    selectedTokenId: null,
+  };
+  /** @param {import('@playwright/test').Page} page */
+  const espionner = (page) => page.evaluate(async () => {
+    const w = /** @type {any} */ (window);
+    const mod = await import('../js/render/layers/templates.js');
+    const proto = /** @type {any} */ (mod.TemplatesLayer.prototype);
+    if (!proto.__aura) {
+      const render = proto.render;
+      proto.__aura = true;
+      proto.render = function (/** @type {any[]} */ ...args) {
+        const [, , level, templates] = args;
+        w.__AURA_POSES__ = Object.fromEntries(
+          (templates ?? []).filter((/** @type {any} */ t) => t.levelId === level?.id)
+            .map((/** @type {any} */ t) => [t.id, { x: Math.round(t.origin.x), y: Math.round(t.origin.y), r: t.radiusCells }])
+        );
+        return render.apply(this, args);
+      };
+    }
+    w.__RPG_APP__.frameLoop.requestFrame();
+  });
+  /** @param {import('@playwright/test').Page} page */
+  const poses = (page) => page.evaluate(() => {
+    /** @type {any} */ (window).__RPG_APP__.frameLoop.requestFrame();
+    return /** @type {any} */ (window).__AURA_POSES__ ?? null;
+  });
+  /** L'outil MJ parle sur le canal de la liaison. @param {import('@playwright/test').Page} page @param {string} type @param {any} payload */
+  const dire = (page, type, payload) => page.evaluate(([t, p]) => {
+    const channel = new BroadcastChannel('wfrp-map-link');
+    channel.postMessage({ v: 3, type: t, seq: 1, at: Date.now(), from: 'outil-mj', payload: p });
+    channel.close();
+  }, /** @type {const} */ ([type, payload]));
+
+  test('une aura reçue par le canal se dessine chez le MJ et à la tablette, suit le pion, se nomme dans la liste, disparaît à la fin', async ({ context }) => {
+    const sessionId = `test-g7-aura-${Date.now()}`;
+    const gm = await context.newPage();
+    await installBrowserTransport(gm, sessionId, snapshot);
+    await gm.goto(`/gm.html?session=${sessionId}`);
+    await waitForApp(gm);
+    const player = await context.newPage();
+    await installBrowserTransport(player, sessionId, snapshot);
+    await player.goto(`/player.html?session=${sessionId}`);
+    await waitForApp(player);
+    await waitForPlayerVision(player);
+    await espionner(gm);
+    await espionner(player);
+
+    await dire(gm, 'mj.aura', { auraId: 'a1', ref: 'pj:c1', label: 'Silence de Morrslieb', radiusCells: 3, kind: 'zone' });
+    // Centre de la case (2,2) : (350, 350).
+    await expect.poll(() => poses(gm).then((p) => p?.['aura:a1'])).toEqual({ x: 350, y: 350, r: 3 });
+    await expect.poll(() => poses(player).then((p) => p?.['aura:a1'])).toEqual({ x: 350, y: 350, r: 3 });
+
+    // Le MJ déplace le pion en (5,4) : l'aura le suit sur les deux écrans.
+    await gm.evaluate(() => {
+      /** @type {any} */ (window).__RPG_APP__.pointerInput.onIntention({
+        type: 'dragToken', phase: 'end', tokenId: 'pj', mapPos: { x: 770, y: 630 }, screenPos: { x: 0, y: 0 },
+      });
+    });
+    await expect.poll(() => poses(gm).then((p) => p?.['aura:a1'])).toEqual({ x: 770, y: 630, r: 3 });
+    await expect.poll(() => poses(player).then((p) => p?.['aura:a1'])).toEqual({ x: 770, y: 630, r: 3 });
+
+    // Liste du panneau MJ : le nom de l'aura au lieu de « Cercle ».
+    await gm.click('#gm-rail-template-tools');
+    const ligne = gm.locator('.tpl-row[data-template-id="aura:a1"] .gm-reserve-text');
+    await expect(ligne).toContainText('Silence de Morrslieb');
+    await expect(ligne).not.toContainText('Cercle');
+
+    // Fin : le cercle quitte les deux écrans.
+    await dire(gm, 'mj.auraEnd', { auraId: 'a1' });
+    await expect.poll(() => poses(gm).then((p) => Object.keys(p ?? {}))).toEqual([]);
+    await expect.poll(() => poses(player).then((p) => Object.keys(p ?? {}))).toEqual([]);
+    await expect(gm.locator('.tpl-row[data-template-id="aura:a1"]')).toHaveCount(0);
+  });
+});

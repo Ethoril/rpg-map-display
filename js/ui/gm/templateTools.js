@@ -18,6 +18,8 @@
  * @property {(templateId: string, obscures: 'partial'|'total'|null) => void} [onSetObscures] G-7, lot 2 :
  *   change le mode de ténèbres d'un cercle posé (republie le gabarit)
  * @property {(tokenId: string) => string|null} [getTokenLabel] Nom du pion porteur, pour la liste
+ * @property {(templateId: string) => string|null} [getTemplateLabel] Nom propre d'un gabarit (une aura de
+ *   l'outil MJ), à la place du nom de sa forme ; `null` = le nom de la forme
  * @property {(templateId: string|null) => void} [onSelectionChange]
  * @property {(armed: boolean) => void} [onArmChange]
  * @property {() => void} [requestRender]
@@ -61,6 +63,7 @@ export function createTemplateTools(container, options) {
     onDetachTemplate,
     onSetObscures,
     getTokenLabel,
+    getTemplateLabel,
     onSelectionChange,
     onArmChange,
     requestRender,
@@ -252,7 +255,9 @@ export function createTemplateTools(container, options) {
     // ⛔ Ne reconstruire que si la liste a changé (audit du 22/09, B8). Le panneau appelle
     // ceci à chaque notification du store, fog et vision compris : reconstruire à chaque fois
     // remplaçait le bouton « Retirer » entre l'appui et le relâchement, et le clic était perdu.
-    const signature = JSON.stringify([levelId, selectedTemplateId, posed]);
+    // Les noms d'aura entrent dans la signature : une aura renommée ne change pas son gabarit.
+    const names = posed.map((t) => getTemplateLabel?.(t.id) ?? null);
+    const signature = JSON.stringify([levelId, selectedTemplateId, posed, names]);
     if (signature === signatureRendue) return;
     signatureRendue = signature;
 
@@ -265,7 +270,7 @@ export function createTemplateTools(container, options) {
     }
 
     list.replaceChildren(
-      ...posed.map((t) => {
+      ...posed.map((t, i) => {
         const row = document.createElement('div');
         row.className = 'tpl-row gm-reserve-row';
         row.setAttribute('data-template-id', t.id);
@@ -277,7 +282,7 @@ export function createTemplateTools(container, options) {
 
         const text = document.createElement('span');
         text.className = 'gm-reserve-text';
-        const forme = SHAPE_LABEL_FR[t.shape] ?? t.shape;
+        const forme = names[i] ?? SHAPE_LABEL_FR[t.shape] ?? t.shape;
         const largeur = t.shape === 'line' ? `, largeur ${t.widthCells ?? 1}` : '';
         const cache = t.visibleToPlayers ? '' : ' · MJ seul';
         const porteur = t.attachedTo ? ` · suit ${getTokenLabel?.(t.attachedTo) || 'son pion'}` : '';

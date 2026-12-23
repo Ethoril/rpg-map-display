@@ -445,6 +445,43 @@ function linkedTokenErrors(token, tokenId) {
 }
 
 /**
+ * Une lumière de pion est-elle bien formée (`range` 0..max, `intensity` 0..1, `color` #rrggbb) ?
+ *
+ * @param {any} light
+ * @returns {boolean}
+ */
+function isTokenLight(light) {
+  return Boolean(light) && typeof light === 'object' && !Array.isArray(light) &&
+    Number.isFinite(light.range) && light.range >= 0 && light.range <= VISION_MAX_RANGE_CELLS &&
+    Number.isFinite(light.intensity) && light.intensity >= 0 && light.intensity <= 1 &&
+    isValidHexColor(light.color);
+}
+
+/**
+ * `lightAura` d'un pion (contrat §10.2) bien formé : `{ auraId, set, before }`, `before` pouvant être `null`.
+ *
+ * @param {any} value
+ * @returns {boolean}
+ */
+export function isLightAura(value) {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value) &&
+    typeof value.auraId === 'string' && value.auraId !== '' &&
+    isTokenLight(value.set) && (value.before === null || isTokenLight(value.before));
+}
+
+/**
+ * Lecture tolérante de `lightAura` : un champ mal formé est écarté, sans rejeter la campagne (comme
+ * `formImageUrl`) — la lumière du pion reste celle qu'il porte.
+ *
+ * @param {any} token
+ * @returns {void}
+ */
+function dropMalformedLightAura(token) {
+  if (!token || typeof token !== 'object' || token.lightAura === undefined) return;
+  if (!isLightAura(token.lightAura)) delete token.lightAura;
+}
+
+/**
  * Normalise un pion hérité (CdC §6 & Chantier Q §1.1 / §3).
  * S'assure que markers est un tableau, et que hp, health et mounted ont des valeurs par défaut.
  *
@@ -505,7 +542,12 @@ export function normalizeCampaign(campaign) {
   if (Array.isArray(res.tokens)) {
     for (const token of res.tokens) {
       normalizeToken(token);
+      dropMalformedLightAura(token);
     }
+  }
+  // La réserve ne passe pas par `normalizeToken` ; `lightAura` s'y lit pourtant aussi.
+  if (Array.isArray(res.reserve)) {
+    for (const token of res.reserve) dropMalformedLightAura(token);
   }
   return res;
 }

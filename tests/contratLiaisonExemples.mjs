@@ -15,6 +15,8 @@
 // `damage: 0` (la carte ne chiffre alors rien).
 // Ajout compatible du 06/12/2026 (version 3 inchangée) : `mj.turn` admet deux champs facultatifs, `order` (liste sans
 // doublon des `ref` de l’ordre du tour) et `round` (entier ≥ 1) ; absents, la carte n’affiche aucune frise.
+// Ajout compatible du 23/12/2026 (§10.2, version 3 inchangée) : `mj.aura` et `mj.auraEnd` (auras autour d’un pion) ;
+// `mj.snapshot` gagne `auras`, facultatif (liste complète des auras en cours, chacune comme un `mj.aura`).
 
 /** Version du contrat que ces exemples décrivent (contrat §2.3, `LIAISON_CARTE.version`). */
 export const VERSION_LIAISON = 3;
@@ -23,7 +25,7 @@ export const VERSION_LIAISON = 3;
 export const TYPES_OUTIL_VERS_CARTE = Object.freeze([
   'mj.hello', 'mj.ping', 'mj.snapshot', 'mj.roster', 'mj.engagements', 'mj.turn',
   'token.add', 'token.state', 'token.remove', 'fx.wound', 'fx.death', 'fx.attack',
-  'mount.split', 'mount.request', 'mj.distanceQuery', 'mj.impactQuery', 'mj.impactCancel'
+  'mount.split', 'mount.request', 'mj.distanceQuery', 'mj.impactQuery', 'mj.impactCancel', 'mj.aura', 'mj.auraEnd'
 ]);
 
 /** Types émis par la carte (`from: 'map'`) et reçus par l'outil MJ. */
@@ -44,6 +46,11 @@ export const CAMPS = Object.freeze(['pj', 'allie', 'ennemi', 'neutre']);
 export const SANTES = Object.freeze(['unharmed', 'wounded', 'critical']);
 /** `label` de `mj.impactQuery` : 40 caractères au plus (§10.1). */
 export const LABEL_IMPACT_MAX = 40;
+/** `label` de `mj.aura` : 40 caractères au plus (§10.2). */
+export const LABEL_AURA_MAX = 40;
+/** Natures d’une aura (§10.2) et obscurité des ténèbres. */
+export const NATURES_AURA = Object.freeze(['zone', 'light', 'darkness']);
+export const OBSCURITES_AURA = Object.freeze(['partial', 'total']);
 /** Image embarquée `data:` : 24 Kio au plus (§4, §6). */
 export const IMAGE_EMBARQUEE_MAX = 24 * 1024;
 /** Chemin d'image de la bibliothèque : 200 caractères au plus (§6). */
@@ -168,17 +175,40 @@ function verifierPaires(o, chemin, pairs) {
     Array.isArray(paire) && paire.length === 2 && estRef(paire[0]) && estRef(paire[1]) && paire[0] !== paire[1], 'une paire de deux ref distinctes'));
 }
 
+/**
+ * Charge de `mj.aura` (§10.2), aussi celle de chaque entrée de `mj.snapshot.auras`.
+ * @param {Outils} o @param {string} chemin @param {any} aura
+ */
+function verifierAura(o, chemin, aura) {
+  if (!o.c(chemin, estObjet(aura), 'une charge { auraId, ref, label, radiusCells, kind, obscures?, fixed? }')) return;
+  o.inconnus(chemin, aura, ['auraId', 'ref', 'label', 'radiusCells', 'kind', 'obscures', 'fixed']);
+  o.c(`${chemin}.auraId`, estTexteNonVide(aura.auraId), 'un texte non vide, unique et stable pour cette aura (§10.2)');
+  o.c(`${chemin}.ref`, estRef(aura.ref), 'la ref du participant porteur');
+  o.c(`${chemin}.label`, typeof aura.label === 'string' && [...aura.label].length <= LABEL_AURA_MAX, `un texte de ${LABEL_AURA_MAX} caractères au plus (§10.2)`);
+  o.c(`${chemin}.radiusCells`, estNombre(aura.radiusCells, 0) && aura.radiusCells > 0, `un nombre > 0 (rayon en cases, §10.2), reçu ${JSON.stringify(aura.radiusCells)}`);
+  o.c(`${chemin}.kind`, NATURES_AURA.includes(aura.kind), `une nature du contrat (${NATURES_AURA.join(', ')}, §10.2), reçu ${JSON.stringify(aura.kind)}`);
+  if ('obscures' in aura) o.c(`${chemin}.obscures`, OBSCURITES_AURA.includes(aura.obscures), `'partial' ou 'total' s’il est présent (§10.2), reçu ${JSON.stringify(aura.obscures)}`);
+  if ('fixed' in aura) o.c(`${chemin}.fixed`, aura.fixed === true, 'true s’il est présent, absent sinon (§10.2)');
+}
+
 /** @type {Readonly<Record<string, (p: Record<string, any>, o: Outils) => void>>} */
 const CHARGES = Object.freeze({
   'mj.hello': (p, o) => o.inconnus('payload', p, []),
   'mj.ping': (p, o) => o.inconnus('payload', p, []),
   'mj.snapshot': (p, o) => {
-    o.inconnus('payload', p, ['tokens']);
+    o.inconnus('payload', p, ['tokens', 'auras']);
     if (!o.c('payload.tokens', Array.isArray(p.tokens), 'la liste des états de pion')) return;
     p.tokens.forEach((/** @type {any} */ etat, /** @type {number} */ i) => verifierPion(o, `payload.tokens[${i}]`, etat));
     const refs = p.tokens.map((/** @type {any} */ etat) => etat?.ref);
     o.c('payload.tokens', new Set(refs).size === refs.length, 'une liste sans ref en double');
+    if ('auras' in p && o.c('payload.auras', Array.isArray(p.auras), 'la liste complète des auras en cours, vide comprise (§10.2)')) {
+      p.auras.forEach((/** @type {any} */ aura, /** @type {number} */ i) => verifierAura(o, `payload.auras[${i}]`, aura));
+      const ids = p.auras.map((/** @type {any} */ aura) => aura?.auraId);
+      o.c('payload.auras', new Set(ids).size === ids.length, 'une liste sans auraId en double (§10.2)');
+    }
   },
+  'mj.aura': (p, o) => verifierAura(o, 'payload', p),
+  'mj.auraEnd': (p, o) => { o.inconnus('payload', p, ['auraId']); o.c('payload.auraId', estTexteNonVide(p.auraId), 'l’auraId d’une aura posée (§10.2)'); },
   'mj.roster': (p, o) => {
     o.inconnus('payload', p, ['characters']);
     if (!o.c('payload.characters', Array.isArray(p.characters), 'la liste des PJ [{ ref, label }]')) return;
@@ -378,6 +408,19 @@ export const EXEMPLES = geler(/** @type {Exemple[]} */ ([
     message: deLOutil('mj.ping', {}) },
   { nom: 'mj.snapshot : instantané de la scène', effet: 'la carte met à jour chaque pion lié et retire les pions non PJ absents (§2.3, §10)',
     message: deLOutil('mj.snapshot', { tokens: [renaut, orc, destrier] }) },
+  { nom: 'mj.snapshot : instantané avec une aura en cours', effet: 'la carte pose les auras qui manquent et retire celles qui ne sont plus dans la liste (§10.2)',
+    message: deLOutil('mj.snapshot', { tokens: [renaut, orc], auras: [{ auraId: 'aura-1', ref: 'p:o', label: 'Frisson du givre', radiusCells: 3, kind: 'zone', fixed: true }] }) },
+  { nom: 'mj.snapshot : instantané sans aura en cours', effet: 'la carte retire toute aura qu’elle aurait encore (finie pendant qu’elle était fermée, §10.2)',
+    message: deLOutil('mj.snapshot', { tokens: [renaut, orc], auras: [] }) },
+  { nom: 'mj.aura : zone qui suit son porteur', effet: 'la carte pose un gabarit cercle aura:<auraId> attaché au pion (§10.2)',
+    message: deLOutil('mj.aura', { auraId: 'aura-1', ref: 'p:o', label: 'Chant de séduction', radiusCells: 20, kind: 'zone' }) },
+  { nom: 'mj.aura : zone laissée sur place', effet: 'la carte pose le gabarit libre au centre du pion, il ne bouge plus (§10.2)',
+    message: deLOutil('mj.aura', { auraId: 'aura-2', ref: 'p:o', label: 'Frisson du givre', radiusCells: 2.5, kind: 'zone', fixed: true }) },
+  { nom: 'mj.aura : lumière', effet: 'la carte règle emitsLight sur le pion et retient la lumière d’avant (§10.2)',
+    message: deLOutil('mj.aura', { auraId: 'aura-3', ref: 'pj:c1', label: 'Éclat intérieur', radiusCells: 6, kind: 'light' }) },
+  { nom: 'mj.aura : ténèbres partielles', effet: 'la carte pose un gabarit qui obscurcit partiellement (§10.2)',
+    message: deLOutil('mj.aura', { auraId: 'aura-4', ref: 'pj:c1', label: 'Nuée de projectiles', radiusCells: 1, kind: 'darkness', obscures: 'partial' }) },
+  { nom: 'mj.auraEnd : l’aura est finie', effet: 'la carte retire ce qu’elle a posé pour cet auraId (§10.2)', message: deLOutil('mj.auraEnd', { auraId: 'aura-1' }) },
   { nom: 'mj.roster : liste des PJ', effet: 'la carte propose ces PJ à « Lier à un PJ de l’outil MJ » (§3)',
     message: deLOutil('mj.roster', { characters: [{ ref: 'pj:c2', label: 'Elsa' }, { ref: 'pj:c1', label: 'Renaut' }] }) },
   { nom: 'mj.engagements : une paire engagée', effet: 'la carte trace l’engagement sur l’écran MJ seulement (§10)',
@@ -486,6 +529,33 @@ export const EXEMPLES_INVALIDES = geler(/** @type {ExempleInvalide[]} */ ([
     message: avec(exemple('mj.impactQuery : point d’impact d’un sort de zone'), { payload: { queryId: 'iq-1', label: 'x'.repeat(41), radiusCells: 3, casterRef: null } }) },
   { nom: 'point d’impact avec ref en double', erreur: 'payload.refs doit être une liste sans doublon',
     message: avec(exemple('map.impact : point d’impact validé'), { payload: { queryId: 'iq-1', levelId: 'rdc', cell: { a: 4, b: 5 }, refs: ['p:o', 'p:o'] } }) },
+  { nom: 'aura sans auraId', erreur: 'payload.auraId doit être un texte non vide',
+    message: avec(exemple('mj.aura : zone qui suit son porteur'), { payload: { ref: 'p:o', label: 'Brume', radiusCells: 3, kind: 'zone' } }) },
+  { nom: 'aura sans ref de porteur', erreur: 'payload.ref doit être la ref du participant porteur',
+    message: avec(exemple('mj.aura : zone qui suit son porteur'), { payload: { auraId: 'aura-1', ref: 'orc', label: 'Brume', radiusCells: 3, kind: 'zone' } }) },
+  { nom: 'libellé d’aura trop long', erreur: 'payload.label doit être un texte de 40 caractères au plus',
+    message: avec(exemple('mj.aura : zone qui suit son porteur'), { payload: { auraId: 'aura-1', ref: 'p:o', label: 'x'.repeat(41), radiusCells: 3, kind: 'zone' } }) },
+  { nom: 'aura de rayon nul', erreur: 'payload.radiusCells doit être un nombre > 0',
+    message: avec(exemple('mj.aura : zone qui suit son porteur'), { payload: { auraId: 'aura-1', ref: 'p:o', label: 'Brume', radiusCells: 0, kind: 'zone' } }) },
+  { nom: 'aura de nature inconnue', erreur: 'payload.kind doit être une nature du contrat',
+    message: avec(exemple('mj.aura : zone qui suit son porteur'), { payload: { auraId: 'aura-1', ref: 'p:o', label: 'Brume', radiusCells: 3, kind: 'sphere' } }) },
+  { nom: 'ténèbres ni partielles ni totales', erreur: 'payload.obscures doit être \'partial\' ou \'total\'',
+    message: avec(exemple('mj.aura : ténèbres partielles'), { payload: { auraId: 'aura-4', ref: 'pj:c1', label: 'Nuit', radiusCells: 1, kind: 'darkness', obscures: 'half' } }) },
+  { nom: 'aura « fixed: false »', erreur: 'payload.fixed doit être true s’il est présent',
+    message: avec(exemple('mj.aura : zone laissée sur place'), { payload: { auraId: 'aura-2', ref: 'p:o', label: 'Brume', radiusCells: 2, kind: 'zone', fixed: false } }) },
+  { nom: 'champ d’aura inconnu', erreur: 'payload.rounds est un champ inconnu',
+    message: avec(exemple('mj.aura : zone qui suit son porteur'), { payload: { auraId: 'aura-1', ref: 'p:o', label: 'Brume', radiusCells: 3, kind: 'zone', rounds: 3 } }) },
+  { nom: 'fin d’aura sans auraId', erreur: 'payload.auraId doit être l’auraId d’une aura posée',
+    message: avec(exemple('mj.auraEnd : l’aura est finie'), { payload: {} }) },
+  { nom: 'instantané dont les auras ne sont pas une liste', erreur: 'payload.auras doit être la liste complète des auras en cours',
+    message: avec(exemple('mj.snapshot : instantané sans aura en cours'), { payload: { tokens: [], auras: null } }) },
+  { nom: 'instantané avec une aura mal formée', erreur: 'payload.auras[0].radiusCells doit être un nombre > 0',
+    message: avec(exemple('mj.snapshot : instantané sans aura en cours'), { payload: { tokens: [], auras: [{ auraId: 'a', ref: 'p:o', label: 'x', radiusCells: -1, kind: 'zone' }] } }) },
+  { nom: 'instantané avec deux auras de même auraId', erreur: 'payload.auras doit être une liste sans auraId en double',
+    message: avec(exemple('mj.snapshot : instantané sans aura en cours'), { payload: { tokens: [], auras: [
+      { auraId: 'a', ref: 'p:o', label: 'x', radiusCells: 1, kind: 'zone' }, { auraId: 'a', ref: 'p:o', label: 'y', radiusCells: 2, kind: 'zone' }] } }) },
+  { nom: 'instantané avec un champ inconnu', erreur: 'payload.aura est un champ inconnu',
+    message: avec(exemple('mj.snapshot : instantané sans aura en cours'), { payload: { tokens: [], aura: [] } }) },
   { nom: 'refus de remonte sans raison du contrat', erreur: "payload.reason doit être 'not-adjacent'",
     message: avec(exemple('mount.refused : pions pas adjacents'), { payload: { riderRef: 'pj:c1', mountRef: 'p:h', reason: 'loin' } }) }
 ]));

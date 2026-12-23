@@ -1174,3 +1174,435 @@ test('fx.attack : un message périmé est ignoré, comme fx.wound et fx.death', 
   channel.deliver({ ...attaque, at: -30_000 });
   assert.equal(published.filter(([type]) => type === 'attack').length, 1, 'message périmé : ignoré');
 });
+
+// ── Auras déclarées par l'outil MJ (contrat §10.2, G-7 lot 3) ──────────────────────────────────
+//
+// Vrai store, canal factice : on regarde les gabarits du store, les messages publiés vers la tablette
+// et `emitsLight` des pions — jamais un drapeau interne de la liaison.
+
+/** @param {object} [patch] */
+const aura = (patch = {}) => ({ auraId: 'a1', ref: 'p:g1', label: 'Cercle de feu', radiusCells: 3, kind: 'zone', ...patch });
+const TORCHE = { range: 6, intensity: 1, color: '#ffdca8' };
+
+/**
+ * @param {any[]} tokens
+ * @param {{ templates?: any[], reserve?: any[] }} [extra]
+ */
+const ouvrirAuras = async (tokens, extra = {}) => {
+  const store = await import('../js/state/store.js');
+  const { startMjLink } = await import('../js/app/mjLink.js');
+  store.loadCampaign(createCampaign({ levels: [level], tokens, templates: extra.templates ?? [], reserve: extra.reserve ?? [] }));
+  FakeChannel.sent = [];
+  /** @type {[string, any][]} */ const published = [];
+  const link = startMjLink({
+    store: /** @type {any} */ (store),
+    publish: (/** @type {string} */ type, /** @type {any} */ payload) => published.push([type, payload]),
+    createToken,
+    activeLevelId: () => null,
+    sessionId: 's1',
+    Channel: /** @type {any} */ (FakeChannel),
+    now: () => 1000,
+  });
+  assert.ok(link);
+  const channel = /** @type {FakeChannel} */ (FakeChannel.last);
+  return {
+    store, link, channel, published,
+    templates: () => /** @type {any[]} */ (store.getCampaign()?.templates ?? []),
+    template: (/** @type {string} */ id) => /** @type {any} */ (store.getCampaign()?.templates.find((t) => t.id === id)),
+    token: (/** @type {string} */ id) => /** @type {any} */ ([...(store.getCampaign()?.tokens ?? []), ...(store.getCampaign()?.reserve ?? [])].find((t) => t.id === id)),
+    onBoard: (/** @type {string} */ id) => Boolean(store.getCampaign()?.tokens.some((t) => t.id === id)),
+    sent: (/** @type {string} */ type) => published.filter(([t]) => t === type).map(([, p]) => p),
+  };
+};
+
+test('parseAura : normalise ; malformé → null ; obscures seulement pour darkness, total par défaut', async () => {
+  const { parseAura, IMPACT_LABEL_MAX } = await import('../js/app/mjLink.js');
+  assert.deepEqual(parseAura(aura()), { auraId: 'a1', ref: 'p:g1', label: 'Cercle de feu', radiusCells: 3, kind: 'zone', fixed: false });
+  assert.equal(parseAura(aura({ label: 'x'.repeat(IMPACT_LABEL_MAX + 20) }))?.label.length, IMPACT_LABEL_MAX, 'libellé borné comme celui d’un point d’impact');
+  assert.equal('obscures' in /** @type {any} */ (parseAura(aura({ obscures: 'partial' }))), false, 'zone : obscures ignoré');
+  assert.equal('obscures' in /** @type {any} */ (parseAura(aura({ kind: 'light', obscures: 'partial' }))), false, 'lumière : obscures ignoré');
+  assert.equal(parseAura(aura({ kind: 'darkness' }))?.obscures, 'total', 'défaut : total');
+  assert.equal(parseAura(aura({ kind: 'darkness', obscures: 'partial' }))?.obscures, 'partial');
+  assert.equal(parseAura(aura({ kind: 'darkness', obscures: 'bizarre' }))?.obscures, 'total', 'valeur inconnue : total');
+  assert.equal(parseAura(aura({ fixed: true }))?.fixed, true);
+  assert.equal(parseAura(aura({ fixed: 'oui' }))?.fixed, false, 'fixed vrai seulement s’il vaut true');
+  for (const bad of [null, 'x', {}, aura({ auraId: '' }), aura({ auraId: 4 }), aura({ ref: '' }), aura({ ref: undefined }), aura({ label: undefined }),
+    aura({ radiusCells: 0 }), aura({ radiusCells: -2 }), aura({ radiusCells: '3' }), aura({ radiusCells: NaN }), aura({ kind: 'feu' }), aura({ kind: undefined })]) {
+    assert.equal(parseAura(bad), null, JSON.stringify(bad));
+  }
+});
+
+test('aura zone : gabarit aura:<id> attaché au centre du pion, publié par template.place ; rejeu identique : rien', async () => {
+  const h = await ouvrirAuras([lie('g1', 'p:g1', { a: 4, b: 3 })]);
+  h.channel.deliver(msg('mj.aura', aura()));
+  const { attachedTemplateOrigin } = await import('../js/render/layers/templates.js');
+  const { gridFor } = await import('../js/grid/index.js');
+  assert.deepEqual(h.templates(), [{
+    id: 'aura:a1', levelId: 'rdc', shape: 'circle', origin: attachedTemplateOrigin(h.token('g1'), gridFor(level), 1000), radiusCells: 3,
+    directionDeg: 0, color: '#f59e0b', visibleToPlayers: true, attachedTo: 'g1',
+  }]);
+  assert.deepEqual(h.sent('template.place'), [{ template: h.templates()[0] }], 'une seule publication, le gabarit entier');
+  const avant = h.published.length;
+  h.channel.deliver(msg('mj.aura', aura()));
+  h.channel.deliver(msg('mj.aura', aura()));
+  assert.equal(h.published.length, avant, 'rejeu identique : aucune publication');
+  assert.equal(h.templates().length, 1);
+  h.link.close();
+});
+
+test('aura darkness : couleur des ténèbres, obscures total par défaut ou partial ; un message malformé ne produit rien', async () => {
+  const h = await ouvrirAuras([lie('g1', 'p:g1', { a: 4, b: 3 }), lie('g2', 'p:g2', { a: 8, b: 8 })]);
+  h.channel.deliver(msg('mj.aura', aura({ kind: 'darkness' })));
+  h.channel.deliver(msg('mj.aura', aura({ auraId: 'a2', ref: 'p:g2', kind: 'darkness', obscures: 'partial' })));
+  assert.equal(h.template('aura:a1').color, '#3b1d5e');
+  assert.equal(h.template('aura:a1').obscures, 'total');
+  assert.equal(h.template('aura:a2').obscures, 'partial');
+  const avant = h.published.length;
+  h.channel.deliver(msg('mj.aura', aura({ auraId: 'a3', radiusCells: 0 })));
+  h.channel.deliver(msg('mj.aura', { auraId: 'a4' }));
+  assert.equal(h.templates().length, 2);
+  assert.equal(h.published.length, avant);
+  h.link.close();
+});
+
+test('aura fixed : posée libre au centre du pion, invisible des joueurs si le pion est caché', async () => {
+  const h = await ouvrirAuras([lie('g1', 'p:g1', { a: 4, b: 3 }), lie('g2', 'p:g2', { a: 8, b: 8 }, { hidden: true })]);
+  h.channel.deliver(msg('mj.aura', aura({ fixed: true })));
+  h.channel.deliver(msg('mj.aura', aura({ auraId: 'a2', ref: 'p:g2', fixed: true })));
+  h.channel.deliver(msg('mj.aura', aura({ auraId: 'a3', ref: 'p:g2' })));
+  const { attachedTemplateOrigin } = await import('../js/render/layers/templates.js');
+  const { gridFor } = await import('../js/grid/index.js');
+  assert.equal('attachedTo' in h.template('aura:a1'), false, 'fixe : pas d’attache');
+  assert.deepEqual(h.template('aura:a1').origin, attachedTemplateOrigin(h.token('g1'), gridFor(level), 1000));
+  assert.equal(h.template('aura:a1').visibleToPlayers, true);
+  assert.equal(h.template('aura:a2').visibleToPlayers, false, 'fixe sur pion caché : invisible des joueurs');
+  assert.equal(h.template('aura:a3').visibleToPlayers, true, 'attachée : le rendu masque déjà la zone d’un pion caché');
+  assert.equal(h.template('aura:a3').attachedTo, 'g2');
+  h.link.close();
+});
+
+test('aura : contenu changé → gabarit mis à jour en gardant attache, couleur et visibilité du MJ', async () => {
+  const h = await ouvrirAuras([lie('g1', 'p:g1', { a: 4, b: 3 })]);
+  h.channel.deliver(msg('mj.aura', aura({ kind: 'darkness' })));
+  // Le MJ détache, recolore et cache la zone, et passe ses ténèbres en partielles.
+  const retouche = { ...h.template('aura:a1'), color: '#112233', visibleToPlayers: false, obscures: 'partial' };
+  delete retouche.attachedTo;
+  h.store.placeTemplate(retouche);
+  // Rien n'a changé dans l'aura : ses réglages à lui tiennent.
+  h.channel.deliver(msg('mj.aura', aura({ kind: 'darkness' })));
+  assert.deepEqual(h.template('aura:a1'), retouche, 'rejeu identique : le MJ garde ses réglages (ténèbres comprises)');
+  // Rayon et ténèbres changés par l'outil MJ.
+  h.channel.deliver(msg('mj.aura', aura({ kind: 'darkness', radiusCells: 5, obscures: 'total' })));
+  assert.deepEqual(h.template('aura:a1'), { ...retouche, radiusCells: 5, obscures: 'total' });
+  assert.deepEqual(h.sent('template.place').at(-1), { template: h.template('aura:a1') });
+  // Nature changée : plus de ténèbres.
+  h.channel.deliver(msg('mj.aura', aura({ kind: 'zone', radiusCells: 5 })));
+  assert.equal('obscures' in h.template('aura:a1'), false);
+  assert.equal(h.template('aura:a1').color, '#112233');
+  h.link.close();
+});
+
+test('aura : gabarit aura: déjà dans la campagne (F5) adopté tel quel — rayon et ténèbres seuls réalignés', async () => {
+  const reste = { id: 'aura:a1', levelId: 'rdc', shape: 'circle', origin: { x: 77, y: 88 }, radiusCells: 2, directionDeg: 0, color: '#abcdef', visibleToPlayers: false, obscures: 'partial' };
+  const h = await ouvrirAuras([lie('g1', 'p:g1', { a: 4, b: 3 })], { templates: [reste] });
+  h.channel.deliver(msg('mj.snapshot', { tokens: [{ ref: 'p:g1', label: 'g1' }], auras: [aura({ kind: 'darkness', radiusCells: 4 })] }));
+  assert.deepEqual(h.template('aura:a1'), { ...reste, radiusCells: 4, obscures: 'total' }, 'ni réattaché, ni recentré, ni recoloré');
+  assert.equal(h.templates().length, 1);
+  assert.equal(h.sent('template.place').length, 1, 'un seul gabarit republié');
+  h.link.close();
+});
+
+test('aura : effacée ou détachée par le MJ, elle n’est pas remise ; pion rangé puis reposé, elle revient', async () => {
+  const h = await ouvrirAuras([lie('g1', 'p:g1', { a: 4, b: 3 }), lie('g2', 'p:g2', { a: 8, b: 8 })]);
+  h.channel.deliver(msg('mj.aura', aura()));
+  h.channel.deliver(msg('mj.aura', aura({ auraId: 'a2', ref: 'p:g2' })));
+  // Effacée à la main : ni un rejeu, ni un déplacement du pion, ni un instantané ne la remettent.
+  h.store.removeTemplate('aura:a1');
+  h.channel.deliver(msg('mj.aura', aura()));
+  h.store.moveTokenToCell('g1', { a: 5, b: 5 });
+  h.channel.deliver(msg('mj.snapshot', { tokens: [{ ref: 'p:g1', label: 'g1' }, { ref: 'p:g2', label: 'g2' }] }));
+  assert.equal(h.template('aura:a1'), undefined, 'effacée par le MJ : pas remise tant que le pion reste sur le plateau');
+  // Détachée à la main.
+  const libre = { ...h.template('aura:a2') };
+  delete libre.attachedTo;
+  h.store.placeTemplate(libre);
+  h.channel.deliver(msg('mj.aura', aura({ auraId: 'a2', ref: 'p:g2' })));
+  h.store.moveTokenToCell('g2', { a: 9, b: 9 });
+  assert.deepEqual(h.template('aura:a2'), libre, 'détachée : elle reste telle que le MJ l’a laissée');
+  // Rangé (geste « mettre en réserve » : sa zone attachée part avec lui) puis reposé : l'aura revient.
+  h.channel.deliver(msg('mj.aura', aura({ auraId: 'a3', ref: 'p:g1', label: 'Seconde' })));
+  assert.equal(h.template('aura:a3')?.attachedTo, 'g1', 'posée normalement tant que g1 est sur le plateau');
+  h.store.removeTemplatesAttachedTo('g1');
+  const cellule = h.token('g1').cell;
+  h.store.reserveToken('g1');
+  assert.equal(h.template('aura:a3'), undefined, 'pion en réserve : elle attend');
+  h.store.placeTokenFromReserve('g1', 'rdc', cellule);
+  assert.equal(h.template('aura:a3')?.attachedTo, 'g1', 'pion reposé : l’aura revient');
+  assert.equal(h.sent('template.place').at(-1).template.id, 'aura:a3');
+  assert.equal(h.template('aura:a1')?.attachedTo, 'g1', 'celle que le MJ avait effacée revient aussi : le pion a quitté le plateau entre-temps');
+  h.link.close();
+});
+
+test('aura : pion pas encore posé (réserve) → elle attend et se dessine à la pose', async () => {
+  const h = await ouvrirAuras([], { reserve: [lie('g1', 'p:g1', { a: 0, b: 0 })] });
+  h.channel.deliver(msg('mj.aura', aura()));
+  assert.deepEqual(h.templates(), []);
+  assert.equal(h.published.length, 0);
+  h.store.placeTokenFromReserve('g1', 'rdc', { a: 6, b: 6 });
+  assert.equal(h.template('aura:a1')?.attachedTo, 'g1');
+  assert.deepEqual(h.sent('template.place').map((p) => p.template.id), ['aura:a1']);
+  h.link.close();
+});
+
+test('aura : monture fusionnée → son aura passe au cavalier ; séparée → elle revient à la monture ; attache du MJ ailleurs respectée', async () => {
+  const cav = { ...lie('cav', 'pj:c9', { a: 3, b: 4 }), kind: /** @type {const} */ ('pc'), camp: /** @type {const} */ ('pj') };
+  const mon = lie('mon', 'p:m1', { a: 4, b: 4 });
+  const h = await ouvrirAuras([cav, mon]);
+  h.channel.deliver(msg('mj.aura', aura({ auraId: 'm', ref: 'p:m1' })));
+  assert.equal(h.template('aura:m').attachedTo, 'mon');
+  h.channel.deliver(msg('token.state', cavalierEtat({ mounted: true, rider: montureEtat })));
+  assert.equal(h.onBoard('mon'), false, 'la monture a quitté le plateau');
+  assert.equal(h.template('aura:m').attachedTo, 'cav', 'l’aura de la monture entoure le cavalier');
+  assert.equal(h.templates().length, 1);
+  assert.equal(h.sent('template.place').at(-1).template.attachedTo, 'cav');
+  h.channel.deliver(msg('token.state', cavalierEtat({ mounted: false, rider: null })));
+  h.channel.deliver(msg('mount.split', { riderRef: 'pj:c9', mountRef: 'p:m1' }));
+  assert.equal(h.onBoard('mon'), true, 'la monture est revenue');
+  assert.equal(h.template('aura:m').attachedTo, 'mon', 'séparée : l’aura reprend sa monture');
+  // Détachée puis rattachée au cavalier par le MJ : la prochaine fusion ne la déplace pas (elle n'est plus à l'ancien porteur).
+  h.store.placeTemplate({ ...h.template('aura:m'), attachedTo: 'cav' });
+  h.channel.deliver(msg('token.state', cavalierEtat({ mounted: true, rider: montureEtat })));
+  assert.equal(h.template('aura:m').attachedTo, 'cav');
+  h.link.close();
+});
+
+test('mj.auraEnd : retire le gabarit même détaché ou fixe, template.remove seulement si le store a retiré ; gabarit sans préfixe jamais touché', async () => {
+  const libre = { id: 'template-1', levelId: 'rdc', shape: 'circle', origin: { x: 10, y: 10 }, radiusCells: 2, directionDeg: 0, color: '#ef4444', visibleToPlayers: true };
+  const h = await ouvrirAuras([lie('g1', 'p:g1', { a: 4, b: 3 })], { templates: [libre] });
+  h.channel.deliver(msg('mj.aura', aura()));
+  h.channel.deliver(msg('mj.aura', aura({ auraId: 'f', fixed: true })));
+  const detache = { ...h.template('aura:a1') };
+  delete detache.attachedTo;
+  h.store.placeTemplate(detache);
+  h.channel.deliver(msg('mj.auraEnd', { auraId: 'a1' }));
+  h.channel.deliver(msg('mj.auraEnd', { auraId: 'f' }));
+  assert.deepEqual(h.templates().map((t) => t.id), ['template-1']);
+  assert.deepEqual(h.sent('template.remove'), [{ templateId: 'aura:a1' }, { templateId: 'aura:f' }]);
+  h.channel.deliver(msg('mj.auraEnd', { auraId: 'a1' }));
+  h.channel.deliver(msg('mj.auraEnd', { auraId: 'inconnue' }));
+  h.channel.deliver(msg('mj.auraEnd', { auraId: 7 }));
+  assert.equal(h.sent('template.remove').length, 2, 'aura inconnue ou déjà finie : rien publié');
+  h.channel.deliver(msg('mj.auraEnd', { auraId: 'template-1' }));
+  assert.equal(h.templates().length, 1, 'un gabarit sans préfixe aura: n’est jamais touché');
+  // Terminée, elle ne revient pas sur un message d'un autre sujet.
+  h.channel.deliver(msg('token.state', { ref: 'p:g1', label: 'Gobelin' }));
+  assert.deepEqual(h.templates().map((t) => t.id), ['template-1']);
+  h.link.close();
+});
+
+test('mj.snapshot : pose les auras manquantes, retire celles qui n’y sont plus et les aura:* inconnues ; sans champ auras, rien n’est touché', async () => {
+  const libre = { id: 'template-1', levelId: 'rdc', shape: 'circle', origin: { x: 10, y: 10 }, radiusCells: 2, directionDeg: 0, color: '#ef4444', visibleToPlayers: true };
+  const inconnue = { ...libre, id: 'aura:orpheline', color: '#f59e0b' };
+  const h = await ouvrirAuras([lie('g1', 'p:g1', { a: 4, b: 3 })], { templates: [libre, inconnue] });
+  const etats = [{ ref: 'p:g1', label: 'g1' }];
+  h.channel.deliver(msg('mj.snapshot', { tokens: etats }));
+  assert.deepEqual(h.templates().map((t) => t.id), ['template-1', 'aura:orpheline'], 'sans champ auras : aucune aura touchée');
+  assert.equal(h.published.filter(([t]) => t.startsWith('template.')).length, 0);
+  h.channel.deliver(msg('mj.snapshot', { tokens: etats, auras: [aura(), aura({ auraId: 'b', radiusCells: 2, kind: 'darkness' }), { auraId: 'mal' }] }));
+  assert.deepEqual(h.templates().map((t) => t.id).sort(), ['aura:a1', 'aura:b', 'template-1'], 'posées ; l’orpheline balayée ; l’entrée malformée ignorée');
+  assert.deepEqual(h.sent('template.remove'), [{ templateId: 'aura:orpheline' }]);
+  h.channel.deliver(msg('mj.snapshot', { tokens: etats, auras: [aura()] }));
+  assert.deepEqual(h.templates().map((t) => t.id).sort(), ['aura:a1', 'template-1'], 'finie pendant que la carte était fermée : retirée');
+  h.channel.deliver(msg('mj.snapshot', { tokens: etats, auras: [] }));
+  assert.deepEqual(h.templates().map((t) => t.id), ['template-1']);
+  h.link.close();
+});
+
+test('aura light : emitsLight d’une torche réglée (portée bornée), lightAura mémorisé, seul emitsLight voyage vers la tablette', async () => {
+  const { VISION_MAX_RANGE_CELLS } = await import('../js/core/constants.js');
+  const h = await ouvrirAuras([lie('g1', 'p:g1', { a: 4, b: 3 })]);
+  h.channel.deliver(msg('mj.aura', aura({ kind: 'light', radiusCells: 4 })));
+  assert.deepEqual(h.token('g1').emitsLight, { ...TORCHE, range: 4 });
+  assert.deepEqual(h.token('g1').lightAura, { auraId: 'a1', set: { ...TORCHE, range: 4 }, before: null });
+  assert.deepEqual(h.templates(), [], 'une lumière ne pose aucun gabarit');
+  assert.deepEqual(h.sent('token.update'), [{ tokenId: 'g1', patch: { emitsLight: { ...TORCHE, range: 4 } } }]);
+  assert.equal(JSON.stringify(h.published).includes('lightAura'), false, 'lightAura ne part jamais');
+  const avant = h.published.length;
+  h.channel.deliver(msg('mj.aura', aura({ kind: 'light', radiusCells: 4 })));
+  assert.equal(h.published.length, avant, 'rejeu identique : rien');
+  h.channel.deliver(msg('mj.aura', aura({ kind: 'light', radiusCells: 500 })));
+  assert.equal(h.token('g1').emitsLight.range, VISION_MAX_RANGE_CELLS, 'portée bornée');
+  // Fin : la lumière d'avant revient (ici aucune).
+  h.channel.deliver(msg('mj.auraEnd', { auraId: 'a1' }));
+  assert.equal(h.token('g1').emitsLight, null);
+  assert.equal('lightAura' in h.token('g1'), false);
+  assert.deepEqual(h.sent('token.update').at(-1), { tokenId: 'g1', patch: { emitsLight: null } });
+  h.link.close();
+});
+
+test('aura light : la torche d’avant est rendue à la fin ; changée ou éteinte par le MJ, elle n’est ni rallumée ni écrasée', async () => {
+  const torche = { range: 1, intensity: 0.5, color: '#ff0000' };
+  const h = await ouvrirAuras([lie('g1', 'p:g1', { a: 4, b: 3 }, { emitsLight: torche }), lie('g2', 'p:g2', { a: 8, b: 8 }, { emitsLight: torche }), lie('g3', 'p:g3', { a: 1, b: 8 }, { emitsLight: torche })]);
+  const ids = [['a1', 'p:g1'], ['a2', 'p:g2'], ['a3', 'p:g3']];
+  for (const [id, ref] of ids) h.channel.deliver(msg('mj.aura', aura({ auraId: id, ref, kind: 'light', radiusCells: 3 })));
+  assert.deepEqual(h.token('g1').lightAura.before, torche);
+  // g2 : le MJ éteint la lumière ; g3 : il la change.
+  h.store.updateToken('g2', { emitsLight: null });
+  const autre = { range: 2, intensity: 1, color: '#00ff00' };
+  h.store.updateToken('g3', { emitsLight: autre });
+  const avant = h.published.length;
+  for (const [id, ref] of ids) h.channel.deliver(msg('mj.aura', aura({ auraId: id, ref, kind: 'light', radiusCells: 3 })));
+  assert.equal(h.published.length, avant);
+  assert.equal(h.token('g2').emitsLight, null, 'éteinte par le MJ : pas rallumée');
+  assert.deepEqual(h.token('g3').emitsLight, autre);
+  // L'outil MJ agrandit les trois auras : g1 (lumière encore la sienne) suit, g2 et g3 gardent ce que le MJ a mis.
+  for (const [id, ref] of ids) h.channel.deliver(msg('mj.aura', aura({ auraId: id, ref, kind: 'light', radiusCells: 5 })));
+  assert.equal(h.token('g1').emitsLight.range, 5);
+  assert.equal(h.token('g2').emitsLight, null, 'éteinte par le MJ : toujours pas rallumée, même si l’aura change');
+  assert.deepEqual(h.token('g3').emitsLight, autre, 'changée par le MJ : pas écrasée par l’aura qui change');
+  for (const [id] of ids) h.channel.deliver(msg('mj.auraEnd', { auraId: id }));
+  assert.deepEqual(h.token('g1').emitsLight, torche, 'la torche d’avant est rendue');
+  assert.equal(h.token('g2').emitsLight, null, 'éteinte : elle reste éteinte');
+  assert.deepEqual(h.token('g3').emitsLight, autre, 'changée : la lumière du MJ reste');
+  for (const id of ['g1', 'g2', 'g3']) assert.equal('lightAura' in h.token(id), false);
+  h.link.close();
+});
+
+test('aura light : plusieurs sur un pion → la plus grande éclaire, before reste celui d’origine, la suivante prend le relais', async () => {
+  const torche = { range: 1, intensity: 0.5, color: '#ff0000' };
+  const h = await ouvrirAuras([lie('g1', 'p:g1', { a: 4, b: 3 }, { emitsLight: torche })]);
+  h.channel.deliver(msg('mj.aura', aura({ auraId: 'p', kind: 'light', radiusCells: 2 })));
+  h.channel.deliver(msg('mj.aura', aura({ auraId: 'g', kind: 'light', radiusCells: 5 })));
+  assert.equal(h.token('g1').emitsLight.range, 5, 'la plus grande');
+  assert.deepEqual(h.token('g1').lightAura.before, torche, 'before : la lumière d’origine, pas celle de la petite aura');
+  h.channel.deliver(msg('mj.aura', aura({ auraId: 'm', kind: 'light', radiusCells: 3 })));
+  assert.equal(h.token('g1').emitsLight.range, 5);
+  h.channel.deliver(msg('mj.auraEnd', { auraId: 'g' }));
+  assert.equal(h.token('g1').emitsLight.range, 3, 'la suivante prend le relais');
+  assert.deepEqual(h.token('g1').lightAura.before, torche);
+  h.channel.deliver(msg('mj.auraEnd', { auraId: 'm' }));
+  assert.equal(h.token('g1').emitsLight.range, 2);
+  h.channel.deliver(msg('mj.auraEnd', { auraId: 'p' }));
+  assert.deepEqual(h.token('g1').emitsLight, torche);
+  h.link.close();
+});
+
+test('aura light : mémoire persistée (F5) — la fin rend la torche ; un instantané sans l’aura la rend aussi ; monture fusionnée → le cavalier éclaire', async () => {
+  const torche = { range: 1, intensity: 0.5, color: '#ff0000' };
+  const set = { range: 4, intensity: 1, color: '#ffdca8' };
+  const apresF5 = () => lie('g1', 'p:g1', { a: 4, b: 3 }, { emitsLight: { ...set }, lightAura: { auraId: 'a1', set: { ...set }, before: { ...torche } } });
+  const h = await ouvrirAuras([apresF5()]);
+  h.channel.deliver(msg('mj.auraEnd', { auraId: 'a1' }));
+  assert.deepEqual(h.token('g1').emitsLight, torche);
+  h.link.close();
+  const h2 = await ouvrirAuras([apresF5()]);
+  h2.channel.deliver(msg('mj.snapshot', { tokens: [{ ref: 'p:g1', label: 'g1' }], auras: [] }));
+  assert.deepEqual(h2.token('g1').emitsLight, torche, 'aura finie pendant que la carte était fermée');
+  h2.link.close();
+  const h3 = await ouvrirAuras([apresF5()]);
+  h3.channel.deliver(msg('mj.snapshot', { tokens: [{ ref: 'p:g1', label: 'g1' }] }));
+  assert.deepEqual(h3.token('g1').emitsLight, set, 'sans champ auras : rien n’est touché');
+  h3.link.close();
+  // Monture fusionnée : la lumière de la monture passe au cavalier, la monture rend la sienne.
+  const cav = { ...lie('cav', 'pj:c9', { a: 3, b: 4 }), kind: /** @type {const} */ ('pc'), camp: /** @type {const} */ ('pj') };
+  const mon = lie('mon', 'p:m1', { a: 4, b: 4 }, { emitsLight: torche });
+  const h4 = await ouvrirAuras([cav, mon]);
+  h4.channel.deliver(msg('mj.aura', aura({ auraId: 'm', ref: 'p:m1', kind: 'light', radiusCells: 4 })));
+  assert.equal(h4.token('mon').emitsLight.range, 4);
+  h4.channel.deliver(msg('token.state', cavalierEtat({ mounted: true, rider: montureEtat })));
+  assert.equal(h4.token('cav').emitsLight.range, 4, 'le cavalier éclaire');
+  assert.deepEqual(h4.token('mon').emitsLight, torche, 'la monture en réserve a retrouvé sa lumière');
+  assert.equal('lightAura' in h4.token('mon'), false);
+  h4.link.close();
+});
+
+test('lightAura : absent ou null = rien, mal formé écarté à la lecture sans rejeter la campagne ; store : pion lié seulement, null efface, plateau et réserve', async () => {
+  const store = await import('../js/state/store.js');
+  const set = { range: 4, intensity: 1, color: '#ffdca8' };
+  const bon = { auraId: 'a1', set, before: null };
+  assert.deepEqual(errorsOf(linked({ lightAura: bon })), []);
+  assert.deepEqual(errorsOf(linked({ lightAura: null })), []);
+  assert.deepEqual(errorsOf(linked({})), []);
+  for (const mauvais of [{ auraId: '', set, before: null }, { auraId: 'a', set: null, before: null }, { auraId: 'a', set: { range: 'x' }, before: null }, { auraId: 'a', set, before: 3 }, 'oui', []]) {
+    store.loadCampaign(createCampaign({ levels: [level], tokens: [linked({ lightAura: mauvais })], reserve: [linked({ id: 'r1', lightAura: mauvais })] }));
+    assert.equal('lightAura' in /** @type {any} */ (store.getCampaign()?.tokens[0]), false, `écarté : ${JSON.stringify(mauvais)}`);
+    assert.equal('lightAura' in /** @type {any} */ (store.getCampaign()?.reserve?.[0]), false, 'réserve aussi');
+  }
+  store.loadCampaign(createCampaign({ levels: [level], tokens: [linked({ lightAura: bon }), createToken({ id: 'o', levelId: 'rdc', cell: { a: 7, b: 7 } })], reserve: [linked({ id: 'r1', lightAura: bon })] }));
+  assert.deepEqual(store.getCampaign()?.tokens[0].lightAura, bon, 'bien formé : conservé');
+  assert.deepEqual(store.getCampaign()?.reserve?.[0].lightAura, bon);
+  assert.throws(() => store.updateToken('o', { lightAura: bon }), /champ non autorisé/, 'pion ordinaire : refusé');
+  store.updateToken('g1', { lightAura: null });
+  assert.equal('lightAura' in /** @type {any} */ (store.getCampaign()?.tokens[0]), false, 'null efface le champ du plateau');
+  store.updateToken('g1', { lightAura: bon });
+  assert.deepEqual(store.getCampaign()?.tokens[0].lightAura, bon);
+  store.updateReserveToken('r1', { lightAura: null });
+  assert.equal('lightAura' in /** @type {any} */ (store.getCampaign()?.reserve?.[0]), false, 'null efface le champ de la réserve');
+});
+
+test('auraLabel : le nom de l’aura derrière aura:<id>, « Aura » si inconnue', async () => {
+  const h = await ouvrirAuras([lie('g1', 'p:g1', { a: 4, b: 3 })]);
+  h.channel.deliver(msg('mj.aura', aura({ label: 'Silence de Morrslieb' })));
+  assert.equal(h.link.auraLabel('aura:a1'), 'Silence de Morrslieb');
+  assert.equal(h.link.auraLabel('aura:inconnue'), 'Aura');
+  assert.equal(h.link.auraLabel('template-1'), 'Aura');
+  h.link.close();
+});
+
+test('aura : aucune campagne au moment du message → rien de retenu, l’état est redemandé', async () => {
+  /** @type {any} */ let campagne = null;
+  const { channel, count, link } = await openLink({ campaign: () => campagne });
+  channel.deliver(msg('mj.aura', aura()));
+  const hellos = count('map.hello');
+  campagne = createCampaign({ levels: [level], tokens: [lie('g1', 'p:g1', { a: 4, b: 3 })] });
+  link.tick();
+  assert.equal(count('map.hello'), hellos + 1, 'map.hello renvoyé pour redemander l’état');
+  link.close();
+});
+
+test('aura : changer de nature remplace le cercle par une lumière (et inversement) ; token.add ne porte jamais lightAura', async () => {
+  const h = await ouvrirAuras([lie('g1', 'p:g1', { a: 4, b: 3 })]);
+  h.channel.deliver(msg('mj.aura', aura()));
+  assert.equal(h.templates().length, 1);
+  h.channel.deliver(msg('mj.aura', aura({ kind: 'light' })));
+  assert.deepEqual(h.templates(), [], 'plus de cercle laissé derrière');
+  assert.deepEqual(h.sent('template.remove'), [{ templateId: 'aura:a1' }]);
+  assert.equal(h.token('g1').emitsLight.range, 3);
+  h.channel.deliver(msg('mj.aura', aura()));
+  assert.equal(h.templates().length, 1, 'redevenue zone : le cercle revient');
+  assert.equal(h.token('g1').emitsLight, null, 'et la lumière est rendue');
+  h.link.close();
+  // Séparation de monture : le cavalier, éclairé par son aura, rentre par token.add sans sa mémoire.
+  const cav = { ...lie('cav', 'pj:c9', { a: 3, b: 4 }), kind: /** @type {const} */ ('pc'), camp: /** @type {const} */ ('pj') };
+  const mon = lie('mon', 'p:m1', { a: 4, b: 4 });
+  const h2 = await ouvrirAuras([cav, mon]);
+  h2.channel.deliver(msg('mj.aura', aura({ ref: 'pj:c9', kind: 'light', radiusCells: 4 })));
+  h2.channel.deliver(msg('token.state', cavalierEtat({ mounted: true, rider: montureEtat })));
+  h2.channel.deliver(msg('token.state', cavalierEtat({ mounted: false, rider: null })));
+  h2.channel.deliver(msg('mount.split', { riderRef: 'pj:c9', mountRef: 'p:m1' }));
+  const ajouts = h2.sent('token.add');
+  assert.ok(ajouts.some((p) => p.token.id === 'cav' && p.token.emitsLight?.range === 4), 'le cavalier reposé éclaire à la tablette');
+  assert.ok(h2.token('cav').lightAura, 'la mémoire reste chez le MJ');
+  assert.equal(JSON.stringify(h2.published).includes('lightAura'), false, 'jamais vers la tablette');
+  h2.link.close();
+});
+
+test('aura light : une torche qui porte plus loin que l’aura n’est pas réduite', async () => {
+  const h = await ouvrirAuras([lie('g1', 'p:g1', { a: 4, b: 3 }, { emitsLight: { ...TORCHE } })]);
+  h.channel.deliver(msg('mj.aura', aura({ kind: 'light', radiusCells: 3 })));
+  assert.equal(h.token('g1').emitsLight.range, 6, 'la torche de 6 cases reste');
+  h.channel.deliver(msg('mj.aura', aura({ kind: 'light', radiusCells: 9 })));
+  assert.equal(h.token('g1').emitsLight.range, 9, 'l’aura grandie l’emporte');
+  h.channel.deliver(msg('mj.auraEnd', { auraId: 'a1' }));
+  assert.deepEqual(h.token('g1').emitsLight, TORCHE, 'la torche est rendue');
+  h.link.close();
+});
+
+test('aura : autre campagne chargée, même ref sur un autre pion → l’aura y est posée', async () => {
+  const h = await ouvrirAuras([lie('g1', 'p:g1', { a: 4, b: 3 })]);
+  h.channel.deliver(msg('mj.aura', aura()));
+  h.store.loadCampaign(createCampaign({ levels: [level], tokens: [lie('autre', 'p:g1', { a: 6, b: 6 })] }));
+  h.channel.deliver(msg('mj.aura', aura()));
+  assert.equal(h.template('aura:a1')?.attachedTo, 'autre');
+  h.link.close();
+});
