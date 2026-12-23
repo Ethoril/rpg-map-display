@@ -711,6 +711,15 @@ export const TOKEN_HIT_MAX_CELL_RATIO = 0.75;
 export const TOKEN_TORCH_DEFAULT = { range: 6, intensity: 1, color: '#ffdca8' };
 
 /**
+ * Auras déclarées par l'outil MJ (docs/CONTRAT-LIAISON-OUTIL-MJ.md §10.2, G-7 lot 3) : préfixe de
+ * l'identifiant du gabarit (`aura:<auraId>`, ce qui le distingue de tout gabarit du MJ) et couleurs
+ * de la zone (ambre) et des ténèbres (violet sombre).
+ */
+export const AURA_TEMPLATE_PREFIX = 'aura:';
+export const AURA_ZONE_COLOR = '#f59e0b';
+export const AURA_DARKNESS_COLOR = '#3b1d5e';
+
+/**
  * Lampe par défaut, posée en séance par l'éditeur de lampes sur la case tapée (chantier C-2,
  * tranche 2) — même rôle que `TOKEN_TORCH_DEFAULT` juste au-dessus : une seule source décide de
  * ce qu'est « une lampe par défaut », pour que l'éditeur ne dérive jamais de son propre côté.

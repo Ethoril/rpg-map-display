@@ -7,6 +7,7 @@ import {
   normalizeLevel,
   isLinkedToken,
   isTokenLibraryPath,
+  isLightAura,
 } from '../core/schema.js';
 import {
   setSelectionState,
@@ -1929,6 +1930,8 @@ const LINKED_TOKEN_PATCH_KEYS = new Set([
   'color',
   // Monture fusionnée (contrat §8.1) : écrite par la liaison, avec la bascule `token.mounted`.
   'rider',
+  // Lumière posée par une aura (contrat §10.2) : mémoire de la liaison, `null` l'efface.
+  'lightAura',
 ]);
 
 /**
@@ -1994,6 +1997,8 @@ export function updateToken(tokenId, patch) {
   if (/** @type {any} */ (patch).bondCells === null) delete candidate.tokens[index].bondCells;
   // Image de forme : `null` ou valeur invalide = retirée (lue comme absente), la campagne n'est pas rejetée.
   if ('formImageUrl' in patch && !isTokenLibraryPath(patch.formImageUrl)) delete candidate.tokens[index].formImageUrl;
+  // Aura de lumière : `null` ou mal formée = retirée (lue comme absente), la campagne n'est pas rejetée.
+  if ('lightAura' in patch && !isLightAura(patch.lightAura)) delete candidate.tokens[index].lightAura;
 
   assertValidCampaign(candidate, `Mise à jour du pion "${tokenId}"`);
   replaceCampaign(candidate);
@@ -2212,6 +2217,7 @@ export function updateReserveToken(tokenId, patch) {
   reserve[index] = { ...reserve[index], ...structuredClone(patch) };
   // Bond : `null` = plus de Bond, le champ s'efface (comme sur le plateau, `updateToken`).
   if (patch.bondCells === null) delete reserve[index].bondCells;
+  if ('lightAura' in patch && !isLightAura(patch.lightAura)) delete reserve[index].lightAura;
   assertValidCampaign(candidate, `Mise à jour en réserve du pion "${tokenId}"`);
   replaceCampaign(candidate);
   notifySubscribers();

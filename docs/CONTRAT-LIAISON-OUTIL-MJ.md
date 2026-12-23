@@ -15,6 +15,7 @@ Révision du 04/12/2026 : le texte rejoint le code des deux côtés, sans rien c
 Révision du 04/12/2026 : sept marqueurs ajoutés pour L'Ombre du Seigneur Démon (§5), ajout compatible, la version reste 3.
 Révision du 06/12/2026 : `mj.turn` gagne deux champs facultatifs, `order` et `round` (§10) : `order` est la liste des `ref` des participants **dans l'ordre du tour**, y compris ceux qui seraient masqués ou non posés sur la carte (c'est la carte qui filtre ce que voient les joueurs) ; `round` est le numéro du round (entier ≥ 1) quand le jeu le connaît. La carte les republie vers la tablette dans `turn.select` étendu `{ tokenId, spentCells?, order?, activeIndex?, round? }`, où un `null` marque un cartouche « ? » pour un pion non PJ masqué, non posé, sur un autre étage ou hors de la vision des PJ. **Ajout compatible** : une carte qui ne connaît pas ces champs les ignore, un jeu qui ne fournit pas l'ordre n'envoie pas `order` (la carte n'affiche alors aucune frise) ; la version du protocole reste **3**.
 Révision du 08/12/2026 : les images de la bibliothèque (`maps/tokens/…`) quittent le dépôt de la carte pour un bucket R2 derrière le Worker `cartes.ethoril.party` (QUESTIONS-EN-ATTENTE I-7 de la carte). Le **chemin clair ne change pas** (§6) : la carte le traduit au chargement en chemin opaque, avec le jeton Firebase ; l'outil MJ fait de même pour ses vignettes (`js/core/token-library-remote.js`), avec le jeton de son propre projet, que le Worker accepte pour un compte inscrit. Sans jeton, chacun garde l'adresse locale. Aucun message ni champ ne change, la version du protocole reste **3**.
+Révision du 23/12/2026 : auras déclarées dans l'outil MJ et dessinées autour du pion (§10.2) : deux messages, `mj.aura` et `mj.auraEnd`, et un champ facultatif `auras` dans `mj.snapshot`. **Ajout compatible** : une carte qui ne les connaît pas les ignore, un outil qui n'envoie pas `auras` ne fait rien retirer ; la version du protocole reste **3**.
 Copie identique dans les deux dépôts :
 - `Outil MJ Warhammer/docs/CONTRAT_LIAISON_MAP_DISPLAY.md` ;
 - `rpg-map-display/docs/CONTRAT-LIAISON-OUTIL-MJ.md`.
@@ -36,7 +37,7 @@ Sans outil MJ, Map Display fonctionne exactement comme aujourd'hui : pions du fa
 | Champ du pion | Propriétaire pour un pion lié | Remarque |
 |---|---|---|
 | `imageUrl`, `formImageUrl`*, `label`, `kind`, `sizeCells`, `speedCells`, `runCells`*, `visionDim`, `visionSource`*, `hp`, `health`, `markers`, `markerLevels`*, `mounted`, `rider`*, `dead`*, `camp`* | **Outil MJ** | Contrôles grisés dans Map Display, panneau MJ et tablette, avec la mention « géré par l'outil MJ ». |
-| `cell`, `move`, `levelId`, `elevation`, `hidden`, `emitsLight`, `locked`, `playerMovable`, `borderColor` | **Map Display** | L'outil MJ ne les écrit jamais. |
+| `cell`, `move`, `levelId`, `elevation`, `hidden`, `emitsLight`, `locked`, `playerMovable`, `borderColor` | **Map Display** | L'outil MJ ne les écrit jamais. Une aura de lumière (§10.2) demande une lumière ; c'est la carte qui règle `emitsLight` et qui rend ensuite la lumière d'avant. |
 | `link`* | Map Display, à la liaison | Voir §3. |
 
 \* nouveau champ, voir §11.
@@ -347,6 +348,23 @@ Le MJ lance un sort de zone dans l'outil MJ et vise son point d'impact sur la ca
 ⛔ **Un abandon retire le cercle de la table**, chez le MJ comme sur la tablette : Échap, demande remplacée, `mj.impactCancel`, déconnexion. Un cercle rouge laissé après un sort abandonné ferait croire à un sort lancé. Après une **validation**, au contraire, le gabarit reste et le MJ l'efface comme tout gabarit.
 
 Rien n'est persisté **par la liaison**, rien n'est rejoué, rien ne passe dans l'instantané : à la déconnexion, une demande en cours est perdue des deux côtés, l'outil MJ revient au choix manuel et la carte quitte le mode. ⚠ Le gabarit, lui, est un gabarit ordinaire, donc persisté comme les autres : un F5 du MJ pendant un visé perd la demande et **laisse le cercle** sur la table, que le MJ efface à la main. Un pion non lié n'est jamais dans `refs`.
+
+### 10.2 Auras autour d'un pion (révision du 23/12/2026, ajout compatible)
+
+Le MJ déclare une aura sur un participant dans l'outil MJ ; la carte la dessine autour de son pion. L'outil MJ décide de ce qu'est l'aura (nom, rayon, nature, durée) ; la carte décide d'où elle est et de ce qui s'en voit. La carte ne compte pas les rounds : c'est l'outil MJ qui annonce la fin.
+
+| Message | Sens | Payload | Effet |
+|---|---|---|---|
+| `mj.aura` | outil → carte | `{ auraId, ref, label, radiusCells, kind, obscures?, fixed? }` : `auraId` texte non vide, unique et stable pour cette aura ; `ref` du participant ; `label` 40 caractères au plus ; `radiusCells` nombre > 0, **rayon** en cases à l'échelle des sorts (§4 : 1 m = 1 case) ; `kind` = `'zone' \| 'light' \| 'darkness'` ; `obscures` = `'partial' \| 'total'`, lu pour `darkness` seulement, `total` par défaut ; `fixed: true` = l'aura reste où elle a été déclarée, absent = elle suit le pion (sans effet pour `light`, toujours portée) | Pose l'aura. Idempotent par `auraId` : le même message rejoué ne change rien, un contenu différent met l'aura à jour. |
+| `mj.auraEnd` | outil → carte | `{ auraId }` | Retire ce que la carte a posé pour `auraId`. Sans effet si l'aura est inconnue. |
+| `mj.snapshot` | outil → carte | gagne `auras`, facultatif : la liste **complète** des auras en cours, chacune comme le payload de `mj.aura` | La carte pose celles qui manquent et retire celles qui n'y sont plus (finies pendant que la carte était fermée). Champ absent (outil plus ancien) : aucune aura n'est touchée. |
+
+- **`zone` et `darkness`** : un gabarit cercle d'identifiant `aura:<auraId>`, attaché au pion (G-7, `attachedTo`), ou posé libre au centre du pion si `fixed`. `darkness` lui donne `obscures`. Il voyage vers la tablette par `template.place` et `template.remove`, sans événement réseau nouveau, et se voit selon les règles des zones attachées : pion caché, aura cachée. Une aura `fixed` déclarée sur un pion caché est posée invisible des joueurs.
+- **`light`** : la carte règle `emitsLight` sur le pion et retient la lumière d'avant (torche ou rien), qu'elle rend à la fin. Si le MJ a changé la lumière du pion entre-temps, elle reste comme il l'a mise. Plusieurs auras de lumière sur un même pion : la plus grande éclaire ; une torche qui porte plus loin n’est pas réduite.
+- **Pion pas encore posé** : l'aura attend, et se dessine quand le MJ pose le pion. Une monture fusionnée (§8.1) se trouve par `rider.ref` : son aura entoure le pion du cavalier.
+- **Le MJ garde la main sur la carte** : une aura qu'il y efface ou y détache n'est pas remise dans son dos tant que la liaison dure. Après un rechargement de la carte, l'instantané fait foi : une aura effacée mais toujours en cours dans l'outil MJ revient.
+- **Déconnexion** : les auras restent dessinées ; l'instantané suivant remet tout d'accord.
+- Un message malformé ne produit rien.
 
 ## 11. Amendements de Map Display couverts par ce contrat
 

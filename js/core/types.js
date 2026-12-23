@@ -245,8 +245,21 @@
  * @property {string|null} [formImageUrl] Image de Forme bestiale (contrat §4, §6) : chemin relatif sous
  *   `maps/tokens/`, **jamais** `data:`. Détenu par l'outil MJ, affiché à la place de `imageUrl` sans
  *   l'écraser ; `null` l'efface. Une valeur invalide est lue comme absente. Lire par `displayImageUrl`.
+ * @property {LightAura|null} [lightAura] Lumière posée par une aura de l'outil MJ (contrat §10.2, G-7 lot 3) :
+ *   ce que l'aura a écrit dans `emitsLight` (`set`) et la lumière d'avant (`before`), rendue à la fin si
+ *   `emitsLight` vaut encore `set`. Détenu par la liaison, persisté pour survivre au F5, jamais publié
+ *   vers la tablette. Absent ou `null` = aucune aura de lumière ; mal formé = lu comme absent.
  * @property {RiderOverlay|null} [rider] Pion lié **monté** (contrat §8.1) : la monture fusionnée
  *   dans le pion du cavalier, qui garde son `ref`. Absent ou `null` = pas de fusion.
+ */
+
+/**
+ * Mémoire d'une aura de lumière (`Token.lightAura`).
+ *
+ * @typedef {Object} LightAura
+ * @property {string} auraId aura qui éclaire
+ * @property {{ range: number, intensity: number, color: string }} set lumière posée par l'aura
+ * @property {{ range: number, intensity: number, color: string }|null} before lumière d'avant, ou `null`
  */
 
 /**

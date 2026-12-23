@@ -12,6 +12,7 @@ import { createTemplateTools } from './templateTools.js';
 import { createDrawingTools } from './drawingTools.js';
 import { createLevelSelector } from './levelSelector.js';
 import {
+  AURA_TEMPLATE_PREFIX,
   GM_SESSION_STORAGE_KEY,
   STATUS_MARKER_IDS,
   STATUS_MARKER_LABEL_FR,
@@ -58,7 +59,7 @@ import * as store from '../../state/store.js';
  * @property {(linkId: string) => void} [onRemoveLink]
  * @property {() => import('../../state/presence.js').ClientPresence[]} [getOtherGmSessions]
  * @property {() => boolean} [onEvictOtherGms]
- * @property {{ roster: () => { ref: string, label: string }[], status: () => { status: 'connected'|'disconnected'|'version-mismatch', awaiting: { ref: string, label: string }[] }, subscribe: (listener: () => void) => () => void, bind: (tokenId: string, ref: string|null) => void }|null} [mjLink]
+ * @property {{ roster: () => { ref: string, label: string }[], status: () => { status: 'connected'|'disconnected'|'version-mismatch', awaiting: { ref: string, label: string }[] }, subscribe: (listener: () => void) => () => void, bind: (tokenId: string, ref: string|null) => void, auraLabel?: (templateId: string) => string }|null} [mjLink]
  *   Liaison outil MJ (docs/CONTRAT-LIAISON-OUTIL-MJ.md §3) : liste des PJ et liaison durable d'un pion PJ.
  */
 
@@ -1207,6 +1208,8 @@ export function createGMPanel(container, options = {}) {
         });
       },
       getTokenLabel: (tokenId) => store.getRenderSnapshot().campaign?.tokens.find((t) => t.id === tokenId)?.label ?? null,
+      // Une aura de l'outil MJ (contrat §10.2) se nomme dans la liste au lieu de « Cercle ».
+      getTemplateLabel: (templateId) => (templateId.startsWith(AURA_TEMPLATE_PREFIX) ? (mjLink?.auraLabel?.(templateId) ?? 'Aura') : null),
       // G-7 : « Attacher » — au pion sous le centre du cercle, désigné EXACTEMENT (pas la tolérance
       // de `findHitToken`) : le MJ amène le cercle sur le pion, puis attache. La zone saute au centre
       // du pion ; c'est le geste demandé, et la seule position qu'une zone attachée peut avoir.
@@ -2996,9 +2999,11 @@ export function createGMPanel(container, options = {}) {
     for (const { tokenId, patch } of numerotes) {
       transport?.publish({ type: 'token.update', payload: { tokenId, patch }, at: Date.now(), by: 'gm' });
     }
+    // `lightAura` est la mémoire de la liaison (contrat §10.2) : la tablette ne reçoit que `emitsLight`.
+    const { lightAura: _memoire, ...pionPublie } = token;
     transport?.publish({
       type: 'token.add',
-      payload: { token },
+      payload: { token: pionPublie },
       at: Date.now(),
       by: 'gm',
     });

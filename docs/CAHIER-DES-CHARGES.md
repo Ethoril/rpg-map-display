@@ -827,6 +827,9 @@ boule de feu ? » — en le rendant visible de tous sur l'écran partagé.
     hidden: false,                      // PNJ masqué aux joueurs
     visionBright: 6, visionDim: 12,     // en cases, 0 = aucune vision
     emitsLight: null,                   // ou { range, intensity, color }
+    lightAura,                          // facultatif, pion lié : { auraId, set, before } — lumière posée par une
+                                        // aura de l'outil MJ (G-7 lot 3) ; `before` = lumière d'avant ou null ;
+                                        // persisté, jamais publié vers la tablette ; mal formé = lu comme absent
     speedCells: 6,                      // portée des cases atteignables
     playerMovable: true, locked: false,
     elevation: 0,                       // badge affiché, sans effet géométrique
@@ -1103,6 +1106,24 @@ réécrit par `saveSnapshot` à chaque mutation.
 > la zone : le **porteur** (`attachedTo`) voit normalement ; tout autre pion entièrement dans une zone
 > `total` perd la vision, entièrement dans une zone `partial` ne voit qu'à 2 cases. La lumière n'est
 > pas touchée. Coût sur la tablette : à mesurer à la table avant de cocher (`tests/mesures/`).
+
+> **Amendement G-7, lot 3 (23/12/2026) — auras déclarées par l'outil MJ.** **Aucun événement nouveau** :
+> la carte lit `mj.aura`, `mj.auraEnd` et le champ `auras` de `mj.snapshot` (contrat de liaison §10.2)
+> et ne publie que des `template.place`, `template.remove` et `token.update` déjà connus. Une aura
+> `zone` ou `darkness` est un gabarit cercle d'identifiant `aura:<auraId>`, attaché au pion (posé libre
+> au centre du pion si `fixed`) ; une aura `light` règle `emitsLight` du pion. Le `Token` (§6) gagne
+> un champ **facultatif** `lightAura: { auraId, set, before }` (pion lié seulement) : `set` est la
+> lumière que l'aura a posée, `before` celle d'avant (`null` si aucune), rendue à la fin **seulement si
+> `emitsLight` vaut encore `set`** — une torche changée ou éteinte par le MJ pendant l'aura n'est ni
+> écrasée ni rallumée. Le champ est persisté pour survivre au F5, n'est jamais publié vers la
+> tablette (elle ne reçoit que `emitsLight`), et un champ mal formé est écarté à la lecture sans
+> rejeter la campagne. **Rien dans le dos du MJ** : une aura qu'il a effacée ou détachée n'est pas
+> remise tant que le pion reste sur le plateau ; un rejeu identique ne publie rien ; un contenu
+> changé met à jour rayon et ténèbres en gardant l'attache, la couleur et la visibilité réglées par
+> le MJ ; un gabarit `aura:` retrouvé après un F5 est adopté tel quel. Le gabarit d'une aura suit
+> le porteur quand la monture fusionne ou se sépare (§7 de la liaison). Plusieurs auras de lumière sur
+> un pion : la plus grande éclaire, et la suivante prend le relais à la fin. La liste des gabarits
+> du panneau MJ nomme l'aura au lieu de « Cercle » ; la tablette n'a rien de nouveau.
 
 > **Amendement G-8 (07/12/2026) — dessin à main levée du MJ.** Trois noms nouveaux, tranchés par le
 > mainteneur le 04/12/2026 (`docs/CADRAGE-G7-G8-2026-12-04.md` §3) : `drawing.add`, `drawing.remove`,
