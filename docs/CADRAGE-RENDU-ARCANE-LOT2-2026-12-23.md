@@ -1,9 +1,9 @@
 # Cadrage et passation : rendu « Arcane », lot 2 (23/12/2026)
 
-> **Reprise** : dans chacun des deux dépôts, `git fetch origin claude/project-thread-im7y0o && git checkout
-> claude/project-thread-im7y0o`, puis coder **2B**. Le lot **2A est écrit**, pas en ligne ; 2B à 2E ne sont pas
-> commencés. Lire « État après 2A » en fin de fichier. Le lot 1, ses critères et ses points de branchement sont
-> dans `docs/CADRAGE-RENDU-ARCANE-2026-12-23.md`.
+> **Reprise** : dans chacun des deux dépôts, `git fetch origin claude/project-thread-b2v1y4 && git checkout
+> claude/project-thread-b2v1y4`, puis coder **2B côté outil** (l'envoi de `fx.spell`). 2A est écrit des deux côtés, 2B
+> est écrit côté carte ; rien n'est en ligne. Lire « État après 2B, carte » en fin de fichier : il l'emporte sur ce
+> qui précède. Lot 1 : `docs/CADRAGE-RENDU-ARCANE-2026-12-23.md`.
 
 ## Demande
 
@@ -174,3 +174,62 @@ Suites complètes des deux dépôts, coût mesuré, `docs/ETAT.md` (table « Sui
 version de l'outil, contre-vérification indépendante, puis les deux demandes de fusion. `main` attend l'accord de
 David. À lui signaler : fichiers ajoutés au manifeste, `mishap` au contrat, une demande par dépôt, symboles des
 dieux sans source.
+
+## État après 2B, carte
+
+**Écrit et poussé, non fusionné** : carte `9fde509` ; outil inchangé depuis `4ecc037`. Aucune demande de fusion ouverte.
+
+| Vérification | Résultat |
+|---|---|
+| Carte : arcane, liaison, contrat, architecture | 167 réussis, 0 échec |
+| Carte : `pnpm run typecheck` | vert |
+| Mutations (`outils-arcane/mutations-2b-carte.json`) | 9 rouges sur 10. La verte : dans `spell()`, retirer `sees` sur la cible ne change rien au test. Garde conservée, sans preuve qu'elle serve |
+| Planches | les 36 effets regardés et conformes au catalogue. Téléportation (arrivée) et invocation (arrivée du PNJ) : testées, **jamais regardées à l'image** |
+| **Pas fait** | suites complètes, `check-deps`, `test:unit`, `test:gestes`, Playwright, coût contre le lot 1, contre-vérification |
+
+### Ce que 2B a posé dans la carte
+
+- `mjLink.js` : table `POWER_FX`, une ligne par message (`fx.spell` aujourd'hui) avec ses listes fermées ; `planPower` fait
+  le reste. Ajouter `fx.prayer`, `fx.trait`, `fx.point` = une ligne chacun, un `case` dans `planMjMessage`, le genre dans le
+  typedef `PowerFx`, une branche dans `player.js` (`p.kind === 'spell'`), une section du contrat, un exemple.
+  ⚠ `kind` est le genre réseau : ne pas nommer ainsi un champ de message (prendre `rite` pour les prières, `point` pour 2E).
+- `arcaneMagic.js` exporte `lightning`, `burn`, `bind`, `boon`, `curse`, `bubble`, réutilisables par 2C à 2E.
+- Téléportation et invocation attendent le geste du MJ sur la carte, 60 s au plus. L'outil ne connaît pas la case.
+- `area` n'explose que si une cible porte `damage` : n'envoyer `damage` que pour un sort qui blesse.
+- Dessins de 2C à 2E : `js/render/demo/catalogue.js` (prières, créatures, combat), `atelier.js` (`DIEUX`, `SOUFFLES`, `DESSINS`).
+
+### 2B côté outil : à faire
+
+1. Recopier le contrat et les exemples (`cp docs/CONTRAT-LIAISON-OUTIL-MJ.md` vers `docs/CONTRAT_LIAISON_MAP_DISPLAY.md`,
+   `tests/contratLiaisonExemples.mjs` vers `tests/fixtures/liaison-carte-exemples.mjs`). Pas committé côté outil exprès : le test
+   « producteurs Warhammer » de `tests/unit/chapeau/liaison-carte-contrat.test.mjs` devient rouge tant que `fx.spell` n'est pas émis.
+   C'est le test rouge de départ.
+2. Un crochet unique, dans `committed()` de `executeCommand` (`store.js`, appelé juste avant les bus `reserve` et `combat`) : émettre
+   un événement de bus avec le type de commande, l'état avant et après, et un détail fourni par la commande. Pas pour
+   `import-replace` ni `restore-point`. `magicCommand` (vers 1730) ne transmet pas d'options à `executeCommand` : le lui faire faire.
+   `undo` et `redo` sont des fonctions séparées : prouver par un test qu'elles n'émettent rien.
+3. Traduction Warhammer dans un module neuf (par exemple `js/core/map-link-effects.js`), envoi dans `map-link-protocol.js` sur le
+   modèle de `attack()`, branchement vers `js/main.js:2355`. Test modèle : `tests/unit/combat/liaison-carte-attaque.test.mjs`.
+4. Points d'entrée : `applySpellExecution`, `applyChannelling`, `applyCasting`, `applyDispelCasting`, `applyDispelPersistent`. Dégâts d'une
+   cible = PV avant moins PV après. Point d'impact : `js/ui/workspace-view.js` (vers 2697) a `draft.magicImpact`
+   (`status: 'placed'`, `queryId`) ; le passer en `impactId`.
+5. Correspondance des domaines et des formes : voir « 2B : ce qui est lu » plus haut (`mathlann` → `sea`, `vaul`, `hoeth` et
+   `elven-*` → `elven`, `*-waaagh` → `waaagh`, `arcane` → `petty`).
+
+### Pistes lues pour la suite (à vérifier avant de coder)
+
+- **2C** : `applyDivineExecution` (`js/core/store/api-divine.js:98`), courroux dans le reçu (`wrath`), dieu dans `contract.deity`, bénédiction
+  ou miracle dans `contract.type`. Même crochet que 2B.
+- **2D** : Traits d'attaque naturelle dans `js/core/creature-combat.js` (`breath`, `web`, `vomit`, `howl`, `gaze`, `tentacles`), plan repris par
+  `resolution.js` (`naturalPlanOf`) : passer par la résolution d'attaque. Régénération : commande `regeneration` (`store.js`, vers 4274).
+  Scission : `creature-split` (`store/api-death-effects.js:126`). Sang corrosif et Instable : `trait-effects.js`. Éthéré et phénix : aucun
+  moment trouvé pour l'instant.
+- **2E** : ralliement `rally-allies-v5`, Corruption `corruption-exposure-v5`, Chance `set-fortune-v5`, Destin `set-fate-v5`, Élan par
+  différence avant et après (`hasMomentum`). Une correction manuelle du MJ (`set-…`) n'est pas un gain joué : à trancher.
+  Corruption : attendre la réponse de David.
+
+### À dire à David à la clôture
+
+`arcaneArms.js` et `arcaneMagic.js` ajoutés au manifeste ; `mishap` ajouté au contrat ; une demande de fusion par dépôt et non par
+lot ; téléportation et invocation jouées au geste suivant du MJ ; mur montré seulement avec un point d'impact ou une cible ;
+symboles des dieux sans source.
