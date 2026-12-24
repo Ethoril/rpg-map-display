@@ -17,6 +17,9 @@ Révision du 06/12/2026 : `mj.turn` gagne deux champs facultatifs, `order` et `r
 Révision du 08/12/2026 : les images de la bibliothèque (`maps/tokens/…`) quittent le dépôt de la carte pour un bucket R2 derrière le Worker `cartes.ethoril.party` (QUESTIONS-EN-ATTENTE I-7 de la carte). Le **chemin clair ne change pas** (§6) : la carte le traduit au chargement en chemin opaque, avec le jeton Firebase ; l'outil MJ fait de même pour ses vignettes (`js/core/token-library-remote.js`), avec le jeton de son propre projet, que le Worker accepte pour un compte inscrit. Sans jeton, chacun garde l'adresse locale. Aucun message ni champ ne change, la version du protocole reste **3**.
 Révision du 23/12/2026 : auras déclarées dans l'outil MJ et dessinées autour du pion (§10.2) : deux messages, `mj.aura` et `mj.auraEnd`, et un champ facultatif `auras` dans `mj.snapshot`. **Ajout compatible** : une carte qui ne les connaît pas les ignore, un outil qui n'envoie pas `auras` ne fait rien retirer ; la version du protocole reste **3**.
 Révision du 23/12/2026 : un ennemi à 0 Blessure retiré du combat sans mort confirmée part en `token.state { dead: true }`, `fx.death` puis `token.remove` (§7) ; la vue joueurs de la carte joue la mort en entier avant de retirer le pion. Aucun message ni champ nouveau, la version reste **3**.
+Révision du 23/12/2026 : rendu « Arcane » des joueurs, lot 2. `fx.attack` gagne quatre champs facultatifs, `weapon`, `move`, `mishap` et `others` (§9.3) : ce que la tablette montre de l'arme, du mouvement et de la maladresse. **Ajout compatible** : une carte qui ne les connaît pas les ignore, une valeur inconnue est lâchée sans refuser le coup ; la version reste **3**.
+Révision du 23/12/2026 : nouveau message `fx.spell`, un sort montré à la table (§9.4). **Ajout compatible** : une carte qui ne le connaît pas l'ignore ; la version reste **3**.
+Révision du 24/12/2026 : `fx.prayer`, `fx.trait` et `fx.point` (§9.5 à §9.7), attaques naturelles et `element` dans `fx.attack` (§9.3), cause de mort `banished` (§9.2). **Ajouts compatibles** : une carte qui ne les connaît pas les ignore ; la version reste **3**.
 Copie identique dans les deux dépôts :
 - `Outil MJ Warhammer/docs/CONTRAT_LIAISON_MAP_DISPLAY.md` ;
 - `rpg-map-display/docs/CONTRAT-LIAISON-OUTIL-MJ.md`.
@@ -244,7 +247,7 @@ Les effets sont des événements **éphémères**, joués sur l'écran MJ et sur
 
 ### 9.2 Mort
 
-`fx.death { ref, cause }`, avec `DeathCause` = `'blood' | 'fire' | 'magic' | 'poison' | 'decapitation' | 'dismemberment'`.
+`fx.death { ref, cause }`, avec `DeathCause` = `'blood' | 'fire' | 'magic' | 'poison' | 'decapitation' | 'dismemberment' | 'banished'`.
 
 | Cause | Animation | Déduite côté outil MJ de… |
 |---|---|---|
@@ -254,12 +257,13 @@ Les effets sont des événements **éphémères**, joués sur l'écran MJ et sur
 | `poison` | Affaissement verdâtre, sans sang | Empoisonné, poison, maladie |
 | `decapitation` | Décapitation | Résultat de critique mortel de ce type |
 | `dismemberment` | Démembrement | Résultat de critique mortel de ce type |
+| `banished` | Une faille aspire le pion et se referme | Trait Instable tombé à 0 Blessure |
 
 Après l'animation, le rendu durable est le même pour toutes les causes : pion désaturé et croix discrète (§7). La correspondance exacte entre résultats de critiques et `decapitation` ou `dismemberment` se fixe au lot 4, à partir de `js/core/criticals.js`.
 
 ### 9.3 Attaque
 
-`fx.attack { attackerRef, targetRef, outcome, damage? }`, avec `outcome` = `'hit' | 'miss' | 'critical' | 'parried' | 'dodged'`.
+`fx.attack { attackerRef, targetRef, outcome, damage?, weapon?, element?, move?, mishap?, others? }`, avec `outcome` = `'hit' | 'miss' | 'critical' | 'parried' | 'dodged'`.
 
 ⭐ **Arbitré par le mainteneur le 27/11/2026**, nom et issues comprises. C'est l'outil MJ qui résout ;
 la carte ne connaît ni seuil, ni défense, ni dégâts calculés, et se contente de montrer l'issue qu'on
@@ -277,9 +281,24 @@ lui donne. La frontière du §1 ne bouge pas.
   pas porté, et pas seulement qu'il a manqué. ⚠ Il a retenu cette option en connaissant son prix,
   qui lui a été dit : cinq à six dessins à concevoir et à éprouver à la table, et une frontière qui
   se rapproche d'une règle montrée plutôt que d'un simple effet.
-- ⛔ **Pas de `fumble`.** Un coup qui se retourne contre son auteur se lira comme un `miss` ; l'outil
-  MJ en garde le détail dans sa fiche. Si l'issue mérite d'être vue, c'est la blessure de l'attaquant
-  (`fx.wound`) qui la montrera.
+- ⛔ **Pas de `fumble` dans `outcome`.** Un coup qui se retourne contre son auteur reste un `miss` (ou
+  l'issue qu'il a eue) ; depuis le 23/12/2026, c'est `mishap` qui le montre, le mainteneur ayant gardé les
+  effets « Maladresse » et « Arme à poudre qui explose » du catalogue Arcane.
+- **Précisions facultatives** (révision du 23/12/2026), pour la vue joueurs seule ; l'écran MJ garde son
+  trait. L'outil décide de la famille, la carte ne déduit rien d'un nom d'arme. Champ omis quand les données
+  ne le disent pas ; valeur inconnue lâchée sans refuser le coup.
+
+| Champ | Valeurs | Côté outil Warhammer |
+|---|---|---|
+| `weapon` | `arrow`, `powder`, `thrown`, `bomb`, `net`, `brawl` | groupe de l'arme : Arc et Arbalète ; Poudre noire et armes à distance qui ont ce mot-clé ; Lancer ; Explosifs ; Entraves, filet et fouet ; Bagarre et empoignade |
+| `weapon` (suite) | `breath`, `gaze`, `web`, `vomit`, `howl`, `tentacles` | attaque naturelle : Souffle, Regard pétrifiant, Toile, Vomissement, Hurlement fantomatique, Tentacules |
+| `element` | `fire`, `cold`, `poison`, `corrosion`, `lightning`, `smoke` | nature d'un Souffle ; absente : souffle sans couleur propre |
+| `move` | `charge`, `sweep` | attaque en charge ; Talent Tourbillon |
+| `mishap` | `fumble`, `explosion` | maladresse de l'attaquant ; incident de poudre qui détruit l'arme |
+| `others` | `[{ ref, damage? }]`, 12 au plus | les autres pions touchés par le même coup |
+
+- `others` : la carte écarte un `ref` inconnu, non posé, caché ou d'un autre étage, et ne republie que des
+  cases. La tablette ne montre une de ces cibles que si elle la voit, et rien si elle ne voit pas l'attaquant.
 - `damage` est **optionnel** : l'outil MJ décide s'il le chiffre. Absent, la carte ne chiffre rien. `damage: 0` (un coup qui porte sans blessure, par exemple arrêté par l'armure) est valide ; la carte ne chiffre alors rien non plus.
 - Un `ref` inconnu, un message malformé ou un autre émetteur ne produisent **rien**, comme pour
   `fx.wound` et `fx.death`.
@@ -289,7 +308,7 @@ lui donne. La frontière du §1 ne bouge pas.
   `ping`. Le test est refait à chaque image, comme pour les autres effets depuis le 27/11 (H-4).
   L'écran MJ, lui, voit toujours tout.
 - ⚠ **Sur le réseau, l'événement s'appelle `attack`, pas `fx.attack`**, et il porte des **cases** :
-  `{ from: Cell, to: Cell, levelId, outcome, damage? }` (CdC §7). Ce n'est pas une incohérence —
+  `{ from: Cell, to: Cell, levelId, outcome, damage?, weapon?, element?, move?, mishap?, others?: [{ cell, damage? }] }` (CdC §7). Ce n'est pas une incohérence —
   `fx.wound` et `fx.death` deviennent eux aussi un unique `fx` en sortant vers la tablette, et le
   réseau ne transporte jamais de `ref` de l'outil MJ. La carte résout les deux `ref` en cases avant
   de republier.
@@ -314,6 +333,60 @@ lui donne. La frontière du §1 ne bouge pas.
   l'emporte, le trait part de la cible vers l'attaquant qu'elle touche (`hit`, jamais `critical` : la riposte fait des dégâts ordinaires). `damage` = Blessures
   subies (Imperium) ou PV perdus (Cthulhu). Les attaques magiques et psychiques n'émettent toujours rien, ni les
   attaques de véhicules d'Imperium (un véhicule n'a pas de pion sur la carte).
+
+### 9.4 Sort
+
+`fx.spell { casterRef, outcome, domain?, form?, mishap?, targets?, impactId? }`, envoyé une fois, quand le sort (ou la
+focalisation) est **appliqué** : jamais à l'aperçu, à l'annulation ni au rétablissement. Vue joueurs seule, l'écran MJ
+ne montre rien de plus.
+
+| Champ | Valeurs | Sens |
+|---|---|---|
+| `outcome` | `cast`, `failed`, `dispelled` | le sort part ; il échoue ; il est dissipé |
+| `domain` | `petty`, `fire`, `heavens`, `metal`, `beasts`, `life`, `light`, `death`, `shadow`, `high`, `sea`, `elven`, `witchcraft`, `hedgecraft`, `necromancy`, `daemonology`, `nurgle`, `slaanesh`, `tzeentch`, `waaagh`, `maw` | couleur et dessin ; absent ou inconnu : magie mineure |
+| `form` | `channel`, `missile`, `area`, `wall`, `vortex`, `ward`, `boon`, `curse`, `heal`, `teleport`, `summon` | ce que fait le sort ; absent ou inconnu : simple éclat vers chaque cible |
+| `mishap` | `minor`, `major` | incident magique, montré sur le lanceur, quelle que soit l'issue |
+| `targets` | `[{ ref, damage? }]`, 24 au plus | pions visés ; `damage` seulement pour un sort qui blesse |
+| `impactId` | le `queryId` d'un point d'impact (§10.1) | la carte y retrouve la case et le rayon qu'elle a répondus |
+
+- L'outil décide de tout ce qui se montre ; la carte ne déduit rien d'un nom de sort. Champ omis quand les données ne
+  le disent pas, valeur inconnue lâchée sans refuser le message.
+- La carte écarte une cible inconnue, non posée, cachée ou d'un autre étage. Lanceur non posé ou caché, ou aucune
+  cible montrable d'un sort qui en vise : **rien** ne part. La tablette reteste à chaque image que le lanceur et la
+  cible sont vus.
+- Cavalier et monture fusionnés (§8), touchés tous les deux : une seule cible, avec le `damage` du cavalier.
+- `impactId` : seul le **dernier** point validé compte, et seulement sur l'étage du lanceur.
+- `teleport` et `summon` : la carte montre le départ, puis attend le geste du MJ, 60 secondes au plus. Le prochain
+  trajet du pion se fait alors sans être vu ; le prochain PNJ qui arrive sort du cercle.
+- Sur le réseau : `fx { kind: 'spell', levelId, from: Cell, targets?: [{ cell, damage? }], area?: { cell, radiusCells },
+  domain?, form?, outcome?, mishap? }` (CdC §7), jamais de `ref`.
+
+### 9.5 Prières (révision du 24/12/2026)
+
+`fx.prayer { casterRef, outcome, god?, rite?, wrath?, targets? }`, envoyé une fois, quand la prière est **appliquée**. Mêmes règles
+de visibilité, de `targets` et de réseau que `fx.spell` (§9.4), avec `fx { kind: 'prayer', … }`.
+
+| Champ | Valeurs | Sens |
+|---|---|---|
+| `outcome` | `granted`, `unanswered` | exaucée ; sans réponse |
+| `god` | `sigmar`, `ulric`, `shallya`, `morr`, `manann`, `myrmidia`, `rhya`, `taal`, `verena`, `ranald`, `handrich`, `solkan`, `stromfels`, `mathlann` | couleur de la lumière ; absent ou inconnu : lumière dorée |
+| `rite` | `blessing`, `miracle` | absent : dessin de la bénédiction |
+| `wrath` | `true` | Courroux divin sur le lanceur, quelle que soit l'issue |
+
+Aucun symbole sacré n'est dessiné tant qu'un livre n'en donne pas la source.
+
+### 9.6 Traits de créature (révision du 24/12/2026)
+
+`fx.trait { ref, trait, targets? }`, avec `trait` : `regeneration`, `corrosive` (`targets` : les pions éclaboussés), `split` (la
+créature se scinde ; son retrait et l'arrivée des deux autres suivent par `token.remove` et `token.add`), `phoenix` (elle renaît).
+Pas de `damage` : les Blessures arrivent par `fx.wound`. Réseau : `fx { kind: 'trait', … }`. Les attaques naturelles passent par
+`fx.attack` (§9.3), qui dit aussi si elles portent.
+
+### 9.7 Points (révision du 24/12/2026)
+
+`fx.point { ref, point, targets? }`, avec `point` : `fortune` et `fate` (un point dépensé), `momentum` et `momentum-lost` (Élan gagné,
+perdu), `rally` (`targets` : les alliés ralliés), `corruption` (gagnée par un PJ ; jamais envoyée
+pour un PNJ). Réseau : `fx { kind: 'point', … }`.
 
 ## 10. Retours de la carte vers l'outil MJ
 

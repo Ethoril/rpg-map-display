@@ -66,9 +66,9 @@ export const FX_ATTACK_COLORS = Object.freeze({
 });
 
 /** Causes de mort connues (contrat §9.2). `blood` est la valeur par défaut. */
-export const FX_DEATH_CAUSES = /** @type {const} */ (['blood', 'fire', 'magic', 'poison', 'decapitation', 'dismemberment']);
+export const FX_DEATH_CAUSES = /** @type {const} */ (['blood', 'fire', 'magic', 'poison', 'decapitation', 'dismemberment', 'banished']);
 
-/** @typedef {'blood'|'fire'|'magic'|'poison'|'decapitation'|'dismemberment'} DeathCause */
+/** @typedef {'blood'|'fire'|'magic'|'poison'|'decapitation'|'dismemberment'|'banished'} DeathCause */
 
 /**
  * Issues reconnues d'une attaque (contrat §9.3), sensibles à la casse.

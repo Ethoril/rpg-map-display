@@ -11,11 +11,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as store from '../js/state/store.js';
 import { createCampaign, createLevel, createToken } from '../js/core/schema.js';
-import { startMjLink, planMjMessage, parseAura, MJ_LINK_VERSION, IMPACT_LABEL_MAX } from '../js/app/mjLink.js';
+import { startMjLink, planMjMessage, parseAura, POWER_FX, MJ_LINK_VERSION, IMPACT_LABEL_MAX } from '../js/app/mjLink.js';
 import { STATUS_MARKER_IDS, HEALTH_STATE_IDS } from '../js/core/constants.js';
 import { FX_DEATH_CAUSES } from '../js/render/layers/fx.js';
 import {
-  EXEMPLES, TYPES_OUTIL_VERS_CARTE, TYPES_CARTE_VERS_OUTIL, VERSION_LIAISON, MARQUEURS, CAUSES_MORT, ISSUES_ATTAQUE, SANTES,
+  EXEMPLES, TYPES_OUTIL_VERS_CARTE, TYPES_CARTE_VERS_OUTIL, VERSION_LIAISON, MARQUEURS, CAUSES_MORT, ISSUES_ATTAQUE, PRECISIONS_ATTAQUE, PRECISIONS_SORT, PRECISIONS_PRIERE, PRECISIONS_TRAIT, PRECISIONS_POINT, SANTES,
   LABEL_IMPACT_MAX, LABEL_AURA_MAX, NATURES_AURA, OBSCURITES_AURA, validerMessage,
 } from './contratLiaisonExemples.mjs';
 
@@ -137,6 +137,49 @@ test('mj.aura : la carte reconnaît chaque nature et chaque obscurité du contra
   const { payload } = exemple('mj.aura : ténèbres partielles');
   for (const kind of NATURES_AURA) assert.equal(parseAura({ ...payload, kind })?.kind, kind);
   for (const obscures of OBSCURITES_AURA) assert.equal(parseAura({ ...payload, obscures })?.obscures, obscures);
+});
+
+test('fx.attack : la carte reconnaît chaque précision du contrat', () => {
+  const message = exemple('fx.attack : coup qui porte, dégâts chiffrés');
+  for (const [champ, valeurs] of Object.entries(PRECISIONS_ATTAQUE)) {
+    for (const valeur of valeurs) {
+      const [op] = /** @type {any[]} */ (planMjMessage(campagne(), { ...message, payload: { ...message.payload, [champ]: valeur } }));
+      assert.equal(op[champ], valeur);
+    }
+  }
+});
+
+test('fx.spell : la carte reconnaît chaque valeur du contrat, et n’en connaît pas d’autre', () => {
+  const message = exemple('fx.spell : projectile magique');
+  for (const [champ, valeurs] of Object.entries(PRECISIONS_SORT)) {
+    for (const valeur of valeurs) {
+      const [op] = /** @type {any[]} */ (planMjMessage(campagne(), { ...message, payload: { ...message.payload, [champ]: valeur } }));
+      assert.equal(op[champ], valeur);
+    }
+  }
+  assert.deepEqual(POWER_FX['fx.spell'].fields, PRECISIONS_SORT);
+});
+
+test('fx.spell : cavalier et monture fusionnés font une seule cible, au chiffre du cavalier', () => {
+  const message = exemple('fx.spell : projectile magique');
+  const cibles = (/** @type {any[]} */ targets) => /** @type {any} */ (planMjMessage(campagne({ monte: true }), { ...message, payload: { ...message.payload, casterRef: 'p:o', targets } })[0]).targets;
+  const cell = { a: 6, b: 6 };
+  assert.deepEqual(cibles([{ ref: 'p:h', damage: 2 }, { ref: 'pj:c1', damage: 9 }]), [{ cell, damage: 9 }]);
+  assert.deepEqual(cibles([{ ref: 'p:h', damage: 2 }]), [{ cell, damage: 2 }], 'monture seule');
+});
+
+test('fx.prayer, fx.trait, fx.point : la carte connaît exactement les valeurs du contrat', () => {
+  for (const [type, nom, precisions] of /** @type {[string, string, Record<string, readonly any[]>][]} */ ([['fx.prayer', 'fx.prayer : bénédiction', PRECISIONS_PRIERE],
+    ['fx.trait', 'fx.trait : régénération', PRECISIONS_TRAIT], ['fx.point', 'fx.point : ralliement', PRECISIONS_POINT]])) {
+    assert.deepEqual(POWER_FX[type].fields, precisions, type);
+    const message = exemple(nom);
+    for (const [champ, valeurs] of Object.entries(precisions)) {
+      for (const valeur of valeurs) {
+        const [op] = /** @type {any[]} */ (planMjMessage(campagne(), { ...message, payload: { ...message.payload, [champ]: valeur } }));
+        assert.equal(op[champ], valeur);
+      }
+    }
+  }
 });
 
 test('fx.attack : la carte reconnaît chacune des cinq issues du contrat', () => {
@@ -323,6 +366,38 @@ const RECEPTION_CARTE = {
   },
   'fx.attack : coup paré, sans dégâts': {
     effet: (c) => assert.deepEqual(c.attaques, [{ op: 'attack', from: { a: 3, b: 2 }, to: { a: 2, b: 2 }, levelId: 'rdc', outcome: 'parried', hidden: false }]),
+  },
+  'fx.attack : tourbillon, deux cibles': {
+    effet: (c) => assert.deepEqual(c.publies.filter(([type]) => type === 'attack').map(([, p]) => [p.move, p.others]), [['sweep', [{ cell: c.pion('p:h')?.cell, damage: 2 }]]]),
+  },
+  'fx.attack : arme à poudre qui explose': {
+    effet: (c) => assert.deepEqual(c.publies.filter(([type]) => type === 'attack').map(([, p]) => [p.weapon, p.mishap, p.others]), [['powder', 'explosion', undefined]]),
+  },
+  'fx.spell : projectile magique': {
+    effet: (c) => assert.deepEqual(c.publies.filter(([type]) => type === 'fx'),
+      [['fx', { kind: 'spell', levelId: 'rdc', from: { a: 2, b: 2 }, domain: 'fire', form: 'missile', outcome: 'cast', targets: [{ cell: { a: 3, b: 2 }, damage: 6 }] }]]),
+  },
+  'fx.spell : focalisation, incident mineur': {
+    effet: (c) => assert.deepEqual(c.publies.filter(([type]) => type === 'fx'),
+      [['fx', { kind: 'spell', levelId: 'rdc', from: { a: 2, b: 2 }, form: 'channel', outcome: 'cast', mishap: 'minor' }]]),
+  },
+  'fx.attack : souffle de feu': {
+    effet: (c) => assert.deepEqual(c.publies.filter(([type]) => type === 'attack').map(([, p]) => [p.weapon, p.element, p.damage]), [['breath', 'fire', 9]]),
+  },
+  'fx.prayer : bénédiction': {
+    effet: (c) => assert.deepEqual(c.publies.filter(([type]) => type === 'fx'),
+      [['fx', { kind: 'prayer', levelId: 'rdc', from: { a: 2, b: 2 }, outcome: 'granted', god: 'sigmar', rite: 'blessing', targets: [{ cell: { a: 3, b: 2 } }] }]]),
+  },
+  'fx.prayer : sans réponse, courroux': {
+    effet: (c) => assert.deepEqual(c.publies.filter(([type]) => type === 'fx'),
+      [['fx', { kind: 'prayer', levelId: 'rdc', from: { a: 2, b: 2 }, outcome: 'unanswered', god: 'ulric', rite: 'miracle', wrath: true }]]),
+  },
+  'fx.trait : régénération': {
+    effet: (c) => assert.deepEqual(c.publies.filter(([type]) => type === 'fx'), [['fx', { kind: 'trait', levelId: 'rdc', from: { a: 3, b: 2 }, trait: 'regeneration' }]]),
+  },
+  'fx.point : ralliement': {
+    effet: (c) => assert.deepEqual(c.publies.filter(([type]) => type === 'fx'),
+      [['fx', { kind: 'point', levelId: 'rdc', from: { a: 2, b: 2 }, point: 'rally', targets: [{ cell: { a: 3, b: 2 } }] }]]),
   },
   'mount.request : demande de remonte': {
     effet: (c) => assert.deepEqual(c.emis('mount.refused').map((m) => m.payload), [{ riderRef: 'pj:c1', mountRef: 'p:h', reason: 'not-adjacent' }],

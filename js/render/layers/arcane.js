@@ -13,6 +13,8 @@ import {
   selectedIdOf,
   tokenPosition,
 } from './tokens.js';
+import { armOf, armPose, chargeHit, chargeIn, endOf, playMishap, playTrait, rift, sweep } from './arcaneArms.js';
+import { playPoint, playPrayer, playSpell } from './arcaneMagic.js';
 import { ArcanePen, TAU, clamp, drawStates, easeOut, hash, hex6, overshoot, smooth, statePose } from './arcaneStates.js';
 
 /**
@@ -46,7 +48,7 @@ import { ArcanePen, TAU, clamp, drawStates, easeOut, hash, hex6, overshoot, smoo
  *
  * @typedef {{ key: string, scale: number, version: number, canvas: HTMLCanvasElement, side: number, w: number, white: HTMLCanvasElement|null }} Sprite
  * @typedef {{ t0: number, life: number, ux: number, uy: number, force: number }} Motion
- * @typedef {'land'|'lunge'|'hit'|'dodge'|'appear'|'reveal'|'die'|'flip'|'zero'} MotionKind
+ * @typedef {'land'|'lunge'|'hit'|'dodge'|'appear'|'reveal'|'die'|'flip'|'zero'|'stumble'|'spin'|'grapple'|'drawn'} MotionKind
  *
  * @typedef {Object} Actor Ce que la table voit d'un pion, et ce qui se joue sur lui.
  * @property {string} id
@@ -89,6 +91,8 @@ const REDUCED_LIFE = 250 * PLAYER_FX_PACE;
 const APPEAR = 950;
 const REVEAL = 300;
 const DISSOLVE = 1150;
+/** Une téléportation ou une invocation attend le geste du MJ sur sa carte, une minute réelle au plus. */
+const GESTURE_WAIT_MS = 60_000;
 const FLOOR_CHANGE = 1050;
 const SADDLE = 420;
 const ZONE_OPENING = 700;
@@ -131,8 +135,11 @@ const sizeOf = (token) => Math.max(1, token.sizeCells || 1);
 /** @param {Token} token */
 const restLift = (token) => (token.elevation > 0 ? FLYING : 0);
 
+/** Genres de `fx` qui portent un pouvoir : des cases, pas un pion (contrat §9.4 à §9.7). @type {readonly string[]} */
+export const POWER_KINDS = ['spell', 'prayer', 'trait', 'point'];
+
 /** Les effets d'un étage. Un étage de la pile = une scène. */
-class ArcaneScene {
+export class ArcaneScene {
   /** @param {ArcaneLayer} layer @param {GridAdapter} grid @param {Level} level */
   constructor(layer, grid, level) {
     this.layer = layer;
@@ -179,6 +186,10 @@ class ArcaneScene {
     this.stains = [];
     /** @type {{ t0: number, life: number, force: number }|null} */
     this.shake = null;
+    /** Pions téléportés : leur prochain trajet se fait sans être vu. @type {Map<string, { until: number, from: number|undefined, hidden?: number, still: WeakMap<Token, Token> }>} */
+    this.blinks = new Map();
+    /** Invocation en attente : le prochain PNJ qui arrive sort du cercle. @type {{ until: number, color: string }|null} */
+    this.summoning = null;
   }
 
   /** L'image de référence part d'un écran vide. */
@@ -191,6 +202,8 @@ class ArcaneScene {
     this.labels = [];
     this.stains = [];
     this.shake = null;
+    this.blinks.clear();
+    this.summoning = null;
     this.actors.clear();
     this.sprites.clear();
   }
@@ -597,16 +610,7 @@ class ArcaneScene {
         kind, id: actor.id, token: actor.token, sprite, spot: actor.spot, place: /** @type {Place} */ (this.place), t0: this.t,
         life: reduced ? REDUCED_LIFE : { mount: SADDLE, floor: FLOOR_CHANGE, dissolve: DISSOLVE, saddle: SADDLE }[kind], shade: Boolean(actor.shade),
       });
-      if (kind === 'dissolve') {
-        const tint = tintOf(actor.token);
-        this.rune(x, y, w * 0.6, tint, DISSOLVE);
-        for (let i = 0; i < 34; i++) {
-          this.grain({
-            x: x + (hash(i + this.t) - 0.5) * w * 0.8, y: y + w * (0.4 - 0.8 * i / 34), vx: (hash(i * 11) - 0.5) * w * 0.7, vy: -w * (0.5 + hash(i * 13)),
-            drag: 0.6, delay: DISSOLVE * 0.8 * i / 34, life: 700 + 500 * hash(i * 17), r0: w * 0.055, r1: w * 0.01, color: i % 4 ? pale(tint, 0.35) : '#ffffff',
-          });
-        }
-      }
+      if (kind === 'dissolve') this.embers(actor);
       if (kind === 'floor') {
         this.rune(x, y, w * 0.8, '#9fd8ff', 1200);
         for (let i = 0; i < 3; i++) {
@@ -624,6 +628,69 @@ class ArcaneScene {
     });
   }
 
+  /** Braises d'un pion qui se défait. @param {Actor} actor */
+  embers(actor) {
+    const { x, y, w } = actor.spot;
+    const tint = tintOf(actor.token);
+    this.rune(x, y, w * 0.6, tint, DISSOLVE);
+    for (let i = 0; i < 34; i++) {
+      this.grain({
+        x: x + (hash(i + this.t) - 0.5) * w * 0.8, y: y + w * (0.4 - 0.8 * i / 34), vx: (hash(i * 11) - 0.5) * w * 0.7, vy: -w * (0.5 + hash(i * 13)),
+        drag: 0.6, delay: DISSOLVE * 0.8 * i / 34, life: 700 + 500 * hash(i * 17), r0: w * 0.055, r1: w * 0.01, color: i % 4 ? pale(tint, 0.35) : '#ffffff',
+      });
+    }
+  }
+
+  // ── Gestes attendus du MJ (contrat §9.4) ─────────────────────────────────────────────────────
+
+  /** Le sort dit QUI se téléporte ; où, c'est le MJ qui le dira en déplaçant le pion. @param {Actor} actor */
+  expectBlink(actor) {
+    if (this.layer.reduced) return;
+    // Après un premier saut, le pion dessiné n'a plus de `move` : le trajet déjà caché tient lieu de départ.
+    const from = this.blinks.get(actor.id)?.hidden ?? actor.token.move?.startedAt;
+    this.blinks.set(actor.id, { until: this.layer.now + GESTURE_WAIT_MS, from, still: new WeakMap() });
+  }
+
+  /** @param {string} color */
+  expectSummon(color) {
+    this.summoning = { until: this.layer.now + GESTURE_WAIT_MS, color };
+  }
+
+  /**
+   * Le trajet d'un pion téléporté n'est pas montré : il se défait à sa dernière place et arrive à la nouvelle.
+   * @param {Token} token @returns {Token} le pion à dessiner
+   */
+  blinked(token) {
+    const blink = this.blinks.get(token.id);
+    if (!blink) return token;
+    const started = token.move?.startedAt;
+    if (started === undefined || started === blink.from) {
+      if (this.layer.now > blink.until) this.blinks.delete(token.id);
+      return token;
+    }
+    if (blink.hidden !== started) {
+      // Trop tard, ou déjà un second trajet : il se montre comme un autre.
+      if (blink.hidden !== undefined || started > blink.until) {
+        this.blinks.delete(token.id);
+        return token;
+      }
+      const actor = this.actors.get(token.id);
+      const sprite = this.sprites.get(token.id);
+      if (actor?.shown && sprite) {
+        const { spot } = actor;
+        this.within(this.placeOf(actor), () => {
+          this.ghosts.push({ kind: 'dissolve', id: `${actor.id}:blink`, token: actor.token, sprite, spot, place: /** @type {Place} */ (this.place), t0: this.t, life: DISSOLVE, shade: Boolean(actor.shade) });
+          this.embers(actor);
+        });
+        actor.shown = false;
+      }
+      blink.hidden = started;
+    }
+    let still = blink.still.get(token);
+    if (!still) blink.still.set(token, still = { ...token, move: undefined });
+    return still;
+  }
+
   /** Première image où un pion est dessiné. @param {Actor} actor */
   enter(actor) {
     // La case était déjà sous les yeux de la table : le pion y ARRIVE. Sinon la table le découvre, et un
@@ -636,7 +703,14 @@ class ArcaneScene {
     }
     this.within(this.placeOf(actor), () => {
       const { x, y, w } = actor.spot;
-      const tint = tintOf(actor.token);
+      const summoned = this.summoning && this.summoning.until > this.layer.now && actor.token.kind !== 'pc' && !this.blinks.has(actor.id) ? this.summoning.color : null;
+      const tint = summoned ?? tintOf(actor.token);
+      if (summoned) {
+        this.summoning = null;
+        this.gather(actor.spot, 24, summoned, 500);
+        this.rise(actor.spot, 26, summoned, { height: 1.6 });
+        this.quake(0.06, 400);
+      }
       this.motion(actor, 'appear', APPEAR);
       actor.busyUntil = this.t + APPEAR;
       this.rune(x, y, w * 0.6, tint, APPEAR);
@@ -784,7 +858,11 @@ class ArcaneScene {
     return null;
   }
 
-  /** @param {{ from: Cell, to: Cell, outcome: string, damage?: number }} op */
+  /**
+   * `weapon`, `move`, `mishap`, `others` : précisions facultatives du contrat §9.3. Absentes ou inconnues, le coup garde
+   * son rendu d'origine.
+   * @param {{ from: Cell, to: Cell, outcome: string, damage?: number, weapon?: string, element?: string, move?: string, mishap?: string, others?: { cell: Cell, damage?: number }[] }} op
+   */
   attack(op) {
     const attacker = this.actorAt(op.from);
     const target = this.actorAt(op.to);
@@ -796,20 +874,43 @@ class ArcaneScene {
       const distance = Math.hypot(b.x - a.x, b.y - a.y) || 1;
       const dir = { ux: (b.x - a.x) / distance, uy: (b.y - a.y) / distance };
       const angle = Math.atan2(dir.uy, dir.ux);
-      const reach = { miss: 0.3, parried: 0.4 }[op.outcome] ?? 0.45;
-      this.motion(attacker, 'lunge', 460, { ...dir, force: Math.min(distance * reach, a.w * 0.9) });
-      // Les deux pions sont loin : un trait de lumière dit qui vise qui.
-      if (distance > (a.w + b.w) / 2 + this.cellPx * 1.5) this.streak(a, b, tintOf(attacker.token));
+      const line = { a, b, ...dir, angle, distance };
+      const critical = op.outcome === 'critical';
+      const touched = critical || op.outcome === 'hit';
+      // Une maladresse prend la place du coup manqué ; un coup porté malgré elle se joue aussi.
+      const mishap = playMishap(this, op.mishap, attacker, line);
+      if (mishap && !touched) return;
+      const arm = armOf(op.weapon);
+      const close = !arm || arm.close === true;
+      const charging = op.move === 'charge';
+      const sweeping = op.move === 'sweep';
+      const shot = { scene: this, attacker, target, line, end: endOf(line, op.outcome), element: op.element };
+      if (close) {
+        const reach = charging ? 0.6 : { miss: 0.3, parried: 0.4 }[op.outcome] ?? 0.45;
+        if (sweeping) sweep(this, attacker);
+        else if (!mishap) this.motion(attacker, 'lunge', 460, { ...dir, force: Math.min(distance * reach, a.w * (charging ? 1.3 : 0.9)) });
+        if (charging) chargeIn(shot);
+        // Les deux pions sont loin : un trait de lumière dit qui vise qui.
+        if (distance > (a.w + b.w) / 2 + this.cellPx * 1.5) this.streak(a, b, tintOf(attacker.token));
+      }
+      arm?.launch(shot);
       const damage = Number.isFinite(op.damage) ? Number(op.damage) : null;
-      this.later(200, () => {
+      const impact = arm?.impact ?? 200;
+      this.later(impact, () => {
+        arm?.end?.(shot);
         switch (op.outcome) {
-          case 'critical': this.strike(attacker, target, dir, angle, true, damage); break;
+          case 'critical':
           case 'hit':
-            if (damage === 0) this.absorb(target, dir);
-            else this.strike(attacker, target, dir, angle, false, damage);
+            if (damage === 0 && !critical) {
+              this.absorb(target, dir);
+              break;
+            }
+            this.strike(attacker, target, dir, angle, critical, damage, { blade: !arm && !sweeping, push: arm?.push });
+            arm?.land?.(shot);
+            if (charging) chargeHit(shot);
             break;
           case 'miss':
-            this.slash(b.x - dir.ux * b.w * 0.45, b.y - dir.uy * b.w * 0.45 - b.w * 0.2, b.w * 0.9, angle, '#b8c2d6', 420);
+            if (!arm) this.slash(b.x - dir.ux * b.w * 0.45, b.y - dir.uy * b.w * 0.45 - b.w * 0.2, b.w * 0.9, angle, '#b8c2d6', 420);
             this.label(target, 'Manqué', '#c6ccd8');
             break;
           case 'parried': this.parry(target, dir); break;
@@ -819,17 +920,100 @@ class ArcaneScene {
             break;
         }
       });
+      this.strikeOthers(attacker, target, op.others, impact);
     });
   }
 
-  /** @param {Actor} attacker @param {Actor} target @param {{ ux: number, uy: number }} dir @param {number} angle @param {boolean} critical @param {number|null} damage */
-  strike(attacker, target, dir, angle, critical, damage) {
+  /**
+   * Un pouvoir (contrat §9.4 à §9.7) : sort, prière, Trait de créature ou point. Muet si son auteur n'est pas dessiné, ou si aucune de ses cibles ne l'est : le montrer dirait
+   * qu'il y a quelqu'un là où la table ne voit rien.
+   * @param {{ from: Cell, targets?: { cell: Cell, damage?: number }[], area?: { cell: Cell, radiusCells: number }, kind?: string, outcome?: string, wrath?: boolean, trait?: string, point?: string, [field: string]: any }} op
+   */
+  power(op) {
+    const caster = this.actorAt(op.from);
+    if (!caster || !this.sees(this.placeOf(caster))) return;
+    const aimed = Array.isArray(op.targets) ? op.targets : [];
+    const seen = new Set();
+    const victims = aimed.flatMap((row) => {
+      const actor = row?.cell ? this.actorAt(row.cell) : null;
+      if (!actor || seen.has(actor) || !this.sees(this.placeOf(caster, actor))) return [];
+      seen.add(actor);
+      return [{ actor, damage: Number.isFinite(row.damage) ? Number(row.damage) : null }];
+    });
+    const cell = op.area?.cell;
+    /** @type {Place|null} */
+    const place = cell ? { parts: [...this.placeOf(caster).parts, { cell, sizeCells: 1 }] } : null;
+    const area = cell && place && this.sees(place)
+      ? { ...this.spotAt({ cellX: cell.a, cellY: cell.b }, 1), radius: this.cellPx * Math.max(0.5, Number(op.area?.radiusCells) || 0), place } : null;
+    if (aimed.length && !victims.length && !area) return;
+    this.queue([caster, ...victims.map((v) => v.actor)], 600, () => {
+      this.within(this.placeOf(caster), () => {
+        switch (op.kind) {
+          case 'prayer': playPrayer(this, caster, victims, op); break;
+          case 'trait': playTrait(this, caster, victims, op); break;
+          case 'point': playPoint(this, caster, victims, op); break;
+          default: playSpell(this, caster, victims, area, op);
+        }
+      });
+    });
+  }
+
+  /**
+   * Les autres pions pris dans le même coup, chacun à sa place : celui que la table ne voit pas ne montre rien.
+   * @param {Actor} attacker @param {Actor} target @param {{ cell: Cell, damage?: number }[]|undefined} others @param {number} impact
+   */
+  strikeOthers(attacker, target, others, impact) {
+    if (!Array.isArray(others)) return;
+    others.forEach((other, i) => {
+      const actor = other?.cell ? this.actorAt(other.cell) : null;
+      if (!actor || actor === attacker || actor === target) return;
+      this.within(this.placeOf(attacker, actor), () => this.later(impact + i * 60, () => {
+        const { x, y, w } = actor.spot;
+        const dx = x - attacker.spot.x;
+        const dy = y - attacker.spot.y;
+        const d = Math.hypot(dx, dy) || 1;
+        this.recoil(actor, { ux: dx / d, uy: dy / d }, 0.2);
+        this.burst(x, y, w, 10, '#ffc46b');
+        if (Number.isFinite(other.damage)) this.label(actor, String(other.damage), '#ffe2a0');
+      }));
+    });
+  }
+
+  /**
+   * Projectile : `head(ctx, x, y, angle, k)` peint la tête, dans un contexte déjà sauvegardé.
+   * @param {{ x: number, y: number }} a @param {{ x: number, y: number }} b @param {number} life @param {string|string[]} color
+   * @param {((ctx: Ctx, x: number, y: number, angle: number, k: number) => void)|null} head
+   * @param {{ curve?: number, trail?: number, delay?: number }} [options] `curve` : flèche de l'arc, en part de la distance
+   */
+  shoot(a, b, life, color, head, { curve = 0, trail = 0.12, delay = 0 } = {}) {
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const at = (/** @type {number} */ k) => {
+      const bend = Math.sin(Math.PI * k) * curve;
+      return { x: a.x + dx * k - dy * bend, y: a.y + dy * k + dx * bend };
+    };
+    this.effect(life, (ctx, k) => {
+      const here = at(k);
+      const next = at(Math.min(1, k + 0.02));
+      const angle = k > 0.97 ? Math.atan2(dy, dx) : Math.atan2(next.y - here.y, next.x - here.x);
+      for (let i = trail ? 12 : 0; i > 0; i--) {
+        const past = k - i * 0.022;
+        if (past < 0) continue;
+        const p = at(past);
+        this.pen.light(ctx, p.x, p.y, this.cellPx * trail * (1.5 - i * 0.08), Array.isArray(color) ? color[i % color.length] : color, 0.5 * (1 - i / 13));
+      }
+      head?.(ctx, here.x, here.y, angle, k);
+    }, { delay });
+  }
+
+  /** @param {Actor} attacker @param {Actor} target @param {{ ux: number, uy: number }} dir @param {number} angle @param {boolean} critical @param {number|null} damage @param {{ blade?: boolean, push?: number }} [look] `blade` faux : l'arme a son propre impact */
+  strike(attacker, target, dir, angle, critical, damage, { blade = true, push = 0.16 } = {}) {
     const { x, y, w } = target.spot;
     const tint = tintOf(attacker.token);
-    this.recoil(target, dir, critical ? 0.3 : 0.16, critical ? 460 : 340);
-    this.slash(x, y, w * (critical ? 1.35 : 1), angle, tint, critical ? 330 : 240);
+    this.recoil(target, dir, critical ? 0.3 : push, critical ? 460 : 340);
+    if (blade) this.slash(x, y, w * (critical ? 1.35 : 1), angle, tint, critical ? 330 : 240);
     if (critical) {
-      this.slash(x, y, w * 1.35, angle + 1.5, '#ff6a5a', 330, 70);
+      if (blade) this.slash(x, y, w * 1.35, angle + 1.5, '#ff6a5a', 330, 70);
       this.quake(0.09, 300);
     }
     this.burst(x, y, w, critical ? 26 : 12, tint, { angle, spread: 2.2, speed: 4, gravity: 3, life: 430 });
@@ -945,7 +1129,7 @@ class ArcaneScene {
     if (!actor.token.dead) this.motion(actor, 'die', 900);
     actor.deathEnd = DEATH_LIFE + this.queue([actor], 900, () => {
       const { x, y, w } = actor.spot;
-      const color = { fire: '#3a2a22', magic: '#5a3a9a', poison: '#5f8a24' }[cause] ?? BLOOD[1];
+      const color = { fire: '#3a2a22', magic: '#5a3a9a', poison: '#5f8a24', banished: '#5a2a7a' }[cause] ?? BLOOD[1];
       this.stain(x, y, w * (cause === 'dismemberment' ? 1.25 : 0.95), color, 1500);
       switch (cause) {
         case 'fire':
@@ -959,6 +1143,10 @@ class ArcaneScene {
           this.cloud(actor.spot, 10, '#241e22', { alpha: 0.5, life: 1600, rise: 0.6 });
           // Toute mort libère une âme (David, 23/12/2026) ; ici, une fois les flammes ouvertes, sinon elles la cachent.
           this.later(950, () => this.soul(actor, living));
+          break;
+        case 'banished':
+          rift(this, actor.spot);
+          this.later(700, () => this.soul(actor, living, '#e07aff'));
           break;
         case 'magic':
           this.gather(actor.spot, 26, '#b58aff', 500);
@@ -1255,6 +1443,10 @@ class ArcaneScene {
       pose.dx += dodge.ux * w * 0.45 * swing;
       pose.dy += dodge.uy * w * 0.45 * swing;
       pose.rotation += 0.25 * swing * (dodge.ux || 1);
+    }
+    for (const kind of /** @type {const} */ (['stumble', 'spin', 'grapple', 'drawn'])) {
+      const motion = this.motionOf(actor, kind);
+      if (motion) armPose(pose, kind, motion, w);
     }
     const flip = this.motionOf(actor, 'flip');
     if (flip) {
@@ -1652,6 +1844,14 @@ export class ArcaneLayer {
     });
   }
 
+  /** Pouvoir (contrat §9.4 à §9.7), `fx` d'un genre de `POWER_KINDS`. Un message malformé ne joue rien. @param {any} op @param {{ now: number }} context */
+  playPower(op, { now }) {
+    if (!op || !Number.isFinite(op.from?.a) || !Number.isFinite(op.from?.b)) return;
+    const scene = this.scenes.get(op.levelId);
+    // `tokenId` : l'auteur peut être retiré dans la foulée (scission) ; son effet se joue avant qu'il parte.
+    if (scene) scene.inbox.push({ at: now, tokenId: scene.actorAt(op.from)?.id, run: () => scene.power(op) });
+  }
+
   /** Attaque (contrat §9.3). Un message malformé ne joue rien. @param {any} op @param {{ now: number }} context */
   playAttack(op, { now }) {
     const ok = (/** @type {any} */ c) => Boolean(c) && Number.isFinite(c.a) && Number.isFinite(c.b);
@@ -1678,7 +1878,8 @@ export class ArcaneLayer {
     scene.mask = options.visibleCanvas ? getOrExtractMaskAlpha(options.visibleCanvas, level.widthCells, level.heightCells) : null;
     if (scene.fresh) scene.clear();
 
-    const entries = this.tokensLayer.visibleEntries(grid, tokens, options);
+    const entries = this.tokensLayer.visibleEntries(grid, tokens, options)
+      .map((entry) => (scene.blinks.size ? { ...entry, token: scene.blinked(entry.token) } : entry));
     scene.observe(entries, options.everyone ?? tokens);
     scene.observeTurn(options.turnTokenId ?? null);
     scene.observeLevel();

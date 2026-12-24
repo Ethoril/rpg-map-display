@@ -23,7 +23,7 @@ import { LinksLayer } from '../render/layers/links.js';
 import { DrawingsLayer } from '../render/layers/drawings.js';
 import { TemplatesLayer, resolveAttachedTemplates, obscuringZones, obscuringZoneRim, tokenObscurity } from '../render/layers/templates.js';
 import { PingsLayer } from '../render/layers/pings.js';
-import { ArcaneLayer } from '../render/layers/arcane.js';
+import { ArcaneLayer, POWER_KINDS } from '../render/layers/arcane.js';
 import { parseFx, prefersReducedMotion, shouldPlayFx } from '../render/layers/fx.js';
 import { decodeFogPng, getOrExtractMaskAlpha, isCellVisibleInMask } from '../vision/fog.js';
 import { createPlayerLevelSelector } from '../ui/player/levelSelector.js';
@@ -1581,6 +1581,12 @@ export async function bootstrapPlayerApp(options = {}) {
       if (event.type === 'fx') {
         if (event.recovered) return;
         const p = /** @type {any} */ (event.payload) || {};
+        // Pouvoir (contrat §9.4) : des cases, pas un pion ; la couche reteste qui est vu, comme pour `attack`.
+        if (POWER_KINDS.includes(p.kind)) {
+          arcaneLayer.playPower(p, { now: Date.now() });
+          requestRender();
+          return;
+        }
         const fx = parseFx(p.kind, p);
         const token = typeof p.tokenId === 'string' ? store.getRenderSnapshot().campaign?.tokens.find((t) => t.id === p.tokenId) : null;
         if (fx && token && shouldPlayFx(token, true)) {

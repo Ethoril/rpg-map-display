@@ -89,7 +89,9 @@ test('chaque cause de mort a sa propre animation ; la magie se pose en screen', 
     assert.ok(draws.length >= 1, cause);
     assert.equal(draws[0].blend, cause === 'magic' ? 'screen' : 'multiply', cause);
   }
-  assert.equal(signatures.size, FX_DEATH_CAUSES.length);
+  // `banished` (24/12/2026) n'a son dessin que chez les joueurs, dans la couche Arcane : l'écran MJ garde le sang.
+  assert.equal(signatures.size, FX_DEATH_CAUSES.length - 1);
+  assert.deepEqual(deathSprites('banished'), deathSprites('blood'));
 });
 
 test('feu : brûlure au sol en multiply puis flammes en screen qui vacillent', () => {
