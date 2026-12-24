@@ -385,7 +385,8 @@ Pas de `damage` : les Blessures arrivent par `fx.wound`. Réseau : `fx { kind: '
 ### 9.7 Points (révision du 24/12/2026)
 
 `fx.point { ref, point, targets? }`, avec `point` : `fortune` et `fate` (un point dépensé), `momentum` et `momentum-lost` (Élan gagné,
-perdu), `rally` (`targets` : les alliés ralliés), `corruption` (un point gagné). Réseau : `fx { kind: 'point', … }`.
+perdu), `rally` (`targets` : les alliés ralliés), `corruption` (gagnée par un PJ ; jamais envoyée
+pour un PNJ). Réseau : `fx { kind: 'point', … }`.
 
 ## 10. Retours de la carte vers l'outil MJ
 

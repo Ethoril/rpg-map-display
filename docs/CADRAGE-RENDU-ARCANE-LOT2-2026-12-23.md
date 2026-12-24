@@ -1,7 +1,7 @@
 # Cadrage et passation : rendu « Arcane », lot 2 (23/12/2026)
 
-> **Reprise** : tout est écrit dans les deux dépôts, branche `claude/project-thread-x3pbxm`. Il reste la mise en ligne,
-> sur accord de David, **carte d'abord**, puis outil 4.16.0. Lire « Clôture » en fin de fichier : elle l'emporte sur ce
+> **Reprise** : tout est écrit dans les deux dépôts, branche `claude/project-thread-x3pbxm`. Mise en
+> ligne accordée par David le 24/12/2026, **carte d'abord**, puis outil 4.16.0. Lire « Clôture » en fin de fichier : elle l'emporte sur ce
 > qui précède, gardé pour l'historique. Lot 1 : `docs/CADRAGE-RENDU-ARCANE-2026-12-23.md`.
 
 ## Demande
@@ -13,8 +13,8 @@ dépôts, sans attendre l'essai sur la tablette. La mise en ligne garde sa règl
 accord. Son message lance le développement ; il ne dit rien de la publication.
 
 Déjà tranché, à ne pas redemander : style Arcane, rythme ample (0,42), dégâts 4 s, effets validés un par un,
-Résilience retirée, âme à toutes les morts. **En attente** : montrer ou non un point de Corruption gagné
-(carte de décision posée à David dans le fil « Coder les effets Arcane dans la carte », le 23/12).
+Résilience retirée, âme à toutes les morts. Point de Corruption gagné : pour les PJ
+seulement (24/12).
 
 ## Critères d'acceptation
 
@@ -248,7 +248,7 @@ Côté outil, un seul point d'entrée : le Store émet `command:applied` (type, 
 - Mur : montré seulement avec un point d'impact ou une cible.
 - Prières : lumière à la couleur du dieu, sans symbole. Les couleurs viennent du catalogue validé, pas d'un livre.
 - Cavalier et monture touchés par le même sort : un seul chiffre, celui du cavalier.
-- Corruption : dessinée côté carte ; l'envoi attend David (`pointEffectsOf`, dans l'outil).
+- Corruption gagnée : montrée pour les PJ seulement (choix de David, 24/12/2026).
 
 ### Vérification
 
