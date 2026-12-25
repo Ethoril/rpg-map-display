@@ -55,6 +55,8 @@ for (const hidden of [false, true]) {
     await installBrowserTransport(player, sessionId, snapshot);
     await player.goto(`/player.html?session=${sessionId}`);
     await waitForApp(player);
+    // Un effet reçu avant la vision est tu, à raison (H-4) : l'attendre, comme les tests suivants.
+    await waitForPlayerVision(player);
 
     // L'outil MJ parle sur le canal de liaison, depuis une autre page du même contexte.
     const outil = await context.newPage();
