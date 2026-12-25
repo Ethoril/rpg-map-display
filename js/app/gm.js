@@ -1626,11 +1626,15 @@ export async function bootstrapGMApp(options = {}) {
   let reportMove = (/** @type {string} */ _tokenId, /** @type {import('../core/types.js').Cell[]} */ _path) => {};
   /** Pose `map.turnReset` quand le mouvement du tour d'un pion lié est annulé ; câblé avec la liaison. */
   let reportTurnReset = (/** @type {string} */ _tokenId) => {};
-  /** La sauvegarde en vol a-t-elle été capturée en ligne ? Seule celle-là vaut partage. */
-  let captureEnLigne = false;
+  /**
+   * `generationCampagne` de la capture en vol, `null` si elle date d'une coupure. Une sauvegarde ne
+   * vaut partage que capturée en ligne ET sans coup joué depuis : une écriture partie avant la
+   * coupure et acquittée après ne contient pas le coup joué pendant.
+   */
+  let generationCapturee = /** @type {number|null} */ (null);
   const snapshotSaver = createSnapshotSaver({
     capture: () => {
-      captureEnLigne = campagneHorsLigne === null;
+      generationCapturee = campagneHorsLigne === null ? generationCampagne : null;
       // Une campagne pas encore chargée ne s'écrit jamais : elle écraserait la vraie.
       if (!store.getCampaign()) return null;
       const snapshot = { ...createSnapshotPayload(), eventCursor: transportExtended.getSnapshotEventCursor?.() };
@@ -1640,7 +1644,7 @@ export async function bootstrapGMApp(options = {}) {
     },
     save: async (snapshot) => {
       await transportExtended.saveSnapshot(snapshot);
-      if (captureEnLigne && campagneHorsLigne === null) noterNonPartage(sessionId, false);
+      if (generationCapturee === generationCampagne && campagneHorsLigne === null) noterNonPartage(sessionId, false);
       networkStatus.diagnostics.recovered('firestore', 'Sauvegarde');
     },
     onError: (error) => {

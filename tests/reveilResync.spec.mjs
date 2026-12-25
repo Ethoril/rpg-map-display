@@ -1,4 +1,5 @@
 // @ts-check
+import { readFileSync } from 'node:fs';
 import { test, expect } from '@playwright/test';
 import { installBrowserTransport, waitForApp, waitForPlayerVision } from './browserTestTransport.mjs';
 
@@ -747,4 +748,86 @@ test('Recette A10 : le lien « Attributions » ne fait pas quitter la table', as
   await expect(await nouvelOnglet).toHaveURL(/attributions\.html/);
   await expect(gm).toHaveURL(/gm\.html/);
   await context.close();
+});
+
+test('Recette A10 : connexion refusée, puis page rechargée en ligne — le coup du MJ est partagé', async ({ browser }) => {
+  const sessionId = 'recette-refusee';
+  const context = await browser.newContext();
+  const gm = await context.newPage();
+  await gm.addInitScript(([sid, local]) => {
+    if (sessionStorage.getItem('test_c4_init')) return;
+    sessionStorage.setItem('test_c4_init', '1');
+    sessionStorage.setItem('test_connexion_refusee', '1');
+    localStorage.setItem(`rpg_campaign_${sid}`, JSON.stringify(local));
+  }, /** @type {const} */ ([sessionId, S0.campaign]));
+  await installBrowserTransport(gm, sessionId, S1);
+  await gm.goto(`/gm.html?session=${sessionId}`);
+  await waitForApp(gm);
+  await deplacer(gm, { a: 7, b: 7 });
+  await gm.evaluate(() => sessionStorage.removeItem('test_connexion_refusee'));
+  await gm.reload();
+  await waitForApp(gm);
+  expect(await caseDuPion(gm)).toBe('7,7');
+  expect(await scenePubliee(gm)).toEqual({ a: 7, b: 7 });
+  await context.close();
+});
+
+test('Recette A10 : une sauvegarde partie avant la coupure et acquittée après ne vaut pas partage', async ({ browser }) => {
+  const sessionId = 'recette-acquittement';
+  const context = await browser.newContext();
+  const gm = await context.newPage();
+  await installBrowserTransport(gm, sessionId, S0);
+  await gm.goto(`/gm.html?session=${sessionId}`);
+  await waitForApp(gm);
+  await gm.evaluate(() => { /** @type {any} */ (window).__RPG_TEST_WIRE__.retenirSauvegarde = true; });
+  await deplacer(gm, { a: 3, b: 3 });
+  await expect.poll(() => gm.evaluate(() => typeof /** @type {any} */ (window).__RPG_TEST_WIRE__.acquitterSauvegarde)).toBe('function');
+  await gm.evaluate(() => /** @type {any} */ (window).__RPG_TEST_WIRE__.setConnected(false));
+  await deplacer(gm, { a: 7, b: 7 });
+  await gm.evaluate(() => {
+    const wire = /** @type {any} */ (window).__RPG_TEST_WIRE__;
+    wire.setConnected(true);
+    wire.acquitterSauvegarde(); // l'ancienne ; la suivante reste retenue
+  });
+  await gm.waitForTimeout(100);
+  await gm.reload();
+  await waitForApp(gm);
+  expect(await caseDuPion(gm)).toBe('7,7');
+  expect(await scenePubliee(gm)).toEqual({ a: 7, b: 7 });
+  await context.close();
+});
+
+// Le vrai `FirebaseTransport.snapshot()`, SDK remplacé par des bouchons : seule une lecture RÉUSSIE
+// d'un document inexistant dit « personne n'a cette partie ». Une panne ne le dit jamais, sinon la
+// copie locale, peut-être périmée, écraserait l'état commun.
+test('Recette A11 : « absent du serveur » se distingue d’une lecture en échec', async ({ page }) => {
+  const source = readFileSync(new URL('../js/transport/FirebaseTransport.js', import.meta.url), 'utf8');
+  await page.route('https://www.gstatic.com/firebasejs/**', (route) => {
+    const module = /firebase-([a-z]+)\.js/.exec(route.request().url())?.[1];
+    const bloc = new RegExp(`import \\{([^}]*)\\} from 'firebase/${module}'`).exec(source)?.[1] ?? '';
+    const noms = bloc.split(',').map((nom) => nom.trim().split(' as ')[0]).filter(Boolean);
+    return route.fulfill({
+      contentType: 'text/javascript',
+      headers: { 'access-control-allow-origin': '*' },
+      body: noms.map((nom) => nom === 'getDocFromServer'
+        ? `export const ${nom} = (...a) => window.__lireDocument(...a);`
+        : /^[A-Z]/.test(nom) ? `export class ${nom} {}` : `export const ${nom} = () => ({});`).join('\n'),
+    });
+  });
+  await page.goto('/gm.html?session=bouchon');
+  const lus = await page.evaluate(async (campagne) => {
+    const { FirebaseTransport } = await import('../js/transport/FirebaseTransport.js');
+    localStorage.setItem('rpg_campaign_vide', JSON.stringify(campagne));
+    const lire = async (/** @type {() => Promise<any>} */ document) => {
+      /** @type {any} */ (window).__lireDocument = document;
+      const t = /** @type {any} */ (new FirebaseTransport({ apiKey: 'x', authDomain: 'x', databaseURL: 'x', projectId: 'x', appId: 'x' }));
+      t.onError(() => {});
+      t._sessionId = 'vide';
+      t._firestore = {};
+      const etat = await t.snapshot();
+      return { pions: etat.campaign?.tokens.length, absent: etat.etatPartageAbsent === true };
+    };
+    return [await lire(async () => ({ exists: () => false })), await lire(async () => { throw new Error('unavailable'); })];
+  }, S0.campaign);
+  expect(lus).toEqual([{ pions: 1, absent: true }, { pions: 1, absent: false }]);
 });
