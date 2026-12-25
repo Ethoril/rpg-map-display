@@ -135,13 +135,15 @@ export async function installBrowserTransport(page, sessionId, snapshot) {
   await page.addInitScript(
     ({ injectedSessionId, injectedSnapshot }) => {
       let documentHidden = false;
-      /** @type {{published: any[], received: any[], gap: boolean, resyncs: number, resyncFailures: number, fullscreenRequests: number, snapshot: any, setHidden: (hidden: boolean) => void, retenir: boolean, retenus: any[], relacher: () => void, debloquer: () => void, savedSnapshot: string|null, connectivite: Set<(connected: boolean) => void>, setConnected: (connected: boolean) => void}} */
+      /** @type {{published: any[], received: any[], gap: boolean, resyncs: number, resyncFailures: number, fullscreenRequests: number, snapshot: any, setHidden: (hidden: boolean) => void, retenir: boolean, retenus: any[], relacher: () => void, debloquer: () => void, savedSnapshot: string|null, retenirSauvegarde: boolean, acquitterSauvegarde: (() => void)|null, connectivite: Set<(connected: boolean) => void>, setConnected: (connected: boolean) => void}} */
       const wire = {
         published: [],
         received: [],
         // Dernier instantané remis à `saveSnapshot`, sérialisé : ce que la sauvegarde aurait
         // écrit (C-13 : rien du partage d'image ne doit y figurer).
         savedSnapshot: null,
+        retenirSauvegarde: false,
+        acquitterSauvegarde: null,
         // Le test décide si le transport prétend avoir manqué des événements, et compte les
         // resynchros réellement demandées.
         gap: false,
@@ -245,6 +247,11 @@ export async function installBrowserTransport(page, sessionId, snapshot) {
               };
             });
           }
+          // Connexion toujours LENTE (recette du 25/12, A6) : elle aboutit, mais après l'échéance.
+          const lenteur = Number(sessionStorage.getItem('test_connexion_lente_ms') ?? 0);
+          if (lenteur > 0) await new Promise((ok) => setTimeout(ok, lenteur));
+          // Connexion REFUSÉE : la fenêtre Google fermée, une règle qui refuse. Elle rejette.
+          if (sessionStorage.getItem('test_connexion_refusee') === '1') throw new Error('connexion refusée (simulée)');
           this.channel = new BroadcastChannel(`rpg-test-${connectedSessionId}`);
           this.sessionId = connectedSessionId;
           // Canal distinct du flux d'événements : le nœud d'état n'est PAS un événement, et il ne
@@ -302,6 +309,8 @@ export async function installBrowserTransport(page, sessionId, snapshot) {
 
         async saveSnapshot(/** @type {any} */ instantane) {
           wire.savedSnapshot = JSON.stringify(instantane);
+          // Acquittement retenu : la sauvegarde est partie, le serveur ne répond pas encore.
+          if (wire.retenirSauvegarde) await new Promise((ok) => { wire.acquitterSauvegarde = () => ok(undefined); });
         }
 
         async shareImage(/** @type {any} */ image) {
@@ -429,7 +438,7 @@ export async function installBrowserTransport(page, sessionId, snapshot) {
         sessionId: injectedSessionId,
         transport: new BrowserTestTransport(),
         // Échéance de connexion raccourcie quand un test simule le hors ligne (C4).
-        ...(sessionStorage.getItem('test_connexion_bloquee') === '1' ? { connexionDelaiMs: 300 } : {}),
+        ...(sessionStorage.getItem('test_connexion_bloquee') === '1' || sessionStorage.getItem('test_connexion_lente_ms') ? { connexionDelaiMs: 300 } : {}),
       };
     },
     { injectedSessionId: sessionId, injectedSnapshot: snapshot }

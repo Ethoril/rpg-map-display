@@ -530,3 +530,50 @@ test('vrai SDK : variantes, ambiance, superposition, toits et empilement survive
     for (const context of contexts) await context.close();
   }
 });
+
+// Recette du 25/12/2026, A10/A11 — les deux chemins à départager avec le vrai SDK. Session neuve, le
+// MJ a sa partie dans la copie de son poste (jouée hors ligne), les joueurs sont déjà là.
+test('vrai SDK : session vide sur le serveur, la partie locale du MJ arrive chez les joueurs', async ({ browser }) => {
+  test.skip(!process.env.FIRESTORE_EMULATOR_HOST || !process.env.FIREBASE_DATABASE_EMULATOR_HOST, 'Émulateurs Firebase requis');
+  const sid = `recettevide${Date.now()}`;
+  const level = createLevel({ id: 'a', pxPerCell: 100, widthCells: 10, heightCells: 8 });
+  const token = createToken({ id: 'hero', levelId: 'a', kind: 'pc', cell: { a: 2, b: 2 } });
+  const campaign = createCampaign({ campaignId: sid, levels: [level], tokens: [token] });
+  const pions = (/** @type {import('@playwright/test').Page} */ page) => page.evaluate(async () =>
+    ((await import('../js/state/store.js')).getCampaign()?.tokens ?? []).map((t) => t.id).join());
+  /** @type {import('@playwright/test').BrowserContext[]} */
+  const contexts = [];
+  try {
+    const player = await openEmulatedPage(browser, sid, contexts, 'players');
+    const gm = await openEmulatedPage(browser, sid, contexts, 'gm');
+    await gm.evaluate(({ id, data }) => localStorage.setItem(`rpg_campaign_${id}`, JSON.stringify(data)), { id: sid, data: campaign });
+    await gm.reload();
+    await waitForApp(gm);
+    await expect.poll(() => pions(gm)).toBe('hero');
+    await expect.poll(() => pions(player), { timeout: 8000 }).toBe('hero');
+
+    // Coupure sans quitter la page : le SDK garde l'événement et l'envoie au retour du réseau.
+    await gm.evaluate(async () => {
+      const database = await import('firebase/database');
+      const transport = /** @type {any} */ (window).__RPG_APP__.transport.real;
+      database.goOffline(transport._db);
+    });
+    await expect(gm.locator('#network-status-gm')).toHaveAttribute('data-status', 'offline', { timeout: 5000 });
+    await gm.evaluate(async () => {
+      const store = await import('../js/state/store.js');
+      const { createToken: creer } = await import('../js/core/schema.js');
+      const token = creer({ id: 'pose-hors-ligne', levelId: 'a', kind: 'pc', cell: { a: 5, b: 5 } });
+      store.addToken(token);
+      /** @type {any} */ (window).__RPG_APP__.transport.publish({ type: 'token.add', payload: { token }, at: Date.now(), by: 'gm' });
+    });
+    await gm.waitForTimeout(1000);
+    expect(await pions(player)).toBe('hero');
+    await gm.evaluate(async () => {
+      const database = await import('firebase/database');
+      database.goOnline(/** @type {any} */ (window).__RPG_APP__.transport.real._db);
+    });
+    await expect.poll(() => pions(player), { timeout: 15000 }).toBe('hero,pose-hors-ligne');
+  } finally {
+    for (const context of contexts) await context.close();
+  }
+});

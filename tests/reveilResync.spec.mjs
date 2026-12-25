@@ -1,4 +1,5 @@
 // @ts-check
+import { readFileSync } from 'node:fs';
 import { test, expect } from '@playwright/test';
 import { installBrowserTransport, waitForApp, waitForPlayerVision } from './browserTestTransport.mjs';
 
@@ -566,4 +567,271 @@ test('A8 (tablette) : la relecture écartée est retentée seule et rattrape l�
   await player.evaluate(() => /** @type {any} */ (window).__relacherReprise());
   await expect.poll(() => caseDuPion(player), { timeout: 8000 }).toBe('8,3');
   await context.close();
+});
+
+// ── Recette du 25/12/2026 : A10, A11, B1 ──────────────────────────────────────────────────────
+//
+// Des pions posés hors ligne restaient absents chez les joueurs après la reconnexion. La consigne
+// « pousser mon état » n'était écrite qu'au rechargement automatique : quitter la page (lien
+// « Attributions », F5) ou redémarrer une seconde fois hors ligne la perdait.
+
+/** Contexte à une page MJ, copie locale S0, démarrage hors ligne ; `partage` = état du serveur. */
+async function ouvrirMjHorsLigne(/** @type {import('@playwright/test').Browser} */ browser, /** @type {string} */ sessionId, /** @type {any} */ partage) {
+  const context = await browser.newContext();
+  const gm = await context.newPage();
+  await gm.addInitScript(([sid, local]) => {
+    if (sessionStorage.getItem('test_c4_init')) return;
+    sessionStorage.setItem('test_c4_init', '1');
+    sessionStorage.setItem('test_connexion_bloquee', '1');
+    localStorage.setItem(`rpg_campaign_${sid}`, JSON.stringify(local));
+  }, /** @type {const} */ ([sessionId, S0.campaign]));
+  await installBrowserTransport(gm, sessionId, partage);
+  await gm.goto(`/gm.html?session=${sessionId}`);
+  await waitForApp(gm);
+  await expect(gm.locator('#network-status-gm')).toContainText('Hors ligne');
+  return { context, gm };
+}
+
+const deplacer = (/** @type {import('@playwright/test').Page} */ page, /** @type {{a: number, b: number}} */ cell) =>
+  page.evaluate(async (c) => { (await import('../js/state/store.js')).moveTokenToCell('pc-1', c); }, cell);
+
+const scenePubliee = (/** @type {import('@playwright/test').Page} */ page) => page.evaluate(() =>
+  /** @type {any} */ (window).__RPG_TEST_WIRE__.published
+    .find((/** @type {any} */ e) => e.type === 'scene.load')?.payload.campaign.tokens[0]?.cell ?? null);
+
+const caseSauvee = (/** @type {import('@playwright/test').Page} */ page) => page.evaluate(() => {
+  const brut = /** @type {any} */ (window).__RPG_TEST_WIRE__.savedSnapshot;
+  return brut ? JSON.parse(brut).campaign.tokens[0]?.cell ?? null : null;
+});
+
+test('Recette A10 : quitter la table hors ligne puis y revenir en ligne partage ce que le MJ a joué', async ({ browser }) => {
+  const sessionId = 'recette-attributions';
+  const { context, gm } = await ouvrirMjHorsLigne(browser, sessionId, S1);
+  await deplacer(gm, { a: 7, b: 7 });
+  await gm.goto('/attributions.html');
+  await gm.evaluate(() => sessionStorage.removeItem('test_connexion_bloquee'));
+  await gm.goto(`/gm.html?session=${sessionId}`);
+  await waitForApp(gm);
+  expect(await caseDuPion(gm), 'le coup du MJ n’est pas défait').toBe('7,7');
+  expect(await scenePubliee(gm), 'la table reçoit l’état du MJ').toEqual({ a: 7, b: 7 });
+  await expect.poll(() => caseSauvee(gm), { timeout: 5000 }).toEqual({ a: 7, b: 7 });
+
+  // Une fois partagé, c'est fini : le F5 suivant relit l'état commun, comme d'habitude.
+  await gm.reload();
+  await waitForApp(gm);
+  expect(await caseDuPion(gm)).toBe('5,5');
+  expect(await scenePubliee(gm)).toBeNull();
+  await context.close();
+});
+
+test('Recette A10 : un second démarrage hors ligne n’oublie pas ce que le MJ a joué au premier', async ({ browser }) => {
+  const sessionId = 'recette-second-demarrage';
+  const { context, gm } = await ouvrirMjHorsLigne(browser, sessionId, S1);
+  await deplacer(gm, { a: 7, b: 7 });
+  await gm.reload();
+  await waitForApp(gm);
+  await expect(gm.locator('#network-status-gm')).toContainText('Hors ligne');
+  const rechargement = gm.waitForEvent('load');
+  await gm.evaluate(() => /** @type {any} */ (window).__RPG_TEST_WIRE__.debloquer());
+  await rechargement;
+  await waitForApp(gm);
+  expect(await caseDuPion(gm)).toBe('7,7');
+  expect(await scenePubliee(gm)).toEqual({ a: 7, b: 7 });
+  await context.close();
+});
+
+test('Recette A10 : une coupure en cours de partie, puis la page quittée, ne perd rien', async ({ browser }) => {
+  const sessionId = 'recette-coupure';
+  const context = await browser.newContext();
+  const gm = await context.newPage();
+  await installBrowserTransport(gm, sessionId, S0);
+  await gm.goto(`/gm.html?session=${sessionId}`);
+  await waitForApp(gm);
+  await gm.evaluate(() => /** @type {any} */ (window).__RPG_TEST_WIRE__.setConnected(false));
+  await deplacer(gm, { a: 7, b: 7 });
+  await gm.waitForTimeout(600); // la sauvegarde partie pendant la coupure ne vaut pas partage
+  await gm.goto('/attributions.html');
+  await gm.goto(`/gm.html?session=${sessionId}`);
+  await waitForApp(gm);
+  expect(await caseDuPion(gm)).toBe('7,7');
+  expect(await scenePubliee(gm)).toEqual({ a: 7, b: 7 });
+  await context.close();
+});
+
+test('Recette A10 : la coupure finie sans quitter la page, l’état est sauvé et le F5 relit l’état commun', async ({ browser }) => {
+  const sessionId = 'recette-coupure-finie';
+  const context = await browser.newContext();
+  const gm = await context.newPage();
+  await installBrowserTransport(gm, sessionId, S0);
+  await gm.goto(`/gm.html?session=${sessionId}`);
+  await waitForApp(gm);
+  await gm.evaluate(() => /** @type {any} */ (window).__RPG_TEST_WIRE__.setConnected(false));
+  await deplacer(gm, { a: 7, b: 7 });
+  await gm.waitForTimeout(600);
+  await gm.evaluate(() => {
+    const wire = /** @type {any} */ (window).__RPG_TEST_WIRE__;
+    wire.savedSnapshot = null;
+    wire.setConnected(true);
+  });
+  await expect.poll(() => caseSauvee(gm), { timeout: 5000 }).toEqual({ a: 7, b: 7 });
+  await gm.waitForTimeout(100);
+  await gm.reload();
+  await waitForApp(gm);
+  expect(await scenePubliee(gm), 'plus rien à pousser').toBeNull();
+  await context.close();
+});
+
+// Le cas exact de la recette : session neuve, donc AUCUN état partagé. Le transport rend alors la
+// copie locale, et le MJ se croyait en ligne avec des pions que personne d'autre n'avait.
+test('Recette A11 : session encore vide sur le serveur, la partie locale du MJ arrive chez les joueurs', async ({ browser }) => {
+  const sessionId = 'recette-session-vide';
+  const contexteJoueurs = await browser.newContext();
+  const contexteMj = contexteJoueurs; // même canal de test entre les deux pages
+  const player = await contexteJoueurs.newPage();
+  const sansPion = structuredClone(S0);
+  sansPion.campaign.tokens = [];
+  await installBrowserTransport(player, sessionId, sansPion);
+  await player.goto(`/player.html?session=${sessionId}`);
+  await waitForApp(player);
+  const gm = await contexteMj.newPage();
+  await installBrowserTransport(gm, sessionId, { ...S1, etatPartageAbsent: true });
+  await gm.goto(`/gm.html?session=${sessionId}`);
+  await waitForApp(gm);
+  await expect.poll(() => caseDuPion(player), { timeout: 5000 }).toBe('5,5');
+  await expect.poll(() => caseSauvee(gm), { timeout: 5000 }).toEqual({ a: 5, b: 5 });
+  await contexteJoueurs.close();
+});
+
+// A6 : une connexion régulièrement plus lente que l'échéance rechargeait la page sans fin.
+for (const vue of /** @type {const} */ (['gm', 'player'])) {
+  test(`Recette A6 (${vue}) : une connexion lente aboutit au lieu de recharger la page en boucle`, async ({ browser }) => {
+    const sessionId = `recette-lente-${vue}`;
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    await page.addInitScript(() => {
+      sessionStorage.setItem('test_connexion_lente_ms', '500');
+      sessionStorage.setItem('test_chargements', String(Number(sessionStorage.getItem('test_chargements') ?? 0) + 1));
+    });
+    await installBrowserTransport(page, sessionId, S1);
+    await page.goto(`/${vue}.html?session=${sessionId}`);
+    // Le bandeau « hors ligne » ne dure que 200 ms ici : on compte les chargements au lieu de le
+    // guetter. Un sondage qui tombe pendant le rechargement perd son contexte : « pas encore ».
+    const chargements = () => page.evaluate(() => /** @type {any} */ (window).__RPG_APP__?.transport
+      ? Number(sessionStorage.getItem('test_chargements')) : null).catch(() => null);
+    await expect.poll(chargements, { timeout: 8000, message: 'la page finit en ligne, après un seul rechargement' }).toBe(2);
+    await expect(page.locator(`#network-status-${vue === 'gm' ? 'gm' : 'players'}`)).toHaveAttribute('data-status', 'connected');
+    await context.close();
+  });
+}
+
+// A6 : tant que Google attend une connexion, ce n'est pas le réseau qui manque.
+test('Recette A6 : l’échéance passée pendant l’attente de Google ne se dit pas « hors ligne »', async ({ page }) => {
+  await page.goto('/attributions.html');
+  const textes = await page.evaluate(async () => {
+    const { createNetworkStatus } = await import('../js/app/session.js');
+    const statut = createNetworkStatus('gm', 'x');
+    statut.update('auth');
+    statut.update('offline');
+    const attente = statut.element.textContent;
+    statut.update('connecting');
+    statut.update('offline');
+    return [attente, statut.element.textContent];
+  });
+  expect(textes[0]).toContain('Connexion Google requise');
+  expect(textes[1]).toContain('Hors ligne');
+});
+
+test('Recette A10 : le lien « Attributions » ne fait pas quitter la table', async ({ browser }) => {
+  const context = await browser.newContext();
+  const gm = await context.newPage();
+  await installBrowserTransport(gm, 'recette-lien', S0);
+  await gm.goto('/gm.html?session=recette-lien');
+  await waitForApp(gm);
+  const nouvelOnglet = context.waitForEvent('page', { timeout: 5000 });
+  await gm.locator('.gm-panel-attributions').evaluate((lien) => /** @type {HTMLElement} */ (lien).click());
+  await expect(await nouvelOnglet).toHaveURL(/attributions\.html/);
+  await expect(gm).toHaveURL(/gm\.html/);
+  await context.close();
+});
+
+test('Recette A10 : connexion refusée, puis page rechargée en ligne — le coup du MJ est partagé', async ({ browser }) => {
+  const sessionId = 'recette-refusee';
+  const context = await browser.newContext();
+  const gm = await context.newPage();
+  await gm.addInitScript(([sid, local]) => {
+    if (sessionStorage.getItem('test_c4_init')) return;
+    sessionStorage.setItem('test_c4_init', '1');
+    sessionStorage.setItem('test_connexion_refusee', '1');
+    localStorage.setItem(`rpg_campaign_${sid}`, JSON.stringify(local));
+  }, /** @type {const} */ ([sessionId, S0.campaign]));
+  await installBrowserTransport(gm, sessionId, S1);
+  await gm.goto(`/gm.html?session=${sessionId}`);
+  await waitForApp(gm);
+  await deplacer(gm, { a: 7, b: 7 });
+  await gm.evaluate(() => sessionStorage.removeItem('test_connexion_refusee'));
+  await gm.reload();
+  await waitForApp(gm);
+  expect(await caseDuPion(gm)).toBe('7,7');
+  expect(await scenePubliee(gm)).toEqual({ a: 7, b: 7 });
+  await context.close();
+});
+
+test('Recette A10 : une sauvegarde partie avant la coupure et acquittée après ne vaut pas partage', async ({ browser }) => {
+  const sessionId = 'recette-acquittement';
+  const context = await browser.newContext();
+  const gm = await context.newPage();
+  await installBrowserTransport(gm, sessionId, S0);
+  await gm.goto(`/gm.html?session=${sessionId}`);
+  await waitForApp(gm);
+  await gm.evaluate(() => { /** @type {any} */ (window).__RPG_TEST_WIRE__.retenirSauvegarde = true; });
+  await deplacer(gm, { a: 3, b: 3 });
+  await expect.poll(() => gm.evaluate(() => typeof /** @type {any} */ (window).__RPG_TEST_WIRE__.acquitterSauvegarde)).toBe('function');
+  await gm.evaluate(() => /** @type {any} */ (window).__RPG_TEST_WIRE__.setConnected(false));
+  await deplacer(gm, { a: 7, b: 7 });
+  await gm.evaluate(() => {
+    const wire = /** @type {any} */ (window).__RPG_TEST_WIRE__;
+    wire.setConnected(true);
+    wire.acquitterSauvegarde(); // l'ancienne ; la suivante reste retenue
+  });
+  await gm.waitForTimeout(100);
+  await gm.reload();
+  await waitForApp(gm);
+  expect(await caseDuPion(gm)).toBe('7,7');
+  expect(await scenePubliee(gm)).toEqual({ a: 7, b: 7 });
+  await context.close();
+});
+
+// Le vrai `FirebaseTransport.snapshot()`, SDK remplacé par des bouchons : seule une lecture RÉUSSIE
+// d'un document inexistant dit « personne n'a cette partie ». Une panne ne le dit jamais, sinon la
+// copie locale, peut-être périmée, écraserait l'état commun.
+test('Recette A11 : « absent du serveur » se distingue d’une lecture en échec', async ({ page }) => {
+  const source = readFileSync(new URL('../js/transport/FirebaseTransport.js', import.meta.url), 'utf8');
+  await page.route('https://www.gstatic.com/firebasejs/**', (route) => {
+    const module = /firebase-([a-z]+)\.js/.exec(route.request().url())?.[1];
+    const bloc = new RegExp(`import \\{([^}]*)\\} from 'firebase/${module}'`).exec(source)?.[1] ?? '';
+    const noms = bloc.split(',').map((nom) => nom.trim().split(' as ')[0]).filter(Boolean);
+    return route.fulfill({
+      contentType: 'text/javascript',
+      headers: { 'access-control-allow-origin': '*' },
+      body: noms.map((nom) => nom === 'getDocFromServer'
+        ? `export const ${nom} = (...a) => window.__lireDocument(...a);`
+        : /^[A-Z]/.test(nom) ? `export class ${nom} {}` : `export const ${nom} = () => ({});`).join('\n'),
+    });
+  });
+  await page.goto('/gm.html?session=bouchon');
+  const lus = await page.evaluate(async (campagne) => {
+    const { FirebaseTransport } = await import('../js/transport/FirebaseTransport.js');
+    localStorage.setItem('rpg_campaign_vide', JSON.stringify(campagne));
+    const lire = async (/** @type {() => Promise<any>} */ document) => {
+      /** @type {any} */ (window).__lireDocument = document;
+      const t = /** @type {any} */ (new FirebaseTransport({ apiKey: 'x', authDomain: 'x', databaseURL: 'x', projectId: 'x', appId: 'x' }));
+      t.onError(() => {});
+      t._sessionId = 'vide';
+      t._firestore = {};
+      const etat = await t.snapshot();
+      return { pions: etat.campaign?.tokens.length, absent: etat.etatPartageAbsent === true };
+    };
+    return [await lire(async () => ({ exists: () => false })), await lire(async () => { throw new Error('unavailable'); })];
+  }, S0.campaign);
+  expect(lus).toEqual([{ pions: 1, absent: true }, { pions: 1, absent: false }]);
 });

@@ -98,6 +98,9 @@ export function createNetworkStatus(role, sessionId = '') {
     element,
     diagnostics,
     update(status, detail) {
+      // L'échéance de démarrage peut passer pendant que Google attend une connexion : ce n'est pas
+      // le réseau qui manque, et « Reconnexion en cours » ferait attendre au lieu de cliquer.
+      if (status === 'offline' && element.dataset.status === 'auth') return;
       if (status === 'error') diagnostics.capture(detail);
       const messages = {
         local: 'Mode local — Firebase non configuré',
@@ -290,11 +293,65 @@ export const RESYNC_DEADLINE_MS = 10_000;
 export const CONNEXION_DEADLINE_MS = 10_000;
 
 /**
- * Clé \`sessionStorage\` posée juste avant le rechargement qui suit une connexion tardive. Sa valeur
- * dit au démarrage suivant s'il doit relire l'état partagé (\`relire\`) ou, côté MJ qui a modifié la
- * partie hors ligne, pousser son état local (\`pousser\`).
+ * Drapeau `sessionStorage` « ce MJ a modifié la partie hors ligne, la table ne l'a pas » (D-10 :
+ * il fait autorité et POUSSE son état au prochain démarrage en ligne). Une clé par session de jeu.
+ *
+ * ⛔ Recette du 25/12/2026, A10 : levé dès la modification, baissé seulement après une sauvegarde
+ * partagée. Posé au rechargement et consommé à la lecture, il se perdait quand le MJ quittait la
+ * page ou redémarrait une seconde fois hors ligne : ses pions restaient absents chez les joueurs.
+ *
+ * @param {string} sessionId
  */
-export const CLE_REPRISE_HORS_LIGNE = 'rpg_reprise_hors_ligne';
+const cleNonPartage = (sessionId) => `rpg_reprise_hors_ligne_${sessionId}`;
+
+/** @param {string} sessionId @returns {boolean} */
+export function lireNonPartage(sessionId) {
+  try {
+    return sessionStorage.getItem(cleNonPartage(sessionId)) === 'pousser';
+  } catch {
+    return false; // Sans sessionStorage, le démarrage relit l'état partagé : le cas prudent.
+  }
+}
+
+/** @param {string} sessionId @param {boolean} nonPartage */
+export function noterNonPartage(sessionId, nonPartage) {
+  try {
+    if (nonPartage) sessionStorage.setItem(cleNonPartage(sessionId), 'pousser');
+    else sessionStorage.removeItem(cleNonPartage(sessionId));
+  } catch {
+    // Voir `lireNonPartage`.
+  }
+}
+
+const CLE_CONNEXION_TARDIVE = 'rpg_connexion_tardive';
+
+/** Recharge la page parce que la connexion a abouti APRÈS l'échéance. */
+export function rechargerApresConnexionTardive() {
+  try {
+    sessionStorage.setItem(CLE_CONNEXION_TARDIVE, '1');
+  } catch {
+    // Le démarrage suivant gardera l'échéance ordinaire.
+  }
+  location.reload();
+}
+
+/**
+ * Échéance de ce démarrage, triplée juste après une connexion tardive : une liaison régulièrement
+ * un peu plus lente que l'échéance rechargeait sinon la page sans fin, toujours « hors ligne »
+ * (recette du 25/12/2026, A6).
+ *
+ * @param {number} [deadlineMs]
+ * @returns {number}
+ */
+export function echeanceDeConnexion(deadlineMs = CONNEXION_DEADLINE_MS) {
+  try {
+    if (sessionStorage.getItem(CLE_CONNEXION_TARDIVE) === null) return deadlineMs;
+    sessionStorage.removeItem(CLE_CONNEXION_TARDIVE);
+    return deadlineMs * 3;
+  } catch {
+    return deadlineMs;
+  }
+}
 
 /**
  * Résolveur d'URL d'une page, MJ ou joueurs (QUESTIONS-EN-ATTENTE I-6, lot L3).
