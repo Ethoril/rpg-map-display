@@ -1818,6 +1818,7 @@ export class FirebaseTransport {
     this._snapshotPromise = (async () => {
       let etat = {};
       let remoteReadSucceeded = !this._firestore;
+      let documentAbsent = false;
       if (this._firestore) {
         try {
           const docRef = doc(this._firestore, 'campaigns', sessionId);
@@ -1830,6 +1831,8 @@ export class FirebaseTransport {
               // Compatibilité v2 : la migration ne réécrit jamais un parent v2 à la lecture.
               etat = decodeSnapshotFromFirestore(parent);
             }
+          } else {
+            documentAbsent = true;
           }
           remoteReadSucceeded = true;
         } catch (err) {
@@ -1853,6 +1856,9 @@ export class FirebaseTransport {
                 campaign: campObj,
                 activeLevelId: sessObj.activeLevelId,
                 selectedTokenId: sessObj.selectedTokenId,
+                // Lecture réussie, document inexistant : cette copie n'est partagée avec personne.
+                // Une lecture en échec ne dit rien de tel.
+                ...(documentAbsent ? { etatPartageAbsent: true } : {}),
               };
             }
           }

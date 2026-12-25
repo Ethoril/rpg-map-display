@@ -59,8 +59,10 @@ import {
   withDeadline,
   attendreConnexion,
   createSnapshotSaver,
-  CONNEXION_DEADLINE_MS,
-  CLE_REPRISE_HORS_LIGNE,
+  echeanceDeConnexion,
+  lireNonPartage,
+  noterNonPartage,
+  rechargerApresConnexionTardive,
   creerResolveurDePage,
   createResumeRetry,
 } from './session.js';
@@ -1562,18 +1564,21 @@ export async function bootstrapGMApp(options = {}) {
   // en ligne — recâbler à chaud le transport dans les dizaines de fermetures qui le capturent
   // serait bien plus risqué. Caméra et étage sont mémorisés localement : rien ne bouge.
   // ⛔ Si le MJ a modifié la partie entre-temps, il fait autorité : au redémarrage, il POUSSE son
-  // état local au lieu de relire l'état partagé (voir `reprise` plus bas).
-  /** Campagne chargée hors ligne, pour savoir au retour du réseau si le MJ l'a modifiée. */
+  // état local au lieu de relire l'état partagé (voir `pousserEtatLocal` plus bas).
+  /**
+   * Campagne telle qu'elle était au début de la période hors ligne (démarrage local ou coupure en
+   * cours de partie) ; `null` en ligne. Y comparer dit si le MJ a modifié la partie depuis.
+   */
   let campagneHorsLigne = /** @type {string|null} */ (null);
-  /** Le réseau revient après un démarrage local : on redémarre en ligne, consigne posée. */
+  /** Lève le drapeau dès la première modification hors ligne : la page peut être quittée ensuite. */
+  const noterModificationHorsLigne = () => {
+    if (campagneHorsLigne === null || lireNonPartage(sessionId)) return;
+    if (JSON.stringify(store.getCampaign()) !== campagneHorsLigne) noterNonPartage(sessionId, true);
+  };
+  /** Le réseau revient après un démarrage local : on redémarre en ligne, drapeau à jour. */
   const repartirEnLigne = () => {
-    const modifiee = campagneHorsLigne !== null && JSON.stringify(store.getCampaign()) !== campagneHorsLigne;
-    try {
-      sessionStorage.setItem(CLE_REPRISE_HORS_LIGNE, modifiee ? 'pousser' : 'relire');
-    } catch {
-      // Sans sessionStorage, le redémarrage relit l'état partagé : le cas prudent.
-    }
-    location.reload();
+    noterModificationHorsLigne();
+    rechargerApresConnexionTardive();
   };
   const tentative = connectSession({
     injectedTransport: options.transport || null,
@@ -1585,7 +1590,11 @@ export async function bootstrapGMApp(options = {}) {
     // A13 : SDK injoignable au démarrage puis CDN revenu — même reprise qu'une connexion tardive.
     onSdkRetabli: repartirEnLigne,
   });
-  const connexion = await attendreConnexion(tentative, options.connexionDelaiMs ?? CONNEXION_DEADLINE_MS);
+  let connexionRefusee = false;
+  tentative.catch(() => {
+    connexionRefusee = true;
+  });
+  const connexion = await attendreConnexion(tentative, echeanceDeConnexion(options.connexionDelaiMs));
   transport = connexion.transport;
   signalerTransport(transport);
   movePlanning.setTransport(transport);
@@ -1598,14 +1607,8 @@ export async function bootstrapGMApp(options = {}) {
       () => {}
     );
   }
-  /** Consigne laissée par un démarrage hors ligne qui a retrouvé le réseau, lue une seule fois. */
-  let reprise = /** @type {string|null} */ (null);
-  try {
-    reprise = sessionStorage.getItem(CLE_REPRISE_HORS_LIGNE);
-    sessionStorage.removeItem(CLE_REPRISE_HORS_LIGNE);
-  } catch {
-    reprise = null;
-  }
+  /** Vrai si l'état local doit être poussé à la table au lieu de relire l'état partagé. */
+  let pousserEtatLocal = lireNonPartage(sessionId);
 
   networkStatus.bindTransport(transport);
 
@@ -1623,8 +1626,11 @@ export async function bootstrapGMApp(options = {}) {
   let reportMove = (/** @type {string} */ _tokenId, /** @type {import('../core/types.js').Cell[]} */ _path) => {};
   /** Pose `map.turnReset` quand le mouvement du tour d'un pion lié est annulé ; câblé avec la liaison. */
   let reportTurnReset = (/** @type {string} */ _tokenId) => {};
+  /** La sauvegarde en vol a-t-elle été capturée en ligne ? Seule celle-là vaut partage. */
+  let captureEnLigne = false;
   const snapshotSaver = createSnapshotSaver({
     capture: () => {
+      captureEnLigne = campagneHorsLigne === null;
       // Une campagne pas encore chargée ne s'écrit jamais : elle écraserait la vraie.
       if (!store.getCampaign()) return null;
       const snapshot = { ...createSnapshotPayload(), eventCursor: transportExtended.getSnapshotEventCursor?.() };
@@ -1634,6 +1640,7 @@ export async function bootstrapGMApp(options = {}) {
     },
     save: async (snapshot) => {
       await transportExtended.saveSnapshot(snapshot);
+      if (captureEnLigne && campagneHorsLigne === null) noterNonPartage(sessionId, false);
       networkStatus.diagnostics.recovered('firestore', 'Sauvegarde');
     },
     onError: (error) => {
@@ -1646,6 +1653,18 @@ export async function bootstrapGMApp(options = {}) {
     if (!transportExtended?.saveSnapshot || applyingRemote) return;
     snapshotSaver.schedule();
   }
+
+  // Coupure en cours de partie. Le SDK garde les événements en mémoire et les envoie au retour du
+  // réseau, mais la page quittée entre-temps les perd : le drapeau, lui, reste. Au retour, la
+  // sauvegarde refusée pendant la coupure repart sans attendre le prochain coup du MJ.
+  transport?.onConnectivity?.((connected) => {
+    if (!connected) {
+      campagneHorsLigne ??= JSON.stringify(store.getCampaign());
+      return;
+    }
+    campagneHorsLigne = null;
+    if (lireNonPartage(sessionId)) scheduleSnapshot();
+  });
 
   // Toute mutation du store est une occasion, pour l'autorité de vision, de constater
   // qu'elle a changé — déplacement de pion venu du réseau compris. C'est ce qui rend la
@@ -1726,7 +1745,10 @@ export async function bootstrapGMApp(options = {}) {
     requestRender();
     // Un masque de session n'est pas dans l'instantané : rien à réécrire dans Firestore (C2).
     if (!change?.session) {
-      if (!applyingRemote) generationCampagne += 1;
+      if (!applyingRemote) {
+        generationCampagne += 1;
+        noterModificationHorsLigne();
+      }
       scheduleSnapshot();
     }
   });
@@ -1968,12 +1990,15 @@ export async function bootstrapGMApp(options = {}) {
       const snapshot = /** @type {any} */ (await transport.snapshot());
       applyingRemote = true;
       try {
-        if (reprise === 'pousser') {
+        if (pousserEtatLocal) {
           // Le MJ a modifié la partie hors ligne : son état local fait autorité. Il l'écrit, et le
           // publie en `scene.load` — instantané absolu, rejouable — pour que la table le suive.
           store.loadFromLocalStorage(sessionId);
         } else if (snapshot && (snapshot.campaign || snapshot.levels)) {
           store.restoreFromSnapshot(snapshot, { sessionId, activeLevelId: etageMemorise ?? undefined });
+          // Le serveur n'a encore rien pour cette session : ce qu'on vient de lire est la copie de
+          // ce poste, que personne d'autre n'a (recette du 25/12/2026, A11).
+          if (snapshot.etatPartageAbsent) pousserEtatLocal = true;
         } else {
           store.loadFromLocalStorage(sessionId);
           const persistenceError = store.getLastPersistenceError();
@@ -1986,7 +2011,7 @@ export async function bootstrapGMApp(options = {}) {
       networkStatus.update('error', error);
       store.loadFromLocalStorage(sessionId);
     }
-    if (reprise === 'pousser' && store.getCampaign()) {
+    if (pousserEtatLocal && store.getCampaign()) {
       scheduleSnapshot();
       transport.publish({ type: 'scene.load', payload: createSnapshotPayload(), at: Date.now(), by: 'gm' });
     }
@@ -1994,7 +2019,9 @@ export async function bootstrapGMApp(options = {}) {
     store.loadFromLocalStorage(sessionId);
     const persistenceError = store.getLastPersistenceError();
     if (persistenceError) networkStatus.update('error', persistenceError);
-    if (connexion.delaiDepasse) campagneHorsLigne = JSON.stringify(store.getCampaign());
+    // Échéance passée ou connexion refusée : la partie locale peut diverger de l'état partagé. En
+    // mode local (Firebase non configuré), il n'y a rien à partager.
+    if (connexion.delaiDepasse || connexionRefusee) campagneHorsLigne = JSON.stringify(store.getCampaign());
   }
 
   // Liaison outil MJ Warhammer (docs/CONTRAT-LIAISON-OUTIL-MJ.md) : onglet du même navigateur,

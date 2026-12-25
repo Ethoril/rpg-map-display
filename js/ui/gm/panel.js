@@ -600,7 +600,7 @@ export function createGMPanel(container, options = {}) {
 
     <!-- Pied de panneau : Affichage de la version -->
     <div class="gm-panel-footer"></div>
-    <a class="gm-panel-attributions" href="./attributions.html">Attributions</a>
+    <a class="gm-panel-attributions" href="./attributions.html" target="_blank" rel="noopener">Attributions</a>
   `;
 
   // Après le gabarit du conteneur, qui les aurait effacées : voir zone().

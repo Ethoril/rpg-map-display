@@ -245,6 +245,9 @@ export async function installBrowserTransport(page, sessionId, snapshot) {
               };
             });
           }
+          // Connexion toujours LENTE (recette du 25/12, A6) : elle aboutit, mais après l'échéance.
+          const lenteur = Number(sessionStorage.getItem('test_connexion_lente_ms') ?? 0);
+          if (lenteur > 0) await new Promise((ok) => setTimeout(ok, lenteur));
           this.channel = new BroadcastChannel(`rpg-test-${connectedSessionId}`);
           this.sessionId = connectedSessionId;
           // Canal distinct du flux d'événements : le nœud d'état n'est PAS un événement, et il ne
@@ -429,7 +432,7 @@ export async function installBrowserTransport(page, sessionId, snapshot) {
         sessionId: injectedSessionId,
         transport: new BrowserTestTransport(),
         // Échéance de connexion raccourcie quand un test simule le hors ligne (C4).
-        ...(sessionStorage.getItem('test_connexion_bloquee') === '1' ? { connexionDelaiMs: 300 } : {}),
+        ...(sessionStorage.getItem('test_connexion_bloquee') === '1' || sessionStorage.getItem('test_connexion_lente_ms') ? { connexionDelaiMs: 300 } : {}),
       };
     },
     { injectedSessionId: sessionId, injectedSnapshot: snapshot }

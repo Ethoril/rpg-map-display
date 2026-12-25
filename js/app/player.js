@@ -47,7 +47,8 @@ import {
   withDeadline,
   attendreConnexion,
   createSnapshotSaver,
-  CONNEXION_DEADLINE_MS,
+  echeanceDeConnexion,
+  rechargerApresConnexionTardive,
   creerResolveurDePage,
   createResumeRetry,
 } from './session.js';
@@ -1153,7 +1154,7 @@ export async function bootstrapPlayerApp(options = {}) {
     loginHost: document.body,
     onStatus: networkStatus.update,
   });
-  const connexion = await attendreConnexion(tentative, options.connexionDelaiMs ?? CONNEXION_DEADLINE_MS);
+  const connexion = await attendreConnexion(tentative, echeanceDeConnexion(options.connexionDelaiMs));
   transport = connexion.transport;
   signalerTransport(transport);
   movePlanning.setTransport(transport);
@@ -1162,7 +1163,7 @@ export async function bootstrapPlayerApp(options = {}) {
     networkStatus.update('offline');
     tentative.then(
       (tardif) => {
-        if (tardif) location.reload();
+        if (tardif) rechargerApresConnexionTardive();
       },
       () => {}
     );
