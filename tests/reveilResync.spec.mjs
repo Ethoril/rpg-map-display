@@ -708,14 +708,18 @@ for (const vue of /** @type {const} */ (['gm', 'player'])) {
     const sessionId = `recette-lente-${vue}`;
     const context = await browser.newContext();
     const page = await context.newPage();
-    await page.addInitScript(() => sessionStorage.setItem('test_connexion_lente_ms', '500'));
+    await page.addInitScript(() => {
+      sessionStorage.setItem('test_connexion_lente_ms', '500');
+      sessionStorage.setItem('test_chargements', String(Number(sessionStorage.getItem('test_chargements') ?? 0) + 1));
+    });
     await installBrowserTransport(page, sessionId, S1);
     await page.goto(`/${vue}.html?session=${sessionId}`);
-    const badge = page.locator(`#network-status-${vue === 'gm' ? 'gm' : 'players'}`);
-    await expect(badge).toHaveAttribute('data-status', 'offline');
-    await page.waitForEvent('load');
-    await waitForApp(page);
-    await expect(badge).toHaveAttribute('data-status', 'connected');
+    // Le bandeau « hors ligne » ne dure que 200 ms ici : on compte les chargements au lieu de le
+    // guetter. Un sondage qui tombe pendant le rechargement perd son contexte : « pas encore ».
+    const chargements = () => page.evaluate(() => /** @type {any} */ (window).__RPG_APP__?.transport
+      ? Number(sessionStorage.getItem('test_chargements')) : null).catch(() => null);
+    await expect.poll(chargements, { timeout: 8000, message: 'la page finit en ligne, après un seul rechargement' }).toBe(2);
+    await expect(page.locator(`#network-status-${vue === 'gm' ? 'gm' : 'players'}`)).toHaveAttribute('data-status', 'connected');
     await context.close();
   });
 }
