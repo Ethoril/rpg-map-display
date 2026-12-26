@@ -5,8 +5,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ArcaneLayer } from '../js/render/layers/arcane.js';
+import { BREATHS } from '../js/render/layers/arcaneArms.js';
+import { GODS } from '../js/render/layers/arcaneMagic.js';
 import { TokensLayer, TOKEN_MOVE_STEP_MS, PLAYER_DAMAGE_MS, playerMoveStepMs } from '../js/render/layers/tokens.js';
 import { createLevel, createToken } from '../js/core/schema.js';
+import { EFFETS_COMMUNS } from '../js/core/effets-communs.js';
 import { FOG_MASK_PX_PER_CELL } from '../js/core/constants.js';
 import { gridFor } from '../js/grid/index.js';
 
@@ -444,9 +447,8 @@ test('une porte s’ouvre à l’écran seulement si la table en voyait un côt�
 
 // ── Sorts (contrat §9.4) ───────────────────────────────────────────────────────────────────────
 
-const DOMAINES = ['petty', 'fire', 'heavens', 'metal', 'beasts', 'life', 'light', 'death', 'shadow', 'high', 'sea', 'elven', 'witchcraft', 'hedgecraft',
-  'necromancy', 'daemonology', 'nurgle', 'slaanesh', 'tzeentch', 'waaagh', 'maw'];
-const FORMES = ['channel', 'missile', 'area', 'wall', 'vortex', 'ward', 'boon', 'curse', 'heal', 'teleport', 'summon'];
+const DOMAINES = Object.keys(EFFETS_COMMUNS['fx.spell'].domain);
+const FORMES = Object.keys(EFFETS_COMMUNS['fx.spell'].form);
 /** Joue un sort de `pj` (2,1), par défaut sur `gob` (7,1), et rend le film. @param {any} plus @param {any} [options] @param {any[]} [autres] */
 function sortDe(plus, options = {}, autres = []) {
   const b = banc();
@@ -556,8 +558,8 @@ test('invocation : le PNJ qui arrive ensuite sort du cercle, un PJ non', () => {
 const POUVOIRS = [
   ...['blessing', 'miracle'].map((rite) => ({ kind: 'prayer', outcome: 'granted', god: 'sigmar', rite })),
   { kind: 'prayer', outcome: 'unanswered', god: 'morr' }, { kind: 'prayer', outcome: 'unanswered', wrath: true }, { kind: 'prayer', outcome: 'granted', rite: 'blessing', wrath: true },
-  ...['regeneration', 'corrosive', 'split', 'phoenix'].map((trait) => ({ kind: 'trait', trait })),
-  ...['fortune', 'fate', 'momentum', 'momentum-lost', 'rally', 'corruption'].map((point) => ({ kind: 'point', point })),
+  ...Object.keys(EFFETS_COMMUNS['fx.trait'].trait).map((trait) => ({ kind: 'trait', trait })),
+  ...Object.keys(EFFETS_COMMUNS['fx.point'].point).map((point) => ({ kind: 'point', point })),
 ];
 /** Joue un pouvoir de `pj` (2,1), par défaut vers `gob` (7,1). @param {any} op @param {any} [options] */
 function pouvoirDe(op, options = {}) {
@@ -618,6 +620,21 @@ test('chaque attaque naturelle a son dessin, porte à temps et revient au repos'
   assert.equal(new Set(films.map(trait)).size, films.length);
   const lignes = (/** @type {any[]} */ film) => film.reduce((n, i) => n + i.traits.filter((/** @type {any} */ t) => t.op === 'stroke').length, 0);
   assert.ok(lignes(jouer({ weapon: 'breath', element: 'lightning' })) > lignes(jouer({ weapon: 'breath', element: 'fire' })), 'la foudre a ses éclairs');
+});
+
+test('liste commune : chaque arme, geste, incident et rite a son dessin, chaque souffle et chaque dieu sa couleur', () => {
+  const coup = (/** @type {any} */ plus) => trait(coupDe(plus));
+  const { weapon, element, move, mishap } = EFFETS_COMMUNS['fx.attack'];
+  const { god, rite } = EFFETS_COMMUNS['fx.prayer'];
+  /** @type {[string, string[]][]} */
+  const familles = [
+    ['armes et gestes', [coup({}), ...Object.keys(weapon).map((id) => coup({ weapon: id })), ...Object.keys(move).map((id) => coup({ move: id }))]],
+    ['incidents', [coup({ outcome: 'miss' }), ...Object.keys(mishap).map((id) => coup({ outcome: 'miss', mishap: id }))]],
+    ['rites', Object.keys(rite).map((id) => trait(pouvoirDe({ kind: 'prayer', outcome: 'granted', god: 'sigmar', rite: id })))],
+  ];
+  for (const [nom, films] of familles) assert.equal(new Set(films).size, films.length, nom);
+  assert.deepEqual(Object.keys(GODS).sort(), Object.keys(god).sort());
+  assert.deepEqual(Object.keys(BREATHS).sort(), Object.keys(element).sort());
 });
 
 test('scission : le corps se déchire même si la liaison retire le pion dans la foulée ; démon renvoyé : une mort à part', () => {

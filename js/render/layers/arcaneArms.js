@@ -111,7 +111,7 @@ const toss = ({ scene, attacker, line }) => scene.motion(attacker, 'lunge', 460,
 // ── Attaques naturelles des créatures (lot 2D) ─────────────────────────────────────────────────
 
 /** Couleurs d'un souffle ; `add` : il éclaire. @type {Record<string, { colors: string[], add: boolean }>} */
-const BREATHS = {
+export const BREATHS = {
   fire: { colors: ['#ff6a1f', '#ffc43c', '#ff3a10'], add: true },
   cold: { colors: ['#a8e4ff', '#dcf4ff', '#7ac0f0'], add: true },
   poison: { colors: ['#8fc93a', '#bce07a', '#5f8a24'], add: false },

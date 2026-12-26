@@ -21,6 +21,7 @@ Révision du 23/12/2026 : rendu « Arcane » des joueurs, lot 2. `fx.attack` gag
 Révision du 23/12/2026 : nouveau message `fx.spell`, un sort montré à la table (§9.4). **Ajout compatible** : une carte qui ne le connaît pas l'ignore ; la version reste **3**.
 Révision du 24/12/2026 : `fx.prayer`, `fx.trait` et `fx.point` (§9.5 à §9.7), attaques naturelles et `element` dans `fx.attack` (§9.3), cause de mort `banished` (§9.2). **Ajouts compatibles** : une carte qui ne les connaît pas les ignore ; la version reste **3**.
 Révision du 26/12/2026 : nouveau message `fx.undo` (§9.8) : une annulation du MJ efface le sang du coup et le cercle du sort de zone (§10.1). **Ajout compatible** : une carte qui ne le connaît pas l'ignore ; la version reste **3**.
+Révision du 26/12/2026 : les listes fermées des §9.2 à §9.7 (issues, armes, causes de mort, domaines, formes, dieux, Traits, points) ont une **source unique**, `js/data/effets-communs.js` de l'outil MJ, que la carte lit dans sa copie `js/core/effets-communs.js` (§9). Aucun message, champ ni valeur ne change ; la version reste **3**.
 Copie identique dans les deux dépôts :
 - `Outil MJ Warhammer/docs/CONTRAT_LIAISON_MAP_DISPLAY.md` ;
 - `rpg-map-display/docs/CONTRAT-LIAISON-OUTIL-MJ.md`.
@@ -236,6 +237,8 @@ La bascule ne se fait **que depuis l'outil MJ**. Les boutons « monté » de Map
 ## 9. Effets de blessure, de mort et d'attaque
 
 Les effets sont des événements **éphémères**, joués sur l'écran MJ et sur la tablette. La carte les republie vers la tablette par son transport, sans les persister. **Un pion caché (`hidden`) ne joue aucun effet sur la tablette.**
+
+**Source des valeurs.** Les valeurs admises aux §9.2 à §9.7 s'écrivent dans `js/data/effets-communs.js` (outil MJ), commun aux quatre jeux ; `node tools/recopier-donnees-communes.mjs` en écrit la copie dans la carte. Un effet nouveau s'ajoute dans cette liste, dans ce chapitre, dans les messages exemples et dans le rendu de la carte ; les tests des deux dépôts signalent ce qui manque. Dans l'outil, chaque jeu rattache ses armes, actions, Traits et pouvoirs à un effet, ou écrit pourquoi il n'y en a pas (`js/core/rattachement-effets.js`).
 
 ### 9.1 Blessure
 

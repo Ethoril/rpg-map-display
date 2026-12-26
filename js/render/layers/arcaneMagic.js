@@ -1039,7 +1039,7 @@ export function playSpell(scene, caster, victims, area, op) {
  * s'invente hors des livres. Une lumière à la couleur du dieu, tant que David n'a pas donné la source.
  * @type {Record<string, string>}
  */
-const GODS = {
+export const GODS = {
   sigmar: '#ffcf4a', ulric: '#bfe4ff', shallya: '#ffffff', morr: '#8d7bd8', manann: '#2fa8c8', myrmidia: '#ff8a3c', rhya: '#d8c23c', taal: '#4fae5a',
   verena: '#dfe6f2', ranald: '#c9a0ff', handrich: '#e8b33a', solkan: '#ffe07a', stromfels: '#3c7f9c', mathlann: '#58d8d0',
 };

@@ -70,6 +70,10 @@ rpg-map-display/                  racine du dépôt — les deux postes de déve
 │   │   │                                 (js/data/donnees-communes.js) : espèces et constantes
 │   │   │                                 de liaison. Ne pas modifier ici : recopier par
 │   │   │                                 tools/recopier-donnees-communes.mjs de l'outil MJ
+│   │   ├─ effets-communs.js      [L]  ⚙ COPIE de la liste des effets montrés sur la carte, commune
+│   │   │                                 aux quatre jeux (js/data/effets-communs.js de l'outil MJ) :
+│   │   │                                 identifiants et noms. Ne pas modifier ici :
+│   │   │                                 tools/recopier-donnees-communes.mjs de l'outil MJ
 │   │   ├─ token-images.js        [L]  ⚙ COPIE de la table des images de la bibliothèque
 │   │   │                                 (js/data/token-images.js de l'outil MJ) : chemins sous
 │   │   │                                 maps/tokens/ et profils associés. Ne pas modifier ici :
