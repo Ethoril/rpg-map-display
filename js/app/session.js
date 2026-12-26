@@ -81,6 +81,7 @@ export function normalizeSessionId(brut) {
  * @param {'gm'|'players'} role
  * @param {string} [sessionId]
  * @returns {{element: HTMLElement, update: (status: 'local'|'auth'|'connecting'|'connected'|'warning'|'error'|'offline', detail?: unknown) => void,
+ *   notify: (message: string, durationMs?: number) => void,
  *   diagnostics: ReturnType<typeof mountNetworkDiagnostics>, bindTransport: (transport: Transport|null) => void, remove: () => void}}
  */
 export function createNetworkStatus(role, sessionId = '') {
@@ -93,15 +94,32 @@ export function createNetworkStatus(role, sessionId = '') {
   const diagnostics = mountNetworkDiagnostics(role, sessionId);
   /** @type {Array<() => void>} */
   const unbind = [];
+  /** @type {ReturnType<typeof setTimeout>|undefined} */
+  let finAvis;
+  /** Rend le badge à l'état réseau que l'avis passager recouvrait. */
+  let restaurer = () => { element.style.display = 'none'; };
 
   return {
     element,
     diagnostics,
+    /**
+     * Avis passager (trajet annulé, aperçu non synchronisé) : il s'efface seul et rend le badge à
+     * l'état réseau, qui n'a pas changé. Une coupure, une erreur ou une connexion requise passe avant.
+     */
+    notify(message, durationMs = 5000) {
+      if (['offline', 'error', 'auth'].includes(element.dataset.status ?? '')) return;
+      clearTimeout(finAvis);
+      element.textContent = message;
+      element.style.background = '#775510';
+      element.style.display = 'block';
+      finAvis = setTimeout(() => restaurer(), durationMs);
+    },
     update(status, detail) {
       // L'échéance de démarrage peut passer pendant que Google attend une connexion : ce n'est pas
       // le réseau qui manque, et « Reconnexion en cours » ferait attendre au lieu de cliquer.
       if (status === 'offline' && element.dataset.status === 'auth') return;
       if (status === 'error') diagnostics.capture(detail);
+      clearTimeout(finAvis);
       const messages = {
         local: 'Mode local — Firebase non configuré',
         auth: 'Connexion Google requise',
@@ -113,13 +131,16 @@ export function createNetworkStatus(role, sessionId = '') {
         offline: 'Hors ligne — rien n’est partagé. Reconnexion en cours…',
       };
       const sessionSuffix = role === 'gm' && sessionId ? ` · session ${sessionId}` : '';
-      element.textContent = `${messages[status]}${sessionSuffix}`;
       element.dataset.status = status;
       element.dataset.sessionId = sessionId;
-      element.style.background =
-        status === 'error' || status === 'offline' ? '#8b1e1e' : status === 'warning' ? '#775510' : status === 'connected' ? '#174f2a' : '#3d3520';
-      element.style.display =
-        role === 'players' && status === 'connected' ? 'none' : 'block';
+      restaurer = () => {
+        element.textContent = `${messages[status]}${sessionSuffix}`;
+        element.style.background =
+          status === 'error' || status === 'offline' ? '#8b1e1e' : status === 'warning' ? '#775510' : status === 'connected' ? '#174f2a' : '#3d3520';
+        element.style.display =
+          role === 'players' && status === 'connected' ? 'none' : 'block';
+      };
+      restaurer();
     },
     bindTransport(transport) {
       if (!transport) return;
@@ -142,6 +163,7 @@ export function createNetworkStatus(role, sessionId = '') {
       if (watch) unbind.push(watch);
     },
     remove() {
+      clearTimeout(finAvis);
       for (const cleanup of unbind) cleanup();
       diagnostics.destroy();
       element.remove();
