@@ -15,7 +15,7 @@ import { startMjLink, planMjMessage, parseAura, POWER_FX, MJ_LINK_VERSION, IMPAC
 import { STATUS_MARKER_IDS, HEALTH_STATE_IDS } from '../js/core/constants.js';
 import { FX_DEATH_CAUSES } from '../js/render/layers/fx.js';
 import {
-  EXEMPLES, TYPES_OUTIL_VERS_CARTE, TYPES_CARTE_VERS_OUTIL, VERSION_LIAISON, MARQUEURS, CAUSES_MORT, ISSUES_ATTAQUE, PRECISIONS_ATTAQUE, PRECISIONS_SORT, PRECISIONS_PRIERE, PRECISIONS_TRAIT, PRECISIONS_POINT, SANTES,
+  EXEMPLES, TYPES_OUTIL_VERS_CARTE, TYPES_CARTE_VERS_OUTIL, VERSION_LIAISON, MARQUEURS, CAUSES_MORT, ISSUES_ATTAQUE, PRECISIONS_ATTAQUE, PRECISIONS_SORT, PRECISIONS_PRIERE, PRECISIONS_TRAIT, PRECISIONS_POINT, PRECISIONS_ACTION, SANTES,
   LABEL_IMPACT_MAX, LABEL_AURA_MAX, NATURES_AURA, OBSCURITES_AURA, validerMessage,
 } from './contratLiaisonExemples.mjs';
 
@@ -172,9 +172,9 @@ test('fx.spell : cavalier et monture fusionnés font une seule cible, au chiffre
   assert.deepEqual(cibles([{ ref: 'p:h', damage: 2 }]), [{ cell, damage: 2 }], 'monture seule');
 });
 
-test('fx.prayer, fx.trait, fx.point : la carte connaît exactement les valeurs du contrat', () => {
+test('fx.prayer, fx.trait, fx.point, fx.action : la carte connaît exactement les valeurs du contrat', () => {
   for (const [type, nom, precisions] of /** @type {[string, string, Record<string, readonly any[]>][]} */ ([['fx.prayer', 'fx.prayer : bénédiction', PRECISIONS_PRIERE],
-    ['fx.trait', 'fx.trait : régénération', PRECISIONS_TRAIT], ['fx.point', 'fx.point : ralliement', PRECISIONS_POINT]])) {
+    ['fx.trait', 'fx.trait : régénération', PRECISIONS_TRAIT], ['fx.point', 'fx.point : ralliement', PRECISIONS_POINT], ['fx.action', 'fx.action : visée', PRECISIONS_ACTION]])) {
     assert.deepEqual(POWER_FX[type].fields, precisions, type);
     const message = exemple(nom);
     for (const [champ, valeurs] of Object.entries(precisions)) {
@@ -184,6 +184,18 @@ test('fx.prayer, fx.trait, fx.point : la carte connaît exactement les valeurs d
       }
     }
   }
+});
+
+test('fx.action : une jauge de recharge qui ne tient pas debout est lâchée, l’action part ; aucune autre action n’en porte', () => {
+  const message = exemple('fx.action : Test de recharge');
+  const jauge = (/** @type {any} */ plus) => /** @type {any} */ (planMjMessage(campagne(), { ...message, payload: { ...message.payload, ...plus } })[0]);
+  assert.deepEqual(jauge({}).progress, { before: 2, gain: 1, total: 4 });
+  assert.deepEqual(jauge({ progress: { before: 0, gain: 4, total: 4, ref: 'pj:c1' } }).progress, { before: 0, gain: 4, total: 4 }, 'rien d’autre ne passe');
+  for (const progress of [null, 'x', { before: 3, gain: 2, total: 4 }, { before: -1, gain: 1, total: 4 }, { before: 0, gain: -1, total: 4 }, { before: 0, gain: 0, total: 0 }, { before: 0.5, gain: 1, total: 4 }, { before: 0, gain: 1 }]) {
+    const op = jauge({ progress });
+    assert.deepEqual([op.action, 'progress' in op], ['reload', false], JSON.stringify(progress));
+  }
+  assert.equal('progress' in jauge({ action: 'aim' }), false);
 });
 
 test('fx.attack : la carte reconnaît chacune des cinq issues du contrat', () => {
@@ -198,8 +210,9 @@ test('fx.attack : la carte reconnaît chacune des cinq issues du contrat', () =>
 test('fx.undo : seul le coup annulé s’efface, une fois ; un pion caché ne se trahit pas ; une trace inconnue ne fait rien', (t) => {
   const carte = ouvrir(campagne());
   t.after(() => carte.lien.close());
-  const blessure = exemple('fx.wound : blessure');
   const annulation = exemple('fx.undo : coup annulé');
+  // Même heure que l'annulation : une blessure plus vieille que le délai de déconnexion n'est plus jouée.
+  const blessure = { ...exemple('fx.wound : blessure'), at: annulation.at };
   const blesser = (/** @type {number} */ hpLost) => carte.recevoir({ ...blessure, payload: { ...blessure.payload, hpLost } });
   const annuler = (/** @type {any} */ payload) => { carte.annules.length = 0; assert.deepEqual(carte.recevoir({ ...annulation, payload }), []); return carte.annules.map((row) => row.hpLost ?? row.of); };
   assert.deepEqual(annuler({ wounds: [{ ref: 'p:o', hpLost: 4 }] }), [], 'rien n’a été joué');
@@ -422,6 +435,17 @@ const RECEPTION_CARTE = {
   'fx.point : ralliement': {
     effet: (c) => assert.deepEqual(c.publies.filter(([type]) => type === 'fx'),
       [['fx', { kind: 'point', levelId: 'rdc', from: { a: 2, b: 2 }, point: 'rally', targets: [{ cell: { a: 3, b: 2 } }] }]]),
+  },
+  'fx.action : Test de recharge': {
+    effet: (c) => assert.deepEqual(c.publies.filter(([type]) => type === 'fx'),
+      [['fx', { kind: 'action', levelId: 'rdc', from: { a: 2, b: 2 }, action: 'reload', progress: { before: 2, gain: 1, total: 4 } }]]),
+  },
+  'fx.action : visée': {
+    effet: (c) => assert.deepEqual(c.publies.filter(([type]) => type === 'fx'),
+      [['fx', { kind: 'action', levelId: 'rdc', from: { a: 2, b: 2 }, action: 'aim', targets: [{ cell: { a: 3, b: 2 } }] }]]),
+  },
+  'fx.action : pavois planté au nord': {
+    effet: (c) => assert.deepEqual(c.publies.filter(([type]) => type === 'fx'), [['fx', { kind: 'action', levelId: 'rdc', from: { a: 3, b: 2 }, action: 'pavise', facing: 'north' }]]),
   },
   'fx.undo : coup annulé': {
     avant: ['fx.wound : blessure'],

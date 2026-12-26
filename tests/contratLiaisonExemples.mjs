@@ -17,7 +17,8 @@
 // doublon des `ref` de l’ordre du tour) et `round` (entier ≥ 1) ; absents, la carte n’affiche aucune frise.
 // Ajout compatible du 23/12/2026 (§10.2, version 3 inchangée) : `mj.aura` et `mj.auraEnd` (auras autour d’un pion) ;
 // `mj.snapshot` gagne `auras`, facultatif (liste complète des auras en cours, chacune comme un `mj.aura`).
-// Ajout compatible du 26/12/2026 (§9.8, version 3 inchangée) : `fx.undo`, les traces d’un coup ou d’un sort annulé.
+// Ajouts compatibles du 26/12/2026 (version 3 inchangée) : `fx.undo` (§9.8), les traces d’un coup ou d’un sort annulé ; `fx.action` (§9.9),
+// les actions sans coup porté ; armes et Traits de plus (§9.3, §9.6).
 
 /** Version du contrat que ces exemples décrivent (contrat §2.3, `LIAISON_CARTE.version`). */
 export const VERSION_LIAISON = 3;
@@ -25,7 +26,7 @@ export const VERSION_LIAISON = 3;
 /** Types émis par l'outil MJ (`from: 'outil-mj'`) et reçus par la carte. */
 export const TYPES_OUTIL_VERS_CARTE = Object.freeze([
   'mj.hello', 'mj.ping', 'mj.snapshot', 'mj.roster', 'mj.engagements', 'mj.turn',
-  'token.add', 'token.state', 'token.remove', 'fx.wound', 'fx.death', 'fx.attack', 'fx.spell', 'fx.prayer', 'fx.trait', 'fx.point', 'fx.undo',
+  'token.add', 'token.state', 'token.remove', 'fx.wound', 'fx.death', 'fx.attack', 'fx.spell', 'fx.prayer', 'fx.trait', 'fx.point', 'fx.action', 'fx.undo',
   'mount.split', 'mount.request', 'mj.distanceQuery', 'mj.impactQuery', 'mj.impactCancel', 'mj.aura', 'mj.auraEnd'
 ]);
 
@@ -45,7 +46,8 @@ export const CAUSES_MORT = Object.freeze(['blood', 'fire', 'magic', 'poison', 'd
 export const ISSUES_ATTAQUE = Object.freeze(['hit', 'miss', 'critical', 'parried', 'dodged']);
 /** Précisions facultatives de `fx.attack` (§9.3, révision du 23/12/2026), listes fermées. */
 export const PRECISIONS_ATTAQUE = geler({
-  weapon: ['arrow', 'powder', 'thrown', 'bomb', 'net', 'brawl', 'breath', 'gaze', 'web', 'vomit', 'howl', 'tentacles'],
+  weapon: ['arrow', 'powder', 'thrown', 'bomb', 'net', 'brawl', 'breath', 'gaze', 'web', 'vomit', 'howl', 'tentacles', 'sling', 'blowpipe', 'whip', 'scatter',
+    'repeater', 'volley', 'cannon', 'ballista', 'catapult', 'flamethrower', 'claws', 'bite', 'horns', 'tail', 'chill', 'engulf'],
   element: ['fire', 'cold', 'poison', 'corrosion', 'lightning', 'smoke'],
   move: ['charge', 'sweep'],
   mishap: ['fumble', 'explosion'],
@@ -65,8 +67,13 @@ export const PRECISIONS_PRIERE = geler({
   rite: ['blessing', 'miracle'],
   wrath: [true],
 });
-export const PRECISIONS_TRAIT = geler({ trait: ['regeneration', 'corrosive', 'split', 'phoenix'] });
+export const PRECISIONS_TRAIT = geler({ trait: ['regeneration', 'corrosive', 'split', 'phoenix', 'venom', 'drain'] });
 export const PRECISIONS_POINT = geler({ point: ['fortune', 'fate', 'momentum', 'momentum-lost', 'rally', 'corruption'] });
+/** Précisions de `fx.action` (§9.9), listes fermées. */
+export const PRECISIONS_ACTION = geler({
+  action: ['aim', 'reload', 'cover', 'pavise', 'guard', 'disengage', 'flee', 'intimidate'],
+  facing: ['north', 'south', 'east', 'west'],
+});
 /** Cibles d’un même pouvoir (§9.4) : 24 au plus. */
 export const CIBLES_POUVOIR_MAX = 24;
 export const CAMPS = Object.freeze(['pj', 'allie', 'ennemi', 'neutre']);
@@ -328,6 +335,14 @@ const CHARGES = Object.freeze({
   'fx.prayer': chargePouvoir('casterRef', 'outcome', PRECISIONS_PRIERE),
   'fx.trait': chargePouvoir('ref', 'trait', PRECISIONS_TRAIT),
   'fx.point': chargePouvoir('ref', 'point', PRECISIONS_POINT),
+  'fx.action': (p, o) => {
+    const { progress, ...reste } = p;
+    chargePouvoir('ref', 'action', PRECISIONS_ACTION)(reste, o);
+    if (!('progress' in p)) return;
+    o.c('payload.progress', p.action === 'reload' && estObjet(progress) && Object.keys(progress).length === 3 && estEntier(progress.before, 0) &&
+      estEntier(progress.gain, 0) && estEntier(progress.total, 1) && progress.before + progress.gain <= progress.total,
+    `une recharge { before, gain, total } en entiers, sans dépasser le total (§9.9), reçu ${JSON.stringify(progress)}`);
+  },
   'fx.undo': (p, o) => {
     o.inconnus('payload', p, ['wounds', 'deaths', 'impactId']);
     o.c('payload', Object.keys(p).length > 0, 'au moins une trace à effacer (§9.8)');
@@ -552,6 +567,10 @@ export const EXEMPLES = geler(/** @type {Exemple[]} */ ([
   { nom: 'fx.trait : régénération', effet: 'la tablette montre les plaies qui se referment (§9.6)', message: deLOutil('fx.trait', { ref: 'p:o', trait: 'regeneration' }) },
   { nom: 'fx.point : ralliement', effet: 'la tablette montre l’onde du meneur vers l’allié (§9.7)',
     message: deLOutil('fx.point', { ref: 'pj:c1', point: 'rally', targets: [{ ref: 'p:o' }] }) },
+  { nom: 'fx.action : Test de recharge', effet: 'la tablette montre la jauge qui se remplit (§9.9)',
+    message: deLOutil('fx.action', { ref: 'pj:c1', action: 'reload', progress: { before: 2, gain: 1, total: 4 } }) },
+  { nom: 'fx.action : visée', effet: 'la tablette montre le réticule sur la cible (§9.9)', message: deLOutil('fx.action', { ref: 'pj:c1', action: 'aim', targets: [{ ref: 'p:o' }] }) },
+  { nom: 'fx.action : pavois planté au nord', effet: 'la tablette montre le bouclier du côté protégé (§9.9)', message: deLOutil('fx.action', { ref: 'p:o', action: 'pavise', facing: 'north' }) },
   { nom: 'fx.undo : coup annulé', effet: 'le sang du coup s’efface des deux écrans (§9.8)',
     message: deLOutil('fx.undo', { wounds: [{ ref: 'p:o', hpLost: 4 }] }) },
   { nom: 'fx.undo : mort et sort de zone annulés', effet: 'la flaque et le cercle du sort s’effacent (§9.8)',
@@ -633,6 +652,10 @@ export const EXEMPLES_INVALIDES = geler(/** @type {ExempleInvalide[]} */ ([
   { nom: 'ordre du tour hors refs de pions liés', erreur: 'payload.order[1] doit être une ref de pion lié',
     message: avec(exemple('mj.turn : participant actif'), { payload: { ref: 'pj:c1', order: ['pj:c1', 7] } }) },
   { nom: 'PJ retiré', erreur: 'payload.ref doit être la ref d’un pion non PJ', message: avec(exemple('token.remove : PNJ retiré de la scène'), { payload: { ref: 'pj:c1' } }) },
+  { nom: 'recharge au-delà du total', erreur: 'payload.progress doit être une recharge { before, gain, total }',
+    message: avec(exemple('fx.action : Test de recharge'), { payload: { ref: 'pj:c1', action: 'reload', progress: { before: 3, gain: 2, total: 4 } } }) },
+  { nom: 'jauge sur une autre action', erreur: 'payload.progress doit être une recharge',
+    message: avec(exemple('fx.action : Test de recharge'), { payload: { ref: 'pj:c1', action: 'aim', progress: { before: 0, gain: 1, total: 4 } } }) },
   { nom: 'libellé de point d’impact trop long', erreur: 'payload.label doit être un texte de 40 caractères au plus',
     message: avec(exemple('mj.impactQuery : point d’impact d’un sort de zone'), { payload: { queryId: 'iq-1', label: 'x'.repeat(41), radiusCells: 3, casterRef: null } }) },
   { nom: 'point d’impact avec ref en double', erreur: 'payload.refs doit être une liste sans doublon',

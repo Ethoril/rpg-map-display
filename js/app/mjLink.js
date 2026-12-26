@@ -20,6 +20,7 @@ import { distanceBetweenFootprints, footprintsAdjacent, gridFor } from '../grid/
 import { attachedTemplateOrigin } from '../render/layers/templates.js';
 import { AURA_TEMPLATE_PREFIX, AURA_ZONE_COLOR, AURA_DARKNESS_COLOR, TOKEN_TORCH_DEFAULT, VISION_MAX_RANGE_CELLS } from '../core/constants.js';
 import { LIAISON_CARTE } from '../core/donnees-communes.js';
+import { listesDe } from '../core/effets-communs.js';
 import { parseMjTurnPayload, filterTurnOrderForPlayers, turnSelectPayload } from './turnOrder.js';
 
 /** @typedef {import('../core/types.js').Token} Token */
@@ -388,60 +389,37 @@ export function parseEngagements(payload) {
     .map((/** @type {[string, string]} */ p) => /** @type {[string, string]} */ ([p[0], p[1]]));
 }
 
-/**
- * Précisions facultatives d'une attaque (contrat §9.3, révision du 23/12/2026), listes fermées : ce que la
- * tablette montre de l'arme, du mouvement et de la maladresse. Une valeur inconnue est lâchée sans refuser le coup.
- */
-const ATTACK_WEAPONS = /** @type {const} */ (['arrow', 'powder', 'thrown', 'bomb', 'net', 'brawl', 'breath', 'gaze', 'web', 'vomit', 'howl', 'tentacles']);
-/** Nature d'un souffle. */
-const ATTACK_ELEMENTS = /** @type {const} */ (['fire', 'cold', 'poison', 'corrosion', 'lightning', 'smoke']);
-const ATTACK_MOVES = /** @type {const} */ (['charge', 'sweep']);
-const ATTACK_MISHAPS = /** @type {const} */ (['fumble', 'explosion']);
+/** Listes fermées d'une attaque (contrat §9.3), lues dans la liste commune des effets : issues, puis précisions facultatives. */
+const { outcome: ATTACK_OUTCOMES, ...ATTACK_DETAILS } = listesDe('fx.attack');
 /** Au-delà, les autres cibles d'un même coup ne sont plus montrées. */
 const ATTACK_OTHERS_MAX = 12;
 
 /**
+ * Identifiant d'un effet d'attaque, tiré de la liste commune.
+ * @template {keyof (typeof import('../core/effets-communs.js').EFFETS_COMMUNS)['fx.attack']} P
+ * @typedef {keyof (typeof import('../core/effets-communs.js').EFFETS_COMMUNS)['fx.attack'][P]} EffetAttaque
+ */
+/**
  * @typedef {{
- *   weapon?: typeof ATTACK_WEAPONS[number],
- *   element?: typeof ATTACK_ELEMENTS[number],
- *   move?: typeof ATTACK_MOVES[number],
- *   mishap?: typeof ATTACK_MISHAPS[number],
+ *   weapon?: EffetAttaque<'weapon'>,
+ *   element?: EffetAttaque<'element'>,
+ *   move?: EffetAttaque<'move'>,
+ *   mishap?: EffetAttaque<'mishap'>,
  *   others?: { cell: Cell, damage?: number }[],
  * }} AttackDetails
  */
 
-/** Issues reconnues d'une attaque (contrat §9.3), sensibles à la casse. */
-const ATTACK_OUTCOMES = /** @type {const} */ (['hit', 'miss', 'critical', 'parried', 'dodged']);
-
 /**
  * Pouvoirs montrés à la table (contrat §9.4) : un message de l'outil MJ devient un `fx` du genre indiqué, avec des cases.
- * Chaque champ a sa liste fermée ; une valeur inconnue est lâchée sans refuser le message.
+ * Chaque champ a sa liste fermée, lue dans la liste commune des effets ; une valeur inconnue est lâchée sans refuser le message.
  * @type {Record<string, { kind: PowerFx['kind'], ref: string, fields: Record<string, readonly (string|boolean)[]> }>}
  */
 export const POWER_FX = {
-  'fx.spell': {
-    kind: 'spell',
-    ref: 'casterRef',
-    fields: {
-      domain: ['petty', 'fire', 'heavens', 'metal', 'beasts', 'life', 'light', 'death', 'shadow', 'high', 'sea', 'elven', 'witchcraft', 'hedgecraft',
-        'necromancy', 'daemonology', 'nurgle', 'slaanesh', 'tzeentch', 'waaagh', 'maw'],
-      form: ['channel', 'missile', 'area', 'wall', 'vortex', 'ward', 'boon', 'curse', 'heal', 'teleport', 'summon'],
-      outcome: ['cast', 'failed', 'dispelled'],
-      mishap: ['minor', 'major'],
-    },
-  },
-  'fx.prayer': {
-    kind: 'prayer',
-    ref: 'casterRef',
-    fields: {
-      outcome: ['granted', 'unanswered'],
-      god: ['sigmar', 'ulric', 'shallya', 'morr', 'manann', 'myrmidia', 'rhya', 'taal', 'verena', 'ranald', 'handrich', 'solkan', 'stromfels', 'mathlann'],
-      rite: ['blessing', 'miracle'],
-      wrath: [true],
-    },
-  },
-  'fx.trait': { kind: 'trait', ref: 'ref', fields: { trait: ['regeneration', 'corrosive', 'split', 'phoenix'] } },
-  'fx.point': { kind: 'point', ref: 'ref', fields: { point: ['fortune', 'fate', 'momentum', 'momentum-lost', 'rally', 'corruption'] } },
+  'fx.spell': { kind: 'spell', ref: 'casterRef', fields: listesDe('fx.spell') },
+  'fx.prayer': { kind: 'prayer', ref: 'casterRef', fields: listesDe('fx.prayer') },
+  'fx.trait': { kind: 'trait', ref: 'ref', fields: listesDe('fx.trait') },
+  'fx.point': { kind: 'point', ref: 'ref', fields: listesDe('fx.point') },
+  'fx.action': { kind: 'action', ref: 'ref', fields: listesDe('fx.action') },
 };
 /** Blessures et morts retenues pour une annulation : l'historique de l'outil MJ garde 50 commandes. */
 const PLAYED_FX_MAX = 200;
@@ -451,7 +429,7 @@ const POWER_TARGETS_MAX = 24;
 /**
  * @typedef {{ queryId: string|number, levelId: string, cell: Cell, radiusCells: number }} ImpactAnswered dernier point d'impact validé
  * @typedef {{
- *   kind: 'spell'|'prayer'|'trait'|'point',
+ *   kind: 'spell'|'prayer'|'trait'|'point'|'action',
  *   levelId: string, from: Cell, targets?: { cell: Cell, damage?: number }[], area?: { cell: Cell, radiusCells: number },
  *   [field: string]: any,
  * }} PowerFx
@@ -465,6 +443,16 @@ const POWER_TARGETS_MAX = 24;
 function placedByRef(campaign, ref) {
   if (typeof ref !== 'string' || !ref) return null;
   return campaign.tokens.find((t) => isLinkedToken(t) && (t.link?.ref === ref || t.rider?.ref === ref)) ?? null;
+}
+
+/**
+ * Avancement d'une recharge (contrat §9.9) : DR cumulés avant ce Test, gain, total demandé. `null` s'il ne tient pas debout :
+ * l'action part alors sans jauge.
+ * @param {any} progress @returns {{ before: number, gain: number, total: number }|null}
+ */
+function progressOf(progress) {
+  const { before, gain, total } = progress ?? {};
+  return [before, gain, total].every(Number.isSafeInteger) && before >= 0 && gain >= 0 && total >= 1 && before + gain <= total ? { before, gain, total } : null;
 }
 
 /**
@@ -497,6 +485,8 @@ function planPower(campaign, type, payload, impact) {
     hidden: author.hidden === true || (rows.length > 0 && !targets.length && !area),
   };
   for (const [field, values] of Object.entries(fields)) if (values.includes(payload[field])) op[field] = payload[field];
+  const progress = kind === 'action' && payload.action === 'reload' ? progressOf(payload.progress) : null;
+  if (progress) op.progress = progress;
   if (targets.length) op.targets = targets;
   if (area) op.area = area;
   return [op];
@@ -532,10 +522,8 @@ function planAttack(campaign, payload) {
     hidden: attacker.hidden === true || target.hidden === true,
   };
   if (typeof damage === 'number' && Number.isFinite(damage) && damage > 0) op.damage = damage;
-  if (ATTACK_WEAPONS.includes(payload.weapon)) op.weapon = payload.weapon;
-  if (ATTACK_ELEMENTS.includes(payload.element)) op.element = payload.element;
-  if (ATTACK_MOVES.includes(payload.move)) op.move = payload.move;
-  if (ATTACK_MISHAPS.includes(payload.mishap)) op.mishap = payload.mishap;
+  // Une valeur inconnue est lâchée sans refuser le coup.
+  for (const [detail, values] of Object.entries(ATTACK_DETAILS)) if (values.includes(payload[detail])) /** @type {any} */ (op)[detail] = payload[detail];
   // ⛔ Un pion caché n'entre jamais dans la liste : elle part telle quelle vers la tablette.
   const others = (Array.isArray(payload.others) ? payload.others : []).slice(0, ATTACK_OTHERS_MAX).flatMap((/** @type {any} */ row) => {
     const token = placedByRef(campaign, row?.ref);
@@ -581,7 +569,7 @@ export function planMjMessage(campaign, message, version = MJ_LINK_VERSION, impa
         : null;
       return fx && token ? [{ op: 'fx', ref: payload.ref, tokenId: token.id, hidden: token.hidden === true, fx }] : [];
     }
-    case 'fx.spell': case 'fx.prayer': case 'fx.trait': case 'fx.point':
+    case 'fx.spell': case 'fx.prayer': case 'fx.trait': case 'fx.point': case 'fx.action':
       return planPower(campaign, message.type, payload, impact);
     case 'fx.attack':
       // Attaque (contrat §9.3) : effet éphémère, la carte résout les deux `ref` en cases avant de

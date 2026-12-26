@@ -5,8 +5,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ArcaneLayer } from '../js/render/layers/arcane.js';
+import { BREATHS, armPose } from '../js/render/layers/arcaneArms.js';
+import { GODS } from '../js/render/layers/arcaneMagic.js';
 import { TokensLayer, TOKEN_MOVE_STEP_MS, PLAYER_DAMAGE_MS, playerMoveStepMs } from '../js/render/layers/tokens.js';
 import { createLevel, createToken } from '../js/core/schema.js';
+import { EFFETS_COMMUNS } from '../js/core/effets-communs.js';
 import { FOG_MASK_PX_PER_CELL } from '../js/core/constants.js';
 import { gridFor } from '../js/grid/index.js';
 
@@ -203,7 +206,8 @@ test('attaque : jouée entre deux pions vus, muette si la table ne dessine pas l
   }
 });
 
-const ARMES = ['arrow', 'powder', 'thrown', 'bomb', 'net', 'brawl'];
+const ARMES = ['arrow', 'powder', 'thrown', 'bomb', 'net', 'brawl', 'sling', 'blowpipe', 'whip', 'scatter', 'repeater', 'volley', 'cannon', 'ballista', 'catapult', 'flamethrower',
+  'claws', 'bite', 'horns', 'tail', 'chill', 'engulf'];
 /** Joue une attaque de `pj` (2,1) sur `gob` (7,1), et rend le film. @param {any} plus @param {any} [options] @param {any[]} [autres] */
 function coupDe(plus, options = {}, autres = []) {
   const b = banc();
@@ -223,7 +227,7 @@ test('chaque arme a son dessin, porte en moins d’une seconde et revient au rep
     assert.equal(film[film.length - 1].animationActive, false, weapon);
     assert.equal(film.filter((i) => i.textes.length > 1).length, 0, `${weapon} : un seul chiffre`);
   }
-  assert.equal(dessins.size, ARMES.length + 1, 'sept images différentes');
+  assert.equal(dessins.size, ARMES.length + 1, 'autant d’images que d’armes');
   assert.deepEqual(coupDe({ weapon: 'Arc long', move: 'x', mishap: 'x' }).map((i) => i.traits), coupDe({}).map((i) => i.traits), 'famille inconnue : le rendu d’origine');
 });
 
@@ -444,9 +448,8 @@ test('une porte s’ouvre à l’écran seulement si la table en voyait un côt�
 
 // ── Sorts (contrat §9.4) ───────────────────────────────────────────────────────────────────────
 
-const DOMAINES = ['petty', 'fire', 'heavens', 'metal', 'beasts', 'life', 'light', 'death', 'shadow', 'high', 'sea', 'elven', 'witchcraft', 'hedgecraft',
-  'necromancy', 'daemonology', 'nurgle', 'slaanesh', 'tzeentch', 'waaagh', 'maw'];
-const FORMES = ['channel', 'missile', 'area', 'wall', 'vortex', 'ward', 'boon', 'curse', 'heal', 'teleport', 'summon'];
+const DOMAINES = Object.keys(EFFETS_COMMUNS['fx.spell'].domain);
+const FORMES = Object.keys(EFFETS_COMMUNS['fx.spell'].form);
 /** Joue un sort de `pj` (2,1), par défaut sur `gob` (7,1), et rend le film. @param {any} plus @param {any} [options] @param {any[]} [autres] */
 function sortDe(plus, options = {}, autres = []) {
   const b = banc();
@@ -556,8 +559,9 @@ test('invocation : le PNJ qui arrive ensuite sort du cercle, un PJ non', () => {
 const POUVOIRS = [
   ...['blessing', 'miracle'].map((rite) => ({ kind: 'prayer', outcome: 'granted', god: 'sigmar', rite })),
   { kind: 'prayer', outcome: 'unanswered', god: 'morr' }, { kind: 'prayer', outcome: 'unanswered', wrath: true }, { kind: 'prayer', outcome: 'granted', rite: 'blessing', wrath: true },
-  ...['regeneration', 'corrosive', 'split', 'phoenix'].map((trait) => ({ kind: 'trait', trait })),
-  ...['fortune', 'fate', 'momentum', 'momentum-lost', 'rally', 'corruption'].map((point) => ({ kind: 'point', point })),
+  ...Object.keys(EFFETS_COMMUNS['fx.trait'].trait).map((trait) => ({ kind: 'trait', trait })),
+  ...Object.keys(EFFETS_COMMUNS['fx.point'].point).map((point) => ({ kind: 'point', point })),
+  ...Object.keys(EFFETS_COMMUNS['fx.action'].action).map((action) => ({ kind: 'action', action, progress: { before: 1, gain: 2, total: 4 } })),
 ];
 /** Joue un pouvoir de `pj` (2,1), par défaut vers `gob` (7,1). @param {any} op @param {any} [options] */
 function pouvoirDe(op, options = {}) {
@@ -568,7 +572,7 @@ function pouvoirDe(op, options = {}) {
   return b.film(pions, 1000, 9000, options);
 }
 
-test('chaque prière, Trait et point a son dessin, et revient au repos', () => {
+test('chaque prière, Trait, point et action a son dessin, et revient au repos', () => {
   const films = POUVOIRS.map((op) => [JSON.stringify(op), pouvoirDe(op)]);
   for (const [nom, film] of /** @type {[string, any[]][]} */ (films)) assert.equal(film[film.length - 1].animationActive, false, nom);
   assert.equal(new Set([trait(pouvoirDe(null)), ...films.map(([, film]) => trait(/** @type {any[]} */ (film)))]).size, films.length + 1, 'autant de dessins que d’effets');
@@ -576,7 +580,7 @@ test('chaque prière, Trait et point a son dessin, et revient au repos', () => {
   assert.equal(trait(pouvoirDe({ kind: 'trait' })), trait(pouvoirDe(null)), 'trait absent : rien');
 });
 
-test('prière, Trait et point : rien si l’auteur ou toutes les cibles ne sont pas vus', () => {
+test('prière, Trait, point et action : rien si l’auteur ou toutes les cibles ne sont pas vus', () => {
   for (const op of POUVOIRS) {
     for (const masqueVu of [masque(0, 4), masque(5, 11)]) {
       assert.equal(trait(pouvoirDe(op, { masque: masqueVu })), trait(pouvoirDe(null, { masque: masqueVu })), JSON.stringify(op));
@@ -585,7 +589,8 @@ test('prière, Trait et point : rien si l’auteur ou toutes les cibles ne sont 
 });
 
 test('un pouvoir s’éteint sur une cible que la table cesse de voir', () => {
-  for (const op of [{ kind: 'prayer', outcome: 'granted', rite: 'blessing' }, { kind: 'prayer', outcome: 'granted', rite: 'miracle' }, { kind: 'trait', trait: 'corrosive' }, { kind: 'point', point: 'rally' }]) {
+  for (const op of [{ kind: 'prayer', outcome: 'granted', rite: 'blessing' }, { kind: 'prayer', outcome: 'granted', rite: 'miracle' }, { kind: 'trait', trait: 'corrosive' }, { kind: 'point', point: 'rally' },
+    { kind: 'trait', trait: 'venom' }, { kind: 'trait', trait: 'drain' }, { kind: 'action', action: 'aim' }, { kind: 'action', action: 'intimidate' }]) {
     const jouer = (/** @type {any} */ joue) => {
       const b = banc();
       const pions = [pion('pj', 2, 1, { kind: 'pc' }), pion('gob', 7, 1)];
@@ -618,6 +623,88 @@ test('chaque attaque naturelle a son dessin, porte à temps et revient au repos'
   assert.equal(new Set(films.map(trait)).size, films.length);
   const lignes = (/** @type {any[]} */ film) => film.reduce((n, i) => n + i.traits.filter((/** @type {any} */ t) => t.op === 'stroke').length, 0);
   assert.ok(lignes(jouer({ weapon: 'breath', element: 'lightning' })) > lignes(jouer({ weapon: 'breath', element: 'fire' })), 'la foudre a ses éclairs');
+});
+
+test('liste commune : chaque arme, geste, incident et rite a son dessin, chaque souffle et chaque dieu sa couleur', () => {
+  const coup = (/** @type {any} */ plus) => trait(coupDe(plus));
+  const { weapon, element, move, mishap } = EFFETS_COMMUNS['fx.attack'];
+  const { god, rite } = EFFETS_COMMUNS['fx.prayer'];
+  /** @type {[string, string[]][]} */
+  const familles = [
+    ['armes et gestes', [coup({}), ...Object.keys(weapon).map((id) => coup({ weapon: id })), ...Object.keys(move).map((id) => coup({ move: id }))]],
+    ['incidents', [coup({ outcome: 'miss' }), ...Object.keys(mishap).map((id) => coup({ outcome: 'miss', mishap: id }))]],
+    ['rites', Object.keys(rite).map((id) => trait(pouvoirDe({ kind: 'prayer', outcome: 'granted', god: 'sigmar', rite: id })))],
+  ];
+  for (const [nom, films] of familles) assert.equal(new Set(films).size, films.length, nom);
+  assert.deepEqual(Object.keys(GODS).sort(), Object.keys(god).sort());
+  assert.deepEqual(Object.keys(BREATHS).sort(), Object.keys(element).sort());
+});
+
+/** Le portrait d'un pion image par image, cherché de son côté de la table : `gauche` l'auteur, sinon la cible. @param {any[]} film @param {boolean} gauche */
+const portraits = (film, gauche) => film.map((i) => i.traits.find((/** @type {any} */ t) => t.sprite && t.alpha > 0.9 && (t.x < milieu(4, 1).x) === gauche));
+
+test('recharge : une case par DR demandé, celles du Test tombent, prête elle s’illumine, ratée elle ne bouge pas', () => {
+  const jauge = (/** @type {any} */ progress) => pouvoirDe({ kind: 'action', action: 'reload', targets: undefined, progress });
+  // Les cases pleines sont peintes au-dessus des cases vides : on compte les remplissages posés sur la jauge.
+  const pleins = (/** @type {any[]} */ film, /** @type {number} */ ms) => film.find((i) => i.now >= 1000 + ms).traits.filter((/** @type {any} */ t) => t.op === 'fill').length;
+  const avant = pleins(jauge({ before: 2, gain: 0, total: 4 }), 600);
+  assert.equal(avant, 1 + 4 + 2, 'cadre, quatre cases, deux pleines');
+  assert.equal(pleins(jauge({ before: 2, gain: 0, total: 4 }), 3000), avant, 'raté : rien de plus');
+  assert.equal(pleins(jauge({ before: 2, gain: 1, total: 4 }), 3000), avant + 1);
+  assert.equal(pleins(jauge({ before: 3, gain: 2, total: 9 }), 3000), 1 + 9 + 5);
+  const cercles = (/** @type {any} */ progress) => jauge(progress).flatMap((i) => i.traits).filter((/** @type {any} */ t) => t.op === 'stroke').length;
+  assert.ok(cercles({ before: 3, gain: 1, total: 4 }) > cercles({ before: 2, gain: 1, total: 4 }), 'prête : l’onde de fin');
+  assert.equal(trait(jauge(undefined)), trait(pouvoirDe(null)), 'sans jauge : rien');
+  const enorme = jauge({ before: 0, gain: 1, total: 1e9 });
+  assert.ok(Math.max(...enorme.map((i) => i.traits.length)) < 80 && !enorme[enorme.length - 1].animationActive, 'un total absurde reste borné');
+});
+
+test('recharge en mouvement réduit : le compte s’écrit au lieu de s’animer', () => {
+  const film = pouvoirDe({ kind: 'action', action: 'reload', targets: undefined, progress: { before: 2, gain: 1, total: 4 } }, { reduit: true });
+  assert.deepEqual([...new Set(film.flatMap((i) => i.textes))], ['3/4']);
+});
+
+test('pavois : planté du côté qu’il protège', () => {
+  const ou = (/** @type {string} */ facing) => {
+    const bouclier = /** @type {any} */ (pouvoirDe({ kind: 'action', action: 'pavise', facing, targets: undefined }).find((i) => i.now >= 2500)?.traits.filter((/** @type {any} */ t) => t.op === 'fill').at(-1));
+    return [Math.sign(Math.round((bouclier.x - milieu(2, 1).x) / PAS * 2)), Math.sign(Math.round((bouclier.y - milieu(2, 1).y) / PAS * 2))];
+  };
+  assert.deepEqual(['north', 'south', 'east', 'west'].map(ou), [[0, -1], [0, 1], [1, 0], [-1, 0]]);
+});
+
+test('actions, cornes et engloutissement : le pion bouge sur place et revient exactement à sa case', () => {
+  /** @type {[string, any[], boolean][]} */
+  const cas = [...['cover', 'guard', 'disengage', 'flee', 'intimidate'].map((action) => /** @type {[string, any[], boolean]} */ ([action, pouvoirDe({ kind: 'action', action }), true])),
+    ['intimidate, la cible', pouvoirDe({ kind: 'action', action: 'intimidate' }), false],
+    ...['horns', 'engulf', 'tail'].map((weapon) => /** @type {[string, any[], boolean]} */ ([weapon, coupDe({ weapon }), false]))];
+  for (const [nom, film, gauche] of cas) {
+    const suite = portraits(film, gauche).filter(Boolean);
+    const repos = suite[0];
+    // L'échelle d'une pose passe par la matrice du faux contexte : la place suffit à dire que le pion réagit.
+    assert.ok(suite.some((t) => Math.hypot(t.x - repos.x, t.y - repos.y) > PAS * (gauche ? 0.02 : 0.1)), `${nom} : le pion réagit, au-delà de la secousse de l’écran`);
+    const fin = suite[suite.length - 1];
+    assert.deepEqual([fin?.x, fin?.y, fin?.taille], [repos.x, repos.y, repos.taille], `${nom} : rendu à sa case`);
+  }
+  assert.ok(portraits(coupDe({ weapon: 'engulf' }), false).some((t) => !t), 'la cible engloutie passe chez la créature');
+});
+
+test('chaque pose d’arme et d’action part du repos et y revient', () => {
+  const repos = () => ({ dx: 0, dy: 0, lift: 0, rotation: 0, scaleX: 1, scaleY: 1, scale: 1, flash: 0, walk: 0, headingX: 0, halo: 1, grounded: false });
+  const pose = (/** @type {any} */ kind, /** @type {number} */ k) => { const p = repos(); armPose(p, kind, { k, ux: 1, uy: 0, force: 3 }, 1); return p; };
+  const ecart = (/** @type {any} */ p) => Math.max(...Object.entries(repos()).filter(([, v]) => typeof v === 'number').map(([c, v]) => Math.abs(p[c] - Number(v))));
+  for (const kind of ['tossed', 'swallowed', 'crouch', 'sway', 'loom', 'cower']) {
+    assert.ok(ecart(pose(kind, 0)) < 1e-9 && ecart(pose(kind, 1)) < 1e-9, kind);
+    assert.ok(ecart(pose(kind, 0.4)) > 0.02, `${kind} : il se voit`);
+  }
+});
+
+test('engins de siège : l’explosion et les fissures tombent à côté quand le coup manque', () => {
+  for (const weapon of ['cannon', 'catapult', 'ballista']) {
+    const apres = /** @type {any} */ (coupDe({ weapon, outcome: 'miss' }).find((i) => i.now >= 2600));
+    const traces = apres.traits.filter((/** @type {any} */ t) => t.op === 'stroke' && t.x > milieu(5, 1).x);
+    assert.ok(traces.length > 0, weapon);
+    assert.ok(traces.every((/** @type {any} */ t) => t.y > milieu(7, 1).y + PAS * 0.2), `${weapon} : ${traces.map((/** @type {any} */ t) => (t.y - milieu(7, 1).y) / PAS)}`);
+  }
 });
 
 test('scission : le corps se déchire même si la liaison retire le pion dans la foulée ; démon renvoyé : une mort à part', () => {
