@@ -3,7 +3,7 @@
 import { getOrExtractMaskAlpha, isCellVisibleInMask } from '../../vision/fog.js';
 import { displayImageUrl } from '../../core/schema.js';
 import { linkedTint, mixHex } from '../medallion.js';
-import { woundIntensity } from './fx.js';
+import { lastMarkIndex, woundIntensity } from './fx.js';
 import {
   OBSCURED_TOKEN_ALPHA,
   PLAYER_DAMAGE_MS,
@@ -63,13 +63,14 @@ import { ArcanePen, TAU, clamp, drawStates, easeOut, hash, hex6, overshoot, smoo
  * @property {{ token: Token, until: number }|null} old aspect encore montré pendant un effet
  * @property {{ from: number, t0: number }} lift hauteur au repos avant le dernier changement d'élévation
  * @property {number} deathAt dernière mort jouée
+ * @property {number} [undoneAt] dernier coup annulé par le MJ
  * @property {number} deathEnd fin de cette mort : retiré avant, le pion reste dessiné jusque-là
  *
  * @typedef {{ kind: 'dissolve'|'floor'|'saddle'|'mount', id: string, token: Token, sprite: Sprite, spot: Spot, place: Place, t0: number, life: number, to?: Spot, shade: boolean }} Ghost
  * @typedef {{ x: number, y: number, vx: number, vy: number, gravity: number, drag: number, delay: number, life: number, r0: number, r1: number, alpha: number, color: string, add: boolean, t0: number, place: Place|null }} Grain
  * @typedef {{ t0: number, life: number, under: boolean, place: Place|null, draw: (ctx: Ctx, k: number, age: number) => void }} Effect
  * @typedef {{ id: string, x: number, y: number, size: number, text: string, color: string, t0: number, rank: number, place: Place|null }} Label
- * @typedef {{ x: number, y: number, radius: number, color: string, t0: number, grow: number, seed: number, place: Place|null, life: number }} Stain
+ * @typedef {{ x: number, y: number, radius: number, color: string, t0: number, grow: number, seed: number, place: Place|null, life: number, mark?: import('./fx.js').UndoneOnToken }} Stain
  */
 
 /** L'état affiché n'attend jamais la fin d'un effet plus d'une seconde réelle (critère 7). */
@@ -82,6 +83,8 @@ const EVENT_LIFE_MS = 2000;
 const DEATH_GRACE = 600 * PLAYER_FX_PACE;
 /** Durée de la plus longue mort, du premier coup à l'âme envolée : le feu, puis l'âme (950 + 1300). */
 const DEATH_LIFE = 2300;
+/** Après une annulation, délai où les PV rendus au pion ne se montrent pas comme un soin. */
+const UNDO_GRACE = 3000 * PLAYER_FX_PACE;
 /** La tache de sang s'estompe en 90 s réelles, comme sur l'écran du MJ. */
 const STAIN_LIFE = 90_000 * PLAYER_FX_PACE;
 const LABEL_LIFE = PLAYER_DAMAGE_MS * PLAYER_FX_PACE;
@@ -479,10 +482,18 @@ export class ArcaneScene {
     });
   }
 
-  /** Tache au sol : une teinte opaque, qui se voit aussi sur un sol sombre. @param {number} x @param {number} y @param {number} radius @param {string} color @param {number} grow */
-  stain(x, y, radius, color, grow) {
+  /** Tache au sol : une teinte opaque, qui se voit aussi sur un sol sombre. @param {number} x @param {number} y @param {number} radius @param {string} color @param {number} grow @param {import('./fx.js').UndoneOnToken} [mark] le coup qui l'a laissée */
+  stain(x, y, radius, color, grow, mark) {
     if (this.stains.length >= MAX_STAINS) this.stains.shift();
-    this.stains.push({ x, y: y + radius * 0.12, radius, color, t0: this.t, grow, seed: hash(this.t) * 50, place: this.place, life: this.layer.reduced ? REDUCED_LIFE * 2 : STAIN_LIFE });
+    this.stains.push({ x, y: y + radius * 0.12, radius, color, t0: this.t, grow, seed: hash(this.t) * 50, place: this.place, life: this.layer.reduced ? REDUCED_LIFE * 2 : STAIN_LIFE, mark });
+  }
+
+  /** Le MJ a annulé ce coup (contrat §9.8) : sa tache s'efface, et les PV rendus ne passent pas pour un soin. @param {import('./fx.js').UndoneOnToken} undone */
+  undo(undone) {
+    const index = lastMarkIndex(this.stains, undone);
+    if (index >= 0) this.stains.splice(index, 1);
+    const actor = this.actors.get(undone.tokenId);
+    if (actor) actor.undoneAt = this.t;
   }
 
   /** L'âme d'un pion s'élève : son portrait VIVANT, jamais le portrait barré de la mort. @param {Actor} actor @param {Token} living @param {string} [color] */
@@ -745,7 +756,7 @@ export class ArcaneScene {
     else if (token.kind === 'pc' && before.hp && token.hp && before.hp.max === token.hp.max) {
       // ⛔ Seulement les PJ : la table ne connaît pas les PV d'un PNJ, un effet les trahirait.
       const gained = token.hp.current - before.hp.current;
-      if (gained > 0) this.queue([actor], 600, () => this.heal(actor, gained));
+      if (gained > 0) this.queue([actor], 600, () => { if (this.t - (actor.undoneAt ?? -Infinity) > UNDO_GRACE) this.heal(actor, gained); });
       if (token.hp.current <= 0 && before.hp.current > 0) this.motion(actor, 'zero', 1200);
     }
 
@@ -1069,13 +1080,15 @@ export class ArcaneScene {
   wound(actor, lost, max) {
     const { x, y, w } = actor.spot;
     const heavy = woundIntensity(lost, max) === 'heavy';
+    /** @type {import('./fx.js').UndoneOnToken} */
+    const mark = { tokenId: actor.id, of: 'wound', hpLost: lost };
     if (!actor.motions.has('hit')) this.recoil(actor, { ux: 1, uy: 0 }, heavy ? 0.26 : 0.1, heavy ? 460 : 300);
     if (heavy) {
-      this.stain(x + w * 0.15, y + w * 0.1, w * 0.95, BLOOD[1], 700);
+      this.stain(x + w * 0.15, y + w * 0.1, w * 0.95, BLOOD[1], 700, mark);
       this.burst(x, y, w, 32, BLOOD, { solid: true, speed: 3.2, gravity: 2, size: 0.07 });
       this.quake(0.09);
     } else {
-      this.stain(x, y + w * 0.25, w * 0.5, BLOOD[1], 500);
+      this.stain(x, y + w * 0.25, w * 0.5, BLOOD[1], 500, mark);
       this.burst(x, y, w, 10, '#d0202a', { solid: true, speed: 2, gravity: 2 });
     }
   }
@@ -1130,7 +1143,7 @@ export class ArcaneScene {
     actor.deathEnd = DEATH_LIFE + this.queue([actor], 900, () => {
       const { x, y, w } = actor.spot;
       const color = { fire: '#3a2a22', magic: '#5a3a9a', poison: '#5f8a24', banished: '#5a2a7a' }[cause] ?? BLOOD[1];
-      this.stain(x, y, w * (cause === 'dismemberment' ? 1.25 : 0.95), color, 1500);
+      this.stain(x, y, w * (cause === 'dismemberment' ? 1.25 : 0.95), color, 1500, { tokenId: actor.id, of: 'death' });
       switch (cause) {
         case 'fire':
           this.effect(1700, (ctx, k, age) => {
@@ -1842,6 +1855,11 @@ export class ArcaneLayer {
         else scene.queue([actor], 300, () => scene.wound(actor, fx.hpLost, fx.maxHp));
       },
     });
+  }
+
+  /** Coup annulé par le MJ (contrat §9.8) : la trace peut être sur un étage que le pion a quitté. @param {import('./fx.js').UndoneOnToken} undone */
+  undoFx(undone) {
+    for (const scene of this.scenes.values()) scene.undo(undone);
   }
 
   /** Pouvoir (contrat §9.4 à §9.7), `fx` d'un genre de `POWER_KINDS`. Un message malformé ne joue rien. @param {any} op @param {{ now: number }} context */

@@ -24,7 +24,7 @@ import { DrawingsLayer } from '../render/layers/drawings.js';
 import { TemplatesLayer, resolveAttachedTemplates, obscuringZones, obscuringZoneRim, tokenObscurity } from '../render/layers/templates.js';
 import { PingsLayer } from '../render/layers/pings.js';
 import { ArcaneLayer, POWER_KINDS } from '../render/layers/arcane.js';
-import { parseFx, prefersReducedMotion, shouldPlayFx } from '../render/layers/fx.js';
+import { parseFx, parseUndoneFx, prefersReducedMotion, shouldPlayFx } from '../render/layers/fx.js';
 import { decodeFogPng, getOrExtractMaskAlpha, isCellVisibleInMask } from '../vision/fog.js';
 import { createPlayerLevelSelector } from '../ui/player/levelSelector.js';
 import { createSelectionStrip } from '../ui/player/selectionStrip.js';
@@ -1585,6 +1585,13 @@ export async function bootstrapPlayerApp(options = {}) {
         // Pouvoir (contrat §9.4) : des cases, pas un pion ; la couche reteste qui est vu, comme pour `attack`.
         if (POWER_KINDS.includes(p.kind)) {
           arcaneLayer.playPower(p, { now: Date.now() });
+          requestRender();
+          return;
+        }
+        // Coup annulé par le MJ (contrat §9.8) : le pion a pu être retiré, sa tache s'efface quand même.
+        const undone = parseUndoneFx(p);
+        if (undone) {
+          arcaneLayer.undoFx(undone);
           requestRender();
           return;
         }

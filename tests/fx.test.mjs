@@ -120,6 +120,24 @@ test('cause inconnue ou absente : blood ; blessure malformée refusée', () => {
   assert.equal(parseFx('wound', { hpLost: 'x', maxHp: 10 }), null);
 });
 
+test('coup annulé : sa tache disparaît de l’écran MJ, celles des autres coups restent', () => {
+  const layer = loaded();
+  const peints = () => { const { ctx, draws } = recorder(); layer.render(ctx, grid, level, { tokens: tokens(), now: 5000 }); return draws.length; };
+  layer.play({ kind: 'wound', hpLost: 9, maxHp: 10 }, { tokenId: 'g1', now: 0 });
+  const uneTache = peints();
+  assert.ok(uneTache > 0);
+  layer.play({ kind: 'wound', hpLost: 1, maxHp: 10 }, { tokenId: 'g1', now: 0 });
+  const deuxTaches = peints();
+  assert.ok(deuxTaches > uneTache);
+  layer.undo({ tokenId: 'g2', of: 'wound', hpLost: 1 });
+  layer.undo({ tokenId: 'g1', of: 'death' });
+  assert.equal(peints(), deuxTaches, 'autre pion, autre genre : rien ne change');
+  layer.undo({ tokenId: 'g1', of: 'wound', hpLost: 1 });
+  assert.equal(peints(), uneTache);
+  layer.undo({ tokenId: 'g1', of: 'wound', hpLost: 9 });
+  assert.equal(peints(), 0);
+});
+
 test('un effet n’est dessiné que sur l’étage du pion', () => {
   const layer = loaded();
   layer.play({ kind: 'death', cause: 'fire' }, { tokenId: 'g1', now: 0 });

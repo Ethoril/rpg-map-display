@@ -71,6 +71,8 @@ function ouvrir(depart) {
   /** @type {[any, string][]} */ const effets = [];
   /** @type {any[]} */ const attaques = [];
   /** @type {[string, any][]} */ const poses = [];
+  /** @type {any[]} */ const annules = [];
+  /** @type {(string|number)[]} */ const cerclesAnnules = [];
   let horloge = 1_000;
   const lien = startMjLink({
     store: /** @type {any} */ (store),
@@ -78,6 +80,8 @@ function ouvrir(depart) {
     createToken,
     playFx: (effet, tokenId) => { effets.push([effet, tokenId]); },
     playAttack: (op) => { attaques.push(op); },
+    undoFx: (undone) => { annules.push(undone); },
+    onImpactUndone: (queryId) => { cerclesAnnules.push(queryId); },
     activeLevelId: () => 'rdc',
     sessionId: 's1',
     onRiderToPlace: (tokenId, autour) => { poses.push([tokenId, autour]); },
@@ -104,7 +108,7 @@ function ouvrir(depart) {
   const enReserve = (ref) => (store.getCampaign()?.reserve ?? []).find((t) => t.link?.ref === ref) ?? null;
   /** @param {string} type */
   const emis = (type) => envoyes.filter((m) => m.type === type);
-  return { lien, envoyes, publies, effets, attaques, poses, recevoir, pion, enReserve, emis, avancer: (/** @type {number} */ ms) => { horloge += ms; } };
+  return { lien, envoyes, publies, effets, attaques, poses, annules, cerclesAnnules, recevoir, pion, enReserve, emis, avancer: (/** @type {number} */ ms) => { horloge += ms; } };
 }
 
 /** @typedef {ReturnType<typeof ouvrir>} Carte */
@@ -189,6 +193,26 @@ test('fx.attack : la carte reconnaît chacune des cinq issues du contrat', () =>
     const ops = planMjMessage(plateau, { ...message, payload: { ...message.payload, outcome } });
     assert.deepEqual(ops.map((op) => op.op), ['attack'], outcome);
   }
+});
+
+test('fx.undo : seul le coup annulé s’efface, une fois ; un pion caché ne se trahit pas ; une trace inconnue ne fait rien', (t) => {
+  const carte = ouvrir(campagne());
+  t.after(() => carte.lien.close());
+  const blessure = exemple('fx.wound : blessure');
+  const annulation = exemple('fx.undo : coup annulé');
+  const blesser = (/** @type {number} */ hpLost) => carte.recevoir({ ...blessure, payload: { ...blessure.payload, hpLost } });
+  const annuler = (/** @type {any} */ payload) => { carte.annules.length = 0; assert.deepEqual(carte.recevoir({ ...annulation, payload }), []); return carte.annules.map((row) => row.hpLost ?? row.of); };
+  assert.deepEqual(annuler({ wounds: [{ ref: 'p:o', hpLost: 4 }] }), [], 'rien n’a été joué');
+  blesser(4); blesser(2);
+  assert.deepEqual(annuler({ wounds: [{ ref: 'p:o', hpLost: 5 }] }), [], 'un soin d’un autre montant n’est pas ce coup');
+  assert.deepEqual(annuler({ wounds: [{ ref: 'p:o', hpLost: 4 }] }), [4]);
+  assert.deepEqual(annuler({ wounds: [{ ref: 'p:o', hpLost: 4 }] }), [], 'déjà effacé');
+  assert.deepEqual(annuler({ deaths: ['p:o'], wounds: 'x' }), [], 'pas de mort jouée, blessures malformées');
+  store.updateToken('o', { hidden: true });
+  blesser(3);
+  carte.publies.length = 0;
+  assert.deepEqual(annuler({ wounds: [{ ref: 'p:o', hpLost: 3 }] }), [3], 'l’écran MJ efface');
+  assert.deepEqual(carte.publies.filter(([type]) => type === 'fx'), [], 'rien vers la tablette');
 });
 
 // --- Récepteur de la carte : chaque exemple du sens outil → carte ---------------------------------------------------
@@ -398,6 +422,20 @@ const RECEPTION_CARTE = {
   'fx.point : ralliement': {
     effet: (c) => assert.deepEqual(c.publies.filter(([type]) => type === 'fx'),
       [['fx', { kind: 'point', levelId: 'rdc', from: { a: 2, b: 2 }, point: 'rally', targets: [{ cell: { a: 3, b: 2 } }] }]]),
+  },
+  'fx.undo : coup annulé': {
+    avant: ['fx.wound : blessure'],
+    effet: (c) => {
+      assert.deepEqual(c.annules, [{ tokenId: 'o', of: 'wound', hpLost: 4 }]);
+      assert.deepEqual(c.publies.filter(([type]) => type === 'fx').at(-1), ['fx', { kind: 'undo', tokenId: 'o', of: 'wound', hpLost: 4 }]);
+    },
+  },
+  'fx.undo : mort et sort de zone annulés': {
+    avant: ['fx.death : mort par le feu'],
+    effet: (c) => {
+      assert.deepEqual(c.annules, [{ tokenId: 'o', of: 'death' }]);
+      assert.deepEqual(c.cerclesAnnules, ['iq-1']);
+    },
   },
   'mount.request : demande de remonte': {
     effet: (c) => assert.deepEqual(c.emis('mount.refused').map((m) => m.payload), [{ riderRef: 'pj:c1', mountRef: 'p:h', reason: 'not-adjacent' }],

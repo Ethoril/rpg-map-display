@@ -230,6 +230,8 @@ export async function bootstrapGMApp(options = {}) {
     if (!query || impactAiming || !impactHoverCell || query.levelId !== levelId || gmPanel?.getActiveToolName?.() !== 'impact-pick') return [];
     return [{ ...impactCircle(grid, levelId, impactHoverCell, query.radiusCells), id: 'impact-preview', visibleToPlayers: false }];
   };
+  /** Cercles validés, par demande (contrat §9.8) : annuler le sort dans l'outil MJ retire le sien. @type {Map<string|number, string>} */
+  const impactPlaced = new Map();
   /** Le gabarit en cours de visée, s'il est toujours là. @returns {import('../core/types.js').Template|null} */
   const impactTemplate = () => {
     if (!impactAiming) return null;
@@ -243,13 +245,18 @@ export async function bootstrapGMApp(options = {}) {
     const aiming = impactAiming;
     if (!aiming) return;
     impactAiming = null;
-    if (!store.removeTemplate(aiming.templateId)) return;
-    transport?.publish({ type: 'template.remove', payload: { templateId: aiming.templateId }, at: Date.now(), by: 'gm' });
+    removeImpactCircle(aiming.templateId);
+  };
+  /** @param {string} templateId */
+  const removeImpactCircle = (templateId) => {
+    if (!store.removeTemplate(templateId)) return;
+    transport?.publish({ type: 'template.remove', payload: { templateId }, at: Date.now(), by: 'gm' });
     requestRender();
   };
   /**
    * Validation de la visée (Entrée, ou « Valider » dans le bandeau) : la case du centre courant du
-   * cercle part en `map.impact`, et le gabarit reste sur la table comme tout gabarit.
+   * cercle part en `map.impact`, et le gabarit reste sur la table comme tout gabarit, jusqu'à ce que
+   * le MJ l'efface ou annule le sort (contrat §9.8).
    * @returns {boolean} true si une réponse est partie
    */
   const validateImpact = () => {
@@ -262,6 +269,7 @@ export async function bootstrapGMApp(options = {}) {
     // ⭐ Avant la réponse : `answerImpact` clôt la demande, et le rappel qui l'écoute retirerait le
     // cercle s'il le croyait encore en visée. Un point d'impact validé, lui, reste sur la table.
     impactAiming = null;
+    impactPlaced.set(query.queryId, template.id);
     mjLink.answerImpact(cell);
     requestRender();
     return true;
@@ -1585,7 +1593,8 @@ export async function bootstrapGMApp(options = {}) {
     firebaseConfig: options.firebaseConfig || null,
     sessionId,
     role: 'gm',
-    loginHost: panelContainer,
+    // Sur la carte, pas dans le panneau : le panneau se construit après l'échéance et effaçait le bouton.
+    loginHost: document.getElementById('canvas-container') ?? panelContainer,
     onStatus: networkStatus.update,
     // A13 : SDK injoignable au démarrage puis CDN revenu — même reprise qu'une connexion tardive.
     onSdkRetabli: repartirEnLigne,
@@ -2067,6 +2076,16 @@ export async function bootstrapGMApp(options = {}) {
     playAttack: (op) => {
       fxLayer.playAttack(op, { now: Date.now(), reducedMotion: prefersReducedMotion() });
       requestRender();
+    },
+    // Coup ou sort de zone annulé dans l'outil MJ (contrat §9.8) : ses traces quittent la table.
+    undoFx: (undone) => {
+      fxLayer.undo(undone);
+      requestRender();
+    },
+    onImpactUndone: (queryId) => {
+      const templateId = impactPlaced.get(queryId);
+      impactPlaced.delete(queryId);
+      if (templateId) removeImpactCircle(templateId);
     },
     createToken,
     activeLevelId: () => store.getActiveLevelId(),

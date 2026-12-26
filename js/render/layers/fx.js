@@ -240,6 +240,27 @@ export function shouldPlayFx(token, isPlayerView) {
 }
 
 /**
+ * Trace d'un coup annulé par le MJ (contrat §9.8), sur le pion qui l'avait reçu.
+ * @typedef {{ tokenId: string, of: 'wound', hpLost: number }|{ tokenId: string, of: 'death' }} UndoneOnToken
+ */
+
+/** Événement `fx { kind: 'undo' }` reçu par la tablette, ou `null` s'il est malformé. @param {any} payload @returns {UndoneOnToken|null} */
+export function parseUndoneFx(payload) {
+  if (payload?.kind !== 'undo' || typeof payload.tokenId !== 'string' || !payload.tokenId) return null;
+  if (payload.of === 'death') return { tokenId: payload.tokenId, of: 'death' };
+  return payload.of === 'wound' && Number.isFinite(payload.hpLost) ? { tokenId: payload.tokenId, of: 'wound', hpLost: payload.hpLost } : null;
+}
+
+/** Rang de la dernière trace laissée par ce coup, `-1` si elle s'est déjà effacée. @param {readonly { mark?: UndoneOnToken }[]} rows @param {UndoneOnToken} undone */
+export function lastMarkIndex(rows, undone) {
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const { mark } = rows[i];
+    if (mark?.tokenId === undone.tokenId && mark.of === undone.of && (mark.of !== 'wound' || undone.of !== 'wound' || mark.hpLost === undone.hpLost)) return i;
+  }
+  return -1;
+}
+
+/**
  * Normalise un message `fx.*` de l'outil MJ (ou l'événement republié vers la tablette) en une
  * description d'effet, ou `null` s'il est malformé. Une cause inconnue vaut `blood`.
  *
@@ -287,6 +308,7 @@ function celluleValide(c) {
  *   ⚠ `parts` est une LISTE dès maintenant, alors qu'un effet n'a aujourd'hui qu'une seule
  *   partie (l'emprise du pion touché). L'arbitrage à venir sur les projectiles porte sur un
  *   trajet à DEUX extrémités : un garde construit pour une seule case devrait être rouvert.
+ * @property {UndoneOnToken} [mark]  le coup joué, pour l'effacer s'il est annulé (contrat §9.8)
  * @property {{ outcome: AttackOutcome, damage?: number }} [attack]
  *   Présent seulement pour une attaque (contrat §9.3) : un trait droit sans aucun sprite, qui
  *   vit `FX_ATTACK_MS`. Sa cible est posée dès le départ — les DEUX cases — et n'est jamais
@@ -334,7 +356,14 @@ export class FxLayer {
       rotation: reduced ? 0 : this.random() * Math.PI * 2,
       reduced,
       target: null,
+      mark: fx.kind === 'wound' ? { tokenId: context.tokenId, of: 'wound', hpLost: fx.hpLost } : { tokenId: context.tokenId, of: 'death' },
     });
+  }
+
+  /** Le MJ a annulé ce coup : son effet et sa tache s'effacent. @param {UndoneOnToken} undone */
+  undo(undone) {
+    const index = lastMarkIndex(this.active, undone);
+    if (index >= 0) this.active.splice(index, 1);
   }
 
   /**

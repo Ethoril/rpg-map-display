@@ -162,15 +162,22 @@ async function requestGoogleSignIn(role, host, transport) {
   const overlay = document.createElement('div');
   overlay.className = `firebase-login firebase-login-${role}`;
   overlay.setAttribute('role', 'status');
-  overlay.style.cssText =
-    role === 'players'
-      ? 'position:fixed;inset:0;z-index:1000;display:grid;place-items:center;background:#000;color:#fff'
-      : 'padding:12px;background:#3b1f1f;color:#fff;border:1px solid #d66';
 
   const button = document.createElement('button');
   button.type = 'button';
   button.textContent = 'Se connecter avec Google';
-  button.style.cssText = 'padding:12px 18px;font:inherit;cursor:pointer';
+  if (role === 'players') {
+    overlay.style.cssText = 'position:fixed;inset:0;z-index:1000;display:grid;place-items:center;background:#000;color:#fff';
+    button.style.cssText = 'padding:12px 18px;font:inherit;cursor:pointer';
+  } else {
+    // Vue MJ : une carte posée sur le plateau (`gm.css`), qui laisse préparer la partie sans se connecter.
+    const title = document.createElement('strong');
+    title.textContent = 'Connexion requise';
+    const text = document.createElement('p');
+    text.textContent = 'Tant que vous n’êtes pas connecté, rien n’est partagé avec les joueurs.';
+    button.className = 'gm-btn--primary';
+    overlay.append(title, text);
+  }
   overlay.appendChild(button);
   (host || document.body).appendChild(overlay);
 

@@ -65,7 +65,8 @@ button:focus-visible { outline: 3px solid var(--clair); outline-offset: -3px; }
 #desc { font-size: 14px; color: var(--doux); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .fiche button { flex: none; font-size: 15px; font-weight: 600; }
 #rejouer { background: var(--heros); color: #fff; }
-#tout[aria-pressed='true'] { background: var(--clair); color: var(--nuit); }
+#tout[aria-pressed='true'] { background: var(--clair); color: var(--nuit); line-height: 1.15; }
+#tout small { display: block; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
 
 #heros { display: grid; grid-template-columns: repeat(5, 1fr); padding: 0 6px 6px; }
 #heros button { background: none; padding: 2px; display: grid; justify-items: center; gap: 3px; font-size: 13px; color: var(--doux); }

@@ -321,3 +321,27 @@ test('abandon après la pose : Échap, demande remplacée et mj.impactCancel ret
     await context.close();
   }
 });
+
+test('sort annulé dans l’outil MJ : son cercle validé quitte la table, celui d’un autre sort reste', async ({ browser }) => {
+  const { context, gm, player, erreurs } = await monter(browser);
+  try {
+    for (const [i, queryId] of ['q1', 'q2'].entries()) {
+      await envoyer(gm, 'mj.impactQuery', { queryId, label: 'Purification', radiusCells: 1, casterRef: null });
+      await cliquerCase(gm, 4 + 3 * i, 4);
+      await expect.poll(async () => (await gabarits(gm)).length).toBe(i + 1);
+      await gm.keyboard.press('Enter');
+      await expect.poll(() => impacts(gm)).toHaveLength(i + 1);
+    }
+    await expect.poll(async () => (await gabarits(player)).length).toBe(2);
+    await envoyer(gm, 'fx.undo', { impactId: 'q1' });
+    for (const page of [gm, player]) await expect.poll(async () => (await gabarits(page)).map((/** @type {any} */ t) => t.origin)).toEqual([{ x: 750, y: 450 }]);
+    // Une seconde fois, ou pour un sort sans cercle : rien.
+    await envoyer(gm, 'fx.undo', { impactId: 'q1' });
+    await envoyer(gm, 'fx.undo', { impactId: 'q9' });
+    await gm.waitForTimeout(200);
+    expect(await gabarits(gm)).toHaveLength(1);
+    expect(erreurs).toEqual([]);
+  } finally {
+    await context.close();
+  }
+});

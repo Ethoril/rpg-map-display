@@ -67,6 +67,25 @@ test('chaque effet se voit, puis la scène revient au repos', async ({ page }) =
   expect(ennuis).toEqual([]);
 });
 
+test('« Tout voir » dit où il en est, repart au début après le dernier effet, et ne déplace rien', async ({ page }) => {
+  await ouvre(page);
+  const tout = page.locator('#tout');
+  const cadres = () => page.evaluate(() => ['scene', 'heros', 'liste'].map((id) => { const { x, y, width, height } = /** @type {HTMLElement} */ (document.getElementById(id)).getBoundingClientRect(); return [x, y, width, height]; }));
+  // L'avant-dernier effet : la visite passe au dernier, puis au premier.
+  await page.evaluate(() => { const { demo } = /** @type {any} */ (globalThis); const { famille, e } = demo.TOUS[demo.TOUS.length - 2]; demo.changeOnglet(`f-${famille}`, e); });
+  await expect(tout).toHaveText('Tout voir');
+  const avant = await cadres();
+  await tout.tap();
+  await expect(tout).toHaveText('Arrêter116/117 ↻');
+  expect(await cadres()).toEqual(avant);
+  await expect(tout).toHaveText('Arrêter117/117 ↻', { timeout: 15_000 });
+  await expect(tout).toHaveText('Arrêter1/117 ↻', { timeout: 15_000 });
+  await expect(tout).toHaveAttribute('aria-label', 'Arrêter, effet 1 sur 117, en boucle');
+  await tout.tap();
+  await expect(tout).toHaveText('Tout voir');
+  await expect(tout).not.toHaveAttribute('aria-label');
+});
+
 test('au doigt : le héros choisi avance, frappe, et la vague suivante arrive', async ({ page }) => {
   const ennuis = await ouvre(page);
   /** @param {number} ms */
