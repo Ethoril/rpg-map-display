@@ -5,6 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ArcaneLayer } from '../js/render/layers/arcane.js';
+import { TRADITIONS } from '../js/render/layers/arcaneTraditions.js';
 import { BREATHS, armPose } from '../js/render/layers/arcaneArms.js';
 import { GODS } from '../js/render/layers/arcaneMagic.js';
 import { TokensLayer, TOKEN_MOVE_STEP_MS, PLAYER_DAMAGE_MS, playerMoveStepMs } from '../js/render/layers/tokens.js';
@@ -306,7 +307,7 @@ test('la mort s’affiche en moins d’une seconde, même derrière un coup', ()
 });
 
 test('toute mort libère une âme : le portrait du vivant s’élève au-dessus du corps', () => {
-  for (const cause of /** @type {const} */ (['blood', 'fire', 'magic', 'poison', 'decapitation', 'dismemberment'])) {
+  for (const cause of /** @type {const} */ (['blood', 'fire', 'magic', 'poison', 'decapitation', 'dismemberment', 'explosion'])) {
     const { arcane, image, film } = banc();
     const vivant = pion('gob', 3, 1);
     image([vivant], 1000);
@@ -407,7 +408,7 @@ test('mouvement réduit : ni bond, ni particule, ni secousse ; le chiffre reste'
   arcane.destroy();
 });
 
-test('un état entre en scène puis se fige ; l’état d’un autre jeu garde son seul badge', () => {
+test('un état entre en scène puis se fige ; un état sans marque garde son seul badge', () => {
   const { image, film } = banc();
   image([pion('gob', 3, 1)], 1000);
   const sonne = [pion('gob', 3, 1, { markers: ['stunned'] })];
@@ -421,7 +422,7 @@ test('un état entre en scène puis se fige ; l’état d’un autre jeu garde s
   assert.deepEqual(poses[poses.length - 1].traits, image(charge, 30_000).traits, 'les marques posées ne lisent plus le temps');
   const nu = banc().image([pion('gob', 3, 1)], 1000).traits.length;
   assert.ok(fin.traits.length > nu, 'les étoiles restent');
-  assert.equal(banc().image([pion('gob', 3, 1, { markers: ['charmed'] })], 1000).traits.length, nu);
+  assert.equal(banc().image([pion('gob', 3, 1, { markers: ['etat-inconnu'] })], 1000).traits.length, nu);
 });
 
 test('un pincement étire les pions déjà peints et ne les repeint qu’une fois fini', () => {
@@ -754,10 +755,10 @@ test('actions, cornes et engloutissement : le pion bouge sur place et revient ex
 });
 
 test('chaque pose d’arme et d’action part du repos et y revient', () => {
-  const repos = () => ({ dx: 0, dy: 0, lift: 0, rotation: 0, scaleX: 1, scaleY: 1, scale: 1, flash: 0, walk: 0, headingX: 0, halo: 1, grounded: false });
+  const repos = () => ({ dx: 0, dy: 0, lift: 0, rotation: 0, scaleX: 1, scaleY: 1, scale: 1, flash: 0, walk: 0, headingX: 0, halo: 1, grounded: false, alpha: 1 });
   const pose = (/** @type {any} */ kind, /** @type {number} */ k) => { const p = repos(); armPose(p, kind, { k, ux: 1, uy: 0, force: 3 }, 1); return p; };
   const ecart = (/** @type {any} */ p) => Math.max(...Object.entries(repos()).filter(([, v]) => typeof v === 'number').map(([c, v]) => Math.abs(p[c] - Number(v))));
-  for (const kind of ['tossed', 'swallowed', 'crouch', 'sway', 'loom', 'cower', 'crushed', 'levitate', 'warped', 'shiver']) {
+  for (const kind of ['tossed', 'swallowed', 'crouch', 'sway', 'loom', 'cower', 'crushed', 'levitate', 'warped', 'shiver', 'sink', 'swell']) {
     assert.ok(ecart(pose(kind, 0)) < 1e-9 && ecart(pose(kind, 1)) < 1e-9, kind);
     assert.ok(ecart(pose(kind, 0.4)) > 0.02, `${kind} : il se voit`);
   }
@@ -811,4 +812,103 @@ test('coup annulé par le MJ : la tache quitte la table, et les PV rendus ne pas
   const soigne = suite(false);
   assert.ok(soigne.fin > soigne.propre, 'un vrai soin laisse la tache');
   assert.equal(soigne.soin, true);
+});
+
+// ── Lot 4 : L'Ombre du Seigneur Démon ──────────────────────────────────────────────────────────
+
+const TRADITIONS_OMBRE = Object.keys(TRADITIONS);
+/** Ce qui se dessine autour d'une case, corps du pion compris. @param {any[]} film @param {number} a @param {number} b */
+const autour = (film, a, b) => film.map((i) => i.traits.filter((/** @type {any} */ t) => Math.hypot(t.x - milieu(a, b).x, t.y - milieu(a, b).y) < PAS * 1.2)
+  .map((/** @type {any} */ t) => [t.op, Math.round(t.x), Math.round(t.y), Math.round(t.alpha * 100)]));
+
+test('lot 4 : chaque tradition a son dessin sans forme, sur sa cible comme sur le lanceur seul', () => {
+  for (const targets of [[{ cell: { a: 7, b: 1 } }], undefined]) {
+    const vus = new Map([[trait(sortDe({ targets })), 'sans tradition']]);
+    for (const domain of TRADITIONS_OMBRE) {
+      const film = sortDe({ domain, targets });
+      assert.equal(film[film.length - 1].animationActive, false, domain);
+      assert.equal(vus.get(trait(film)), undefined, domain);
+      vus.set(trait(film), domain);
+    }
+  }
+});
+
+test('lot 4 : illusion, invocation, téléportation et convocation ne font pas réagir la cible ; les autres, si', () => {
+  const calme = JSON.stringify(autour(banc().film([pion('pj', 2, 1, { kind: 'pc' }), pion('gob', 9, 1)], 1000, 9000), 9, 1));
+  const chez = (/** @type {string} */ domain) => {
+    const b = banc();
+    const pions = [pion('pj', 2, 1, { kind: 'pc' }), pion('gob', 9, 1)];
+    b.image(pions, 1000);
+    b.arcane.playPower({ kind: 'spell', from: { a: 2, b: 1 }, levelId: 'l', outcome: 'cast', domain, targets: [{ cell: { a: 9, b: 1 } }] }, { now: 1000 });
+    return JSON.stringify(autour(b.film(pions, 1000, 9000), 9, 1));
+  };
+  for (const domain of TRADITIONS_OMBRE) assert.equal(chez(domain) === calme, TRADITIONS[domain].self === true, domain);
+  assert.deepEqual(TRADITIONS_OMBRE.filter((id) => TRADITIONS[id].self), ['illusion', 'conjuration', 'teleportation', 'convocation']);
+  const pions = [pion('b', 10, 2)];
+  for (const domain of ['illusion', 'conjuration', 'teleportation', 'convocation']) {
+    const targets = [{ cell: { a: 7, b: 1 } }, { cell: { a: 10, b: 2 } }];
+    assert.equal(trait(sortDe({ domain, targets }, undefined, pions)), trait(sortDe({ domain, targets: undefined }, undefined, pions)), `${domain} : un seul dessin, quel que soit le nombre de cibles`);
+  }
+});
+
+test('lot 4 : une cible que la table ne voit pas ne laisse aucune trace d’une tradition', () => {
+  const vue = { masque: masque(0, 8) };
+  const targets = [{ cell: { a: 7, b: 1 } }, { cell: { a: 10, b: 2 } }];
+  for (const domain of TRADITIONS_OMBRE) {
+    assert.equal(trait(sortDe({ domain, targets }, vue, [pion('b', 10, 2)])), trait(sortDe({ domain, targets: targets.slice(0, 1) }, vue, [pion('b', 10, 2)])), domain);
+  }
+});
+
+test('lot 4 : chaque affliction de L’Ombre laisse sa marque, différente des autres, et se fige', () => {
+  const nu = banc().image([pion('gob', 3, 1)], 1000).traits;
+  const marques = new Set();
+  for (const id of ['weakened', 'charmed', 'compelled', 'diseased', 'slowed', 'dazed', 'defenseless']) {
+    const b = banc();
+    b.image([pion('gob', 3, 1)], 1000);
+    const pose = [pion('gob', 3, 1, { markers: [id] })];
+    const film = b.film(pose, 1020, 7000);
+    const fin = film[film.length - 1];
+    assert.ok(film[5].animationActive && !fin.animationActive, id);
+    assert.ok(fin.traits.length > nu.length, id);
+    assert.deepEqual(fin.traits, b.image(pose, 60_000).traits, `${id} : plus rien ne bouge`);
+    marques.add(JSON.stringify(fin.traits));
+  }
+  assert.equal(marques.size, 7);
+});
+
+test('lot 4 : l’abri arrête le tir manqué devant la cible ; sans abri, la flèche passe à côté d’elle', () => {
+  const passe = (/** @type {any} */ plus) => coupDe({ weapon: 'arrow', outcome: 'miss', damage: undefined, ...plus }).slice(0, 60)
+    .flatMap((i) => i.traits).filter((/** @type {any} */ t) => !t.sprite && t.op !== 'text' && Math.hypot(t.x - milieu(7, 1).x, t.y - milieu(7, 1).y - PAS * 0.55) < PAS * 0.25).length;
+  assert.ok(passe({}) > 0, 'elle passe');
+  assert.equal(passe({ defence: 'cover' }), 0, 'arrêtée au muret');
+  assert.ok(coupDe({ weapon: 'arrow', defence: 'cover' }).some((i) => i.textes.includes('5')), 'un tir qui porte garde ses dégâts');
+});
+
+test('lot 4 : un coup de mêlée porte son élément, une morsure aussi ; un tir non', () => {
+  for (const weapon of [undefined, 'bite', 'tail']) {
+    const films = [undefined, 'fire', 'poison', 'corrosion'].map((element) => trait(coupDe({ weapon, element })));
+    assert.ok(new Set(films).size >= 3, String(weapon));
+  }
+  assert.equal(trait(coupDe({ weapon: 'arrow', element: 'fire' })), trait(coupDe({ weapon: 'arrow' })));
+  assert.equal(trait(coupDe({ outcome: 'miss', element: 'fire' })), trait(coupDe({ outcome: 'miss' })), 'un coup manqué ne brûle pas');
+});
+
+test('lot 4 : la mort explosive éclate en boule de feu', () => {
+  const mort = (/** @type {any} */ cause) => {
+    const b = banc();
+    b.image([pion('gob', 3, 1)], 1000);
+    b.arcane.playFx({ kind: 'death', cause }, { tokenId: 'gob', levelId: 'l', now: 1000 });
+    return b.film([Object.freeze({ ...pion('gob', 3, 1), dead: true })], 1000, 9000);
+  };
+  const flammes = (/** @type {any[]} */ film) => Math.max(...film.map((i) => i.traits.filter((/** @type {any} */ t) => t.op === 'image' && t.alpha > 0 && Math.hypot(t.x - milieu(3, 1).x, t.y - milieu(3, 1).y) > PAS * 0.45).length));
+  assert.ok(flammes(mort('explosion')) > flammes(mort('blood')) + 10);
+});
+
+test('lot 4 : Pas du Vide et invisibilité rendent le pion entier à sa case', () => {
+  for (const op of ['void-step', 'unseen', 'intangible', 'manifest', 'swallow'].map((t) => ({ kind: 'trait', trait: t }))) {
+    const film = pouvoirDe(op);
+    const corps = (/** @type {any} */ i) => i.traits.filter((/** @type {any} */ t) => t.sprite && t.alpha > 0.9).map((/** @type {any} */ t) => Math.round(t.x));
+    assert.deepEqual(corps(film[film.length - 1]).sort(), [Math.round(milieu(2, 1).x), Math.round(milieu(7, 1).x)].sort(), op.trait);
+    assert.ok(film.some((i) => corps(i).length < 2), `${op.trait} : il s’efface un instant`);
+  }
 });

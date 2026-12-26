@@ -463,6 +463,26 @@ const RECEPTION_CARTE = {
     effet: (c) => assert.deepEqual(c.publies.filter(([type]) => type === 'fx'),
       [['fx', { kind: 'action', levelId: 'rdc', from: { a: 2, b: 2 }, action: 'first-aid', targets: [{ cell: { a: 3, b: 2 } }] }]]),
   },
+  'fx.attack : tir arrêté par un abri': {
+    effet: (c) => assert.deepEqual(c.publies.filter(([type]) => type === 'attack'),
+      [['attack', { from: { a: 2, b: 2 }, to: { a: 3, b: 2 }, levelId: 'rdc', outcome: 'miss', weapon: 'arrow', defence: 'cover' }]]),
+  },
+  'fx.spell : tradition des Runes': {
+    effet: (c) => assert.deepEqual(c.publies.filter(([type]) => type === 'fx'),
+      [['fx', { kind: 'spell', levelId: 'rdc', from: { a: 2, b: 2 }, outcome: 'cast', domain: 'runes', targets: [{ cell: { a: 3, b: 2 } }] }]]),
+  },
+  'fx.spell : concentration rompue': {
+    effet: (c) => assert.deepEqual(c.publies.filter(([type]) => type === 'fx'),
+      [['fx', { kind: 'spell', levelId: 'rdc', from: { a: 2, b: 2 }, outcome: 'cast', domain: 'air', form: 'concentrate-broken' }]]),
+  },
+  'fx.trait : piétinement': {
+    effet: (c) => assert.deepEqual(c.publies.filter(([type]) => type === 'fx'),
+      [['fx', { kind: 'trait', levelId: 'rdc', from: { a: 3, b: 2 }, trait: 'trample', targets: [{ cell: { a: 2, b: 2 } }] }]]),
+  },
+  'fx.point : démence, panique': {
+    effet: (c) => assert.deepEqual(c.publies.filter(([type]) => type === 'fx'),
+      [['fx', { kind: 'point', levelId: 'rdc', from: { a: 2, b: 2 }, point: 'madness-panic' }]]),
+  },
   'fx.action : pavois planté au nord': {
     effet: (c) => assert.deepEqual(c.publies.filter(([type]) => type === 'fx'), [['fx', { kind: 'action', levelId: 'rdc', from: { a: 3, b: 2 }, action: 'pavise', facing: 'north' }]]),
   },
