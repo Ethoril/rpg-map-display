@@ -201,8 +201,10 @@ rpg-map-display/                  racine du dépôt — les deux postes de déve
 │   │                                  ⛔ vue joueurs SEULE, présentation seule : ni store, ni réseau ;
 │   │                                  rien ne se dessine hors des cases vues ; aucune image au repos
 │   │       ├─ arcaneArms.js      [Arcane] lots 2A et 2D, liste commune : ce que chaque famille d'arme et chaque attaque naturelle montre (contrat §9.3), charge, balayage, maladresse, Traits de créature (§9.6), actions sans coup porté et jauge de recharge (§9.9)
+│   │       ├─ arcaneGuns.js      [Arcane] lot 3, liste commune : armes modernes et futuristes, lames énergétiques, champs de force et boucliers, arme enrayée, recharge sans jauge (contrat §9.3 et §9.9)
 │   │       ├─ arcaneMagic.js     [Arcane] lots 2B, 2C et 2E : domaines, formes et issues d'un sort (contrat §9.4), prières (§9.5), points (§9.7)
-│   │       ├─ arcaneStates.js    [Arcane] pinceaux partagés et marques des 16 états d'arcane.js
+│   │       ├─ arcaneStates.js    [Arcane] pinceaux partagés et marques des 19 états d'arcane.js
+│   │       ├─ arcaneWarp.js      [Arcane] lot 3, liste commune : disciplines psychiques, phénomènes et périls du Warp (§9.4), possession et mutation (§9.6), pièce du Destin (§9.7), aide, soins et rites (§9.9)
 │   │       ├─ fogLayer.js        [2]  masque + trois états de rendu
 │   │       ├─ templates.js       [2]  gabarits de zone d'effet
 │   │       ├─ engagements.js     [L5] traits d'engagement du contrat de liaison §10, et halo

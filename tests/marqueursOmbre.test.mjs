@@ -23,14 +23,23 @@ const NOUVEAUX = {
 const ANCIENS = ['unconscious', 'prone', 'stunned', 'entangled', 'terror', 'fear', 'blinded', 'deafened',
   'broken', 'frenzy', 'fatigued', 'ablaze', 'bleeding', 'poisoned', 'tainted', 'surprised'];
 
-test('O0 : vingt-trois marqueurs, les seize anciens d’abord et dans le même ordre (rang des badges inchangé)', () => {
-  assert.equal(STATUS_MARKER_IDS.length, 23);
-  assert.deepEqual(STATUS_MARKER_IDS.slice(0, 16), ANCIENS);
-  assert.deepEqual([...STATUS_MARKER_IDS.slice(16)].sort(), Object.keys(NOUVEAUX).sort());
+/** Imperium Maledictum (26/12/2026). Mourant passe devant Inconscient, qu'il remplaçait à l'envoi : la troncature ne doit pas le cacher. */
+const IMPERIUM = {
+  dying: { label: 'Mourant', category: 'damage', source: 'delapouite/half-dead' },
+  incapacitated: { label: 'Neutralisé', category: 'control', source: 'lorc/imprisoned' },
+  overloaded: { label: 'Surchargé', category: 'control', source: 'delapouite/weight' },
+};
+
+test('vingt-six marqueurs : l’ordre des anciens ne bouge pas, Mourant d’abord', () => {
+  assert.equal(STATUS_MARKER_IDS.length, 26);
+  assert.equal(STATUS_MARKER_IDS[0], 'dying');
+  const sans = STATUS_MARKER_IDS.filter((id) => !Object.hasOwn(IMPERIUM, id));
+  assert.deepEqual(sans.slice(0, 16), ANCIENS);
+  assert.deepEqual([...sans.slice(16)].sort(), Object.keys(NOUVEAUX).sort());
 });
 
 test('O0 : libellé français, catégorie et icône de chaque nouveau marqueur', () => {
-  for (const [id, attendu] of Object.entries(NOUVEAUX)) {
+  for (const [id, attendu] of Object.entries({ ...NOUVEAUX, ...IMPERIUM })) {
     assert.equal(/** @type {Record<string, string>} */ (STATUS_MARKER_LABEL_FR)[id], attendu.label, id);
     assert.equal(/** @type {Record<string, string>} */ (STATUS_MARKER_CATEGORY)[id], attendu.category, id);
     assert.equal(ICONS[id]?.source, attendu.source, id);
@@ -43,19 +52,19 @@ test('O0 : libellé français, catégorie et icône de chaque nouveau marqueur',
 test('O0 : provenance et attribution des sept icônes (SOURCES.md, attributions.html)', () => {
   const sources = readFileSync(new URL('../assets/icons/status/SOURCES.md', import.meta.url), 'utf8');
   const attributions = readFileSync(new URL('../attributions.html', import.meta.url), 'utf8');
-  for (const [id, attendu] of Object.entries(NOUVEAUX)) {
+  for (const [id, attendu] of Object.entries({ ...NOUVEAUX, ...IMPERIUM })) {
     assert.ok(sources.includes(`\`${id}\``) && sources.includes(attendu.source), `SOURCES.md : ${id}`);
-    assert.ok(attributions.includes(`lorc/${attendu.source.split('/')[1]}.html`), `attributions.html : ${id}`);
+    assert.ok(attributions.includes(`${attendu.source}.html`), `attributions.html : ${id}`);
   }
-  assert.ok(attributions.includes('vingt-trois icônes'), 'attributions.html compte vingt-trois icônes');
+  assert.ok(attributions.includes('vingt-six icônes'), 'attributions.html compte vingt-six icônes');
 });
 
 test('O0 : le contrat de liaison (§5) et ses exemples connaissent les sept marqueurs ; un inconnu reste refusé', () => {
-  assert.equal(MARQUEURS.length, 23);
-  for (const id of Object.keys(NOUVEAUX)) assert.ok(MARQUEURS.includes(id), id);
+  assert.equal(MARQUEURS.length, 26);
+  for (const id of Object.keys({ ...NOUVEAUX, ...IMPERIUM })) assert.ok(MARQUEURS.includes(id), id);
   const contrat = readFileSync(new URL('../docs/CONTRAT-LIAISON-OUTIL-MJ.md', import.meta.url), 'utf8');
   const section5 = contrat.slice(contrat.indexOf('## 5.'), contrat.indexOf('## 6.'));
-  for (const [id, attendu] of Object.entries(NOUVEAUX)) {
+  for (const [id, attendu] of Object.entries({ ...NOUVEAUX, ...IMPERIUM })) {
     assert.ok(section5.includes(`\`${id}\``) && section5.includes(attendu.label), `contrat §5 : ${id}`);
   }
   const exemple = EXEMPLES.find(e => e.nom.startsWith('token.state : PNJ blessé'));

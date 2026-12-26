@@ -444,6 +444,25 @@ const RECEPTION_CARTE = {
     effet: (c) => assert.deepEqual(c.publies.filter(([type]) => type === 'fx'),
       [['fx', { kind: 'action', levelId: 'rdc', from: { a: 2, b: 2 }, action: 'aim', targets: [{ cell: { a: 3, b: 2 } }] }]]),
   },
+  'fx.attack : lance-flammes, trois cibles, un champ de force': {
+    effet: (c) => assert.deepEqual(c.publies.filter(([type]) => type === 'attack').map(([, p]) => [p.weapon, p.damage, p.others]),
+      [['flamer', 5, [{ cell: { a: 6, b: 6 }, damage: 3 }, { cell: { a: 9, b: 9 }, defence: 'field' }]]]),
+  },
+  'fx.spell : télékinésie poussée, péril du Warp': {
+    effet: (c) => assert.deepEqual(c.publies.filter(([type]) => type === 'fx'),
+      [['fx', { kind: 'spell', levelId: 'rdc', from: { a: 2, b: 2 }, outcome: 'cast', domain: 'telekinesis', push: true, peril: 'shockwave', targets: [{ cell: { a: 3, b: 2 }, damage: 4 }] }]]),
+  },
+  'fx.spell : purge du Warp, phénomène psychique': {
+    effet: (c) => assert.deepEqual(c.publies.filter(([type]) => type === 'fx'),
+      [['fx', { kind: 'spell', levelId: 'rdc', from: { a: 2, b: 2 }, outcome: 'cast', form: 'purge', phenomenon: 'frost' }]]),
+  },
+  'fx.point : Destin brûlé': {
+    effet: (c) => assert.deepEqual(c.publies.filter(([type]) => type === 'fx'), [['fx', { kind: 'point', levelId: 'rdc', from: { a: 2, b: 2 }, point: 'destiny-burnt' }]]),
+  },
+  'fx.action : premiers soins': {
+    effet: (c) => assert.deepEqual(c.publies.filter(([type]) => type === 'fx'),
+      [['fx', { kind: 'action', levelId: 'rdc', from: { a: 2, b: 2 }, action: 'first-aid', targets: [{ cell: { a: 3, b: 2 } }] }]]),
+  },
   'fx.action : pavois planté au nord': {
     effet: (c) => assert.deepEqual(c.publies.filter(([type]) => type === 'fx'), [['fx', { kind: 'action', levelId: 'rdc', from: { a: 3, b: 2 }, action: 'pavise', facing: 'north' }]]),
   },

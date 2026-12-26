@@ -64,6 +64,10 @@ export const ICONS = {
   slowed: { label: 'Ralenti', source: 'lorc/snail', author: 'Lorc' },
   dazed: { label: 'Stupéfait', source: 'lorc/brain-freeze', author: 'Lorc' },
   defenseless: { label: 'Vulnérable', source: 'lorc/broken-shield', author: 'Lorc' },
+  // Imperium Maledictum (outil MJ, lot 3 des effets, 26/12/2026) : dessins proposés, à confirmer par le mainteneur.
+  dying: { label: 'Mourant', source: 'delapouite/half-dead', author: 'Delapouite' },
+  incapacitated: { label: 'Neutralisé', source: 'lorc/imprisoned', author: 'Lorc' },
+  overloaded: { label: 'Surchargé', source: 'delapouite/weight', author: 'Delapouite' },
 };
 
 /**

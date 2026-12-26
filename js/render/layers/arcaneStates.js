@@ -41,6 +41,7 @@ const SHAPES = {
   oeil: 'M0 12C5 4 19 4 24 12 19 20 5 20 0 12zM12 7a5 5 0 1 0 .01 0z',
   fleche: 'M12 1l9 10h-6v12H9V11H3z',
   feuille: 'M12 23c-9-6-9-15 0-22 9 7 9 16 0 22zM11.500 5v15h1V5z',
+  poids: 'M9 6a3.500 3.500 0 1 1 6 0h3l4 16H2L6 6zM12 2.300a1.500 1.500 0 1 0 .01 0z',
   poing: 'M4 8c0-3 3-4 4-2 1-3 4-3 4 0 1-3 4-3 4 0 1-2 4-1 4 2v8c0 4-3 6-7 6H9c-3 0-5-3-5-6zM8 8v5M12 7v6M16 8v5',
 };
 
@@ -278,6 +279,47 @@ const MARKS = {
       ctx.fillText('z', x + w * (0.12 + i * 0.16), y - w * (0.12 + i * 0.17) + (1 - z) * w * 0.2);
     }
   },
+  // Mourant : plongé dans l'ombre et cerné de rouge, sans les « z » du sommeil (David, 26/12/2026).
+  dying: (_pen, ctx, { x, y, w, e }) => {
+    ctx.fillStyle = `rgba(30,4,8,${0.6 * e})`;
+    ctx.beginPath();
+    ctx.arc(x, y, w * 0.49, 0, TAU);
+    ctx.fill();
+    ctx.strokeStyle = '#ff5a3a';
+    ctx.lineWidth = w * 0.045;
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    for (const [px, py] of [[-0.45, 0], [-0.16, 0], [-0.08, -0.2], [0.03, 0.18], [0.12, -0.08], [0.18, 0], [0.45, 0]]) ctx.lineTo(x + px * w * e, y + py * w);
+    ctx.stroke();
+  },
+  // Neutralisé : le portrait passe derrière des barreaux ternes.
+  incapacitated: (_pen, ctx, { x, y, w, e }) => {
+    ctx.fillStyle = `rgba(40,46,60,${0.6 * e})`;
+    ctx.beginPath();
+    ctx.arc(x, y, w * 0.49, 0, TAU);
+    ctx.fill();
+    ctx.strokeStyle = '#c4ccd8';
+    ctx.lineWidth = w * 0.05;
+    ctx.beginPath();
+    for (let i = -2; i <= 2; i++) {
+      const half = Math.sqrt(0.25 - (i * 0.19) ** 2) * w * e;
+      ctx.moveTo(x + i * 0.19 * w, y - half);
+      ctx.lineTo(x + i * 0.19 * w, y + half);
+    }
+    ctx.stroke();
+    ctx.strokeStyle = '#8a94a6';
+    ctx.lineWidth = w * 0.06;
+    ctx.beginPath();
+    ctx.arc(x, y, w * 0.52, 0, TAU * e);
+    ctx.stroke();
+  },
+  // Surchargé : un poids tombe sur le pion et y reste.
+  overloaded: (pen, ctx, { x, y, w, age }) => {
+    const size = overshoot(age / 380);
+    const top = y - w * (0.62 + 0.5 * (1 - clamp(age / 200)));
+    pen.shape(ctx, 'poids', x, top, w * 0.62 * size, '#17141c');
+    pen.shape(ctx, 'poids', x, top, w * 0.54 * size, '#a7a2b4');
+  },
   blinded: (pen, ctx, m) => {
     const { x, y, w, e } = m;
     clipDisc(ctx, m);
@@ -457,7 +499,7 @@ const MARKS = {
   },
 };
 
-/** Les états qui ont une marque Arcane : ceux de Warhammer. */
+/** Les états qui ont une marque Arcane : ceux de Warhammer et d'Imperium Maledictum. */
 export const ARCANE_STATES = Object.freeze(Object.keys(MARKS));
 
 /**
@@ -503,7 +545,15 @@ export function statePose(pose, markers, ageOf, w) {
     pose.dy += w * 0.12 * k;
     pose.halo = 0.35;
   }
-  a = age('unconscious');
+  a = age('overloaded');
+  if (a >= 0) {
+    const k = overshoot(a / 380);
+    pose.grounded = true;
+    pose.scaleY *= 1 - 0.14 * k;
+    pose.scaleX *= 1 + 0.07 * k;
+    pose.dy += w * 0.06 * k;
+  }
+  a = Math.max(age('unconscious'), age('dying'));
   if (a >= 0) {
     const k = smooth(a / 700);
     pose.grounded = true;

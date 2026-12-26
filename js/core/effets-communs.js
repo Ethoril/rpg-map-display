@@ -20,10 +20,17 @@ export const EFFETS_COMMUNS = Object.freeze({
       sling: 'Fronde', blowpipe: 'Sarbacane', whip: 'Fouet ou langue', scatter: 'Arme à dispersion', repeater: 'Arbalète à répétition',
       volley: 'Arme à feu à répétition', cannon: 'Canon', ballista: 'Baliste', catapult: 'Catapulte', flamethrower: 'Lance-feu à malepierre',
       claws: 'Griffes', bite: 'Morsure', horns: 'Cornes', tail: 'Coup de queue', chill: 'Étreinte glaciale', engulf: 'Engloutissement',
+      laser: 'Laser', bolter: 'Bolter', slugs: 'Balles', burst: 'Rafale', sniper: 'Fusil de précision', plasma: 'Plasma', overcharge: 'Plasma surchargé',
+      melta: 'Fuseur', flamer: 'Lance-flammes', needles: 'Aiguilles et fléchettes', graviton: 'Graviton', shuriken: 'Shuriken', pulse: 'Arme à impulsions',
+      arc: 'Arc électrique', phosphor: 'Phosphore', radium: 'Radium', rocket: 'Missile ou roquette', volkite: 'Rayon d’éradication',
+      chain: 'Arme tronçonneuse', power: 'Arme de pouvoir', force: 'Arme de force', shock: 'Arme électrique',
     }),
     element: Object.freeze({ fire: 'Feu', cold: 'Froid', poison: 'Poison', corrosion: 'Corrosion', lightning: 'Foudre', smoke: 'Fumée' }),
     move: Object.freeze({ charge: 'Charge', sweep: 'Tourbillon' }),
-    mishap: Object.freeze({ fumble: 'Maladresse', explosion: 'Arme qui explose' }),
+    mishap: Object.freeze({ fumble: 'Maladresse', explosion: 'Arme qui explose', jam: 'Arme enrayée' }),
+    defence: Object.freeze({
+      field: 'Champ de force', 'field-overload': 'Champ de force surchargé', 'field-flash': 'Éclair du champ de conversion', 'shield-broken': 'Bouclier brisé',
+    }),
   }),
   /** Mort (§9.2). */
   'fx.death': Object.freeze({
@@ -39,12 +46,24 @@ export const EFFETS_COMMUNS = Object.freeze({
       petty: 'Magie mineure', fire: 'Feu', heavens: 'Cieux', metal: 'Métal', beasts: 'Bêtes', life: 'Vie', light: 'Lumière', death: 'Mort', shadow: 'Ombres',
       high: 'Haute magie', sea: 'Mer', elven: 'Magie elfique', witchcraft: 'Sorcellerie', hedgecraft: 'Magie de village',
       necromancy: 'Nécromancie', daemonology: 'Démonologie', nurgle: 'Nurgle', slaanesh: 'Slaanesh', tzeentch: 'Tzeentch', waaagh: 'Waaagh', maw: 'Gueule',
+      psychic: 'Pouvoir psychique mineur', biomancy: 'Biomancie', divination: 'Divination', pyromancy: 'Pyromancie', telekinesis: 'Télékinésie', telepathy: 'Télépathie',
     }),
     form: Object.freeze({
       channel: 'Focalisation', missile: 'Projectile magique', area: 'Zone', wall: 'Mur', vortex: 'Vortex', ward: 'Protection', boon: 'Bienfait',
-      curse: 'Malédiction', heal: 'Soin', teleport: 'Téléportation', summon: 'Invocation',
+      curse: 'Malédiction', heal: 'Soin', teleport: 'Téléportation', summon: 'Invocation', sustain: 'Pouvoir maintenu', purge: 'Purge du Warp',
     }),
     mishap: Object.freeze({ minor: 'Incident mineur', major: 'Incident majeur' }),
+    push: true,
+    phenomenon: Object.freeze({
+      frost: 'Givre', banshee: 'Hurlement de banshee', 'blood-tears': 'Larmes de sang', 'breath-leech': 'Sangsue respiratoire', omen: 'Sombre présage',
+      reflection: 'Reflet distordu', 'upward-fall': 'Chute vers le haut', 'deep-cold': 'Froid glacial', 'memory-worm': 'Ver de mémoire',
+      paranoia: 'Paranoïa montante', rot: 'Pourriture et décomposition', gloom: 'Voile de ténèbres', echoes: 'Échos du Warp',
+    }),
+    peril: Object.freeze({
+      surge: 'Péril sans dessin propre', warplight: 'Cascade de warplight', backlash: 'Retour de flamme', 'locked-in': 'Enfermé', shockwave: 'Onde de choc',
+      'blood-rain': 'Pluie de sang', timeslip: 'Glissement temporel', emergence: 'Émergence démoniaque', cataclysm: 'Décharge cataclysmique',
+      daemonhost: 'Hôte de démon', 'eye-of-terror': 'Œil de la Terreur',
+    }),
   }),
   /** Prière (§9.5). */
   'fx.prayer': Object.freeze({
@@ -58,12 +77,16 @@ export const EFFETS_COMMUNS = Object.freeze({
   }),
   /** Trait de créature (§9.6). */
   'fx.trait': Object.freeze({
-    trait: Object.freeze({ regeneration: 'Régénération', corrosive: 'Sang corrosif', split: 'Scission', phoenix: 'Renaissance du phénix', venom: 'Venin', drain: 'Soif de sang' }),
+    trait: Object.freeze({
+      regeneration: 'Régénération', corrosive: 'Sang corrosif', split: 'Scission', phoenix: 'Renaissance du phénix', venom: 'Venin', drain: 'Soif de sang',
+      mutation: 'Mutation', possession: 'Possession', exorcism: 'Exorcisme', reveal: 'Apparition', vanish: 'Disparition dans l’ombre',
+    }),
   }),
   /** Point gagné, perdu ou dépensé (§9.7). */
   'fx.point': Object.freeze({
     point: Object.freeze({
       fortune: 'Chance dépensée', fate: 'Destin dépensé', momentum: 'Élan gagné', 'momentum-lost': 'Élan perdu', rally: 'Ralliement', corruption: 'Corruption gagnée',
+      destiny: 'Destin dépensé (pièce)', 'destiny-burnt': 'Destin brûlé',
     }),
   }),
   /** Action sans coup porté (§9.9). */
@@ -71,6 +94,7 @@ export const EFFETS_COMMUNS = Object.freeze({
     action: Object.freeze({
       aim: 'Visée', reload: 'Rechargement', cover: 'Mise à couvert', pavise: 'Pavois planté', guard: 'Posture défensive', disengage: 'Désengagement',
       flee: 'Fuite', intimidate: 'Intimidation',
+      aid: 'Aide à un allié', initiative: 'Prise d’initiative', 'first-aid': 'Premiers soins', rite: 'Rite binaire', noosphere: 'Noosphère',
     }),
     facing: Object.freeze({ north: 'Nord', south: 'Sud', east: 'Est', west: 'Ouest' }),
   }),

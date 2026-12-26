@@ -470,7 +470,12 @@ test('chaque domaine et chaque forme ont leur dessin, et reviennent au repos', (
   ];
   for (const [nom, film] of /** @type {[string, any[]][]} */ (films)) assert.equal(film[film.length - 1].animationActive, false, nom);
   // Les couleurs échappent au relevé : Haute magie et Tzeentch partagent un dessin, au nombre de rayons près.
-  assert.equal(new Set(films.map(([, film]) => trait(/** @type {any[]} */ (film)))).size, films.length, 'autant de dessins que d’effets');
+  const vus = new Map();
+  for (const [nom, film] of films) {
+    const dessin = trait(/** @type {any[]} */ (film));
+    assert.equal(vus.get(dessin), undefined, `${nom} : même dessin que`);
+    vus.set(dessin, nom);
+  }
   assert.equal(trait(sortDe({ domain: 'Aqshy', form: 'toString' })), trait(sortDe({})), 'valeur inconnue : le rendu neutre');
 });
 
@@ -640,6 +645,66 @@ test('liste commune : chaque arme, geste, incident et rite a son dessin, chaque 
   assert.deepEqual(Object.keys(BREATHS).sort(), Object.keys(element).sort());
 });
 
+test('lot 3 : chaque phénomène, péril, défense et la Poussée ont leur dessin, et reviennent au repos', () => {
+  const { phenomenon, peril } = EFFETS_COMMUNS['fx.spell'];
+  const films = [
+    ...Object.keys(phenomenon).map((id) => [id, sortDe({ phenomenon: id, targets: undefined })]),
+    ...Object.keys(peril).map((id) => [id, sortDe({ peril: id, targets: undefined })]),
+    ['poussée', sortDe({ domain: 'psychic', push: true })], ['sans poussée', sortDe({ domain: 'psychic' })], ['nié', sortDe({ domain: 'psychic', outcome: 'dispelled' })],
+    ...[undefined, ...Object.keys(EFFETS_COMMUNS['fx.attack'].defence)].map((defence) => [`défense ${defence}`, coupDe({ outcome: 'hit', defence, damage: undefined })]),
+    ['parade', coupDe({ outcome: 'parried', damage: undefined })],
+  ];
+  for (const [nom, film] of /** @type {[string, any[]][]} */ (films)) assert.equal(film[film.length - 1].animationActive, false, nom);
+  const vus = new Map();
+  for (const [nom, film] of films) {
+    const dessin = trait(/** @type {any[]} */ (film));
+    assert.equal(vus.get(dessin), undefined, `${nom} : même dessin que`);
+    vus.set(dessin, nom);
+  }
+  const mots = (/** @type {any[]} */ film) => [...new Set(film.flatMap((i) => i.textes))];
+  assert.deepEqual(mots(sortDe({ domain: 'telepathy', outcome: 'dispelled' })), ['Nié']);
+  assert.deepEqual(mots(coupDe({ outcome: 'hit', defence: 'field', damage: undefined })), ['0'], 'le champ arrête tout');
+  assert.ok(mots(coupDe({ outcome: 'hit', defence: 'field-overload', damage: 3 })).includes('3'), 'un champ qui n’arrête pas tout laisse passer les dégâts');
+});
+
+test('phénomène et péril : le pion que la table ne voit pas ne change rien à l’image', () => {
+  const vue = { masque: masque(0, 4) };
+  for (const [champ, ids] of Object.entries({ phenomenon: Object.keys(EFFETS_COMMUNS['fx.spell'].phenomenon), peril: Object.keys(EFFETS_COMMUNS['fx.spell'].peril) })) {
+    for (const id of ids) {
+      const jouer = (/** @type {any[]} */ autres) => trait(sortDe({ [champ]: id, targets: undefined }, vue, autres));
+      assert.equal(jouer([pion('b', 5, 2)]), jouer([]), id);
+    }
+  }
+  // Témoin : un pion vu, lui, réagit.
+  assert.notEqual(trait(sortDe({ phenomenon: 'echoes', targets: undefined }, vue, [pion('b', 3, 2)])), trait(sortDe({ phenomenon: 'echoes', targets: undefined }, vue)));
+});
+
+test('arc électrique : l’éclair saute sur le voisin touché, jamais sur un pion non vu', () => {
+  const jouer = (/** @type {string|undefined} */ weapon, /** @type {any} */ vue) => {
+    const b = banc();
+    const pions = [pion('pj', 2, 1, { kind: 'pc' }), pion('gob', 5, 1), pion('c', 7, 2)];
+    b.image(pions, 1000, vue);
+    b.arcane.playAttack({ from: { a: 2, b: 1 }, to: { a: 5, b: 1 }, levelId: 'l', outcome: 'hit', damage: 7, weapon, others: [{ cell: { a: 7, b: 2 }, damage: 4 }] }, { now: 1000 });
+    return b.film(pions, 1000, 6000, vue);
+  };
+  const chez = (/** @type {any[]} */ film) => film.flatMap((i) => i.traits).filter((/** @type {any} */ t) => t.op === 'stroke' && Math.hypot(t.x - milieu(7, 2).x, t.y - milieu(7, 2).y) < PAS * 0.8).length;
+  assert.ok(chez(jouer('arc', {})) > chez(jouer('slugs', {})) + 5);
+  assert.equal(chez(jouer('arc', { masque: masque(0, 5) })), 0);
+});
+
+test('Mourant : pas de « z », le pion garde une marque au repos ; Neutralisé et Surchargé aussi', () => {
+  const nu = banc().image([pion('gob', 3, 1)], 1000).traits.length;
+  for (const id of ['dying', 'incapacitated', 'overloaded']) {
+    const b = banc();
+    b.image([pion('gob', 3, 1)], 1000);
+    const film = b.film([pion('gob', 3, 1, { markers: [id] })], 1020, 8000);
+    const fin = film[film.length - 1];
+    assert.equal(fin.animationActive, false, id);
+    assert.ok(fin.traits.length > nu, id);
+    assert.ok(film.every((i) => !i.textes.includes('z')), id);
+  }
+});
+
 /** Le portrait d'un pion image par image, cherché de son côté de la table : `gauche` l'auteur, sinon la cible. @param {any[]} film @param {boolean} gauche */
 const portraits = (film, gauche) => film.map((i) => i.traits.find((/** @type {any} */ t) => t.sprite && t.alpha > 0.9 && (t.x < milieu(4, 1).x) === gauche));
 
@@ -654,7 +719,7 @@ test('recharge : une case par DR demandé, celles du Test tombent, prête elle s
   assert.equal(pleins(jauge({ before: 3, gain: 2, total: 9 }), 3000), 1 + 9 + 5);
   const cercles = (/** @type {any} */ progress) => jauge(progress).flatMap((i) => i.traits).filter((/** @type {any} */ t) => t.op === 'stroke').length;
   assert.ok(cercles({ before: 3, gain: 1, total: 4 }) > cercles({ before: 2, gain: 1, total: 4 }), 'prête : l’onde de fin');
-  assert.equal(trait(jauge(undefined)), trait(pouvoirDe(null)), 'sans jauge : rien');
+  assert.notEqual(trait(jauge(undefined)), trait(pouvoirDe(null)), 'sans jauge : les cartouches se rangent');
   const enorme = jauge({ before: 0, gain: 1, total: 1e9 });
   assert.ok(Math.max(...enorme.map((i) => i.traits.length)) < 80 && !enorme[enorme.length - 1].animationActive, 'un total absurde reste borné');
 });
@@ -692,7 +757,7 @@ test('chaque pose d’arme et d’action part du repos et y revient', () => {
   const repos = () => ({ dx: 0, dy: 0, lift: 0, rotation: 0, scaleX: 1, scaleY: 1, scale: 1, flash: 0, walk: 0, headingX: 0, halo: 1, grounded: false });
   const pose = (/** @type {any} */ kind, /** @type {number} */ k) => { const p = repos(); armPose(p, kind, { k, ux: 1, uy: 0, force: 3 }, 1); return p; };
   const ecart = (/** @type {any} */ p) => Math.max(...Object.entries(repos()).filter(([, v]) => typeof v === 'number').map(([c, v]) => Math.abs(p[c] - Number(v))));
-  for (const kind of ['tossed', 'swallowed', 'crouch', 'sway', 'loom', 'cower']) {
+  for (const kind of ['tossed', 'swallowed', 'crouch', 'sway', 'loom', 'cower', 'crushed', 'levitate', 'warped', 'shiver']) {
     assert.ok(ecart(pose(kind, 0)) < 1e-9 && ecart(pose(kind, 1)) < 1e-9, kind);
     assert.ok(ecart(pose(kind, 0.4)) > 0.02, `${kind} : il se voit`);
   }
