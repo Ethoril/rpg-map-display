@@ -430,18 +430,28 @@ function arreteTour() {
   tour = 0;
   el('tout').setAttribute('aria-pressed', 'false');
   el('tout').textContent = 'Tout voir';
+  el('tout').removeAttribute('aria-label');
+}
+/** Où en est la visite : le rang de l'effet joué ; la flèche dit qu'elle reprend au début. */
+function peintTour() {
+  const rang = TOUS.findIndex((x) => x.e === effet) + 1;
+  const suivi = document.createElement('small');
+  suivi.textContent = `${rang}/${TOUS.length} ↻`;
+  el('tout').replaceChildren('Arrêter', suivi);
+  el('tout').setAttribute('aria-label', `Arrêter, effet ${rang} sur ${TOUS.length}, en boucle`);
 }
 function avanceTour() {
   if (scene.occupe || performance.now() - depuisQuand < 2600) return;
   const suivant = TOUS[(TOUS.findIndex((x) => x.e === effet) + 1) % TOUS.length];
   depuisQuand = performance.now();
   if (`f-${suivant.famille}` === onglet) ouvre(suivant.e); else changeOnglet(`f-${suivant.famille}`, suivant.e);
+  peintTour();
   montre(el('effets'));
 }
 el('tout').addEventListener('click', () => {
   if (tour) { arreteTour(); return; }
   el('tout').setAttribute('aria-pressed', 'true');
-  el('tout').textContent = 'Arrêter';
+  peintTour();
   depuisQuand = performance.now();
   tour = window.setInterval(avanceTour, 250);
 });

@@ -193,6 +193,42 @@ html, body {
   text-overflow: ellipsis;
 }
 
+/* Connexion Google attendue (`session.js`) : au milieu de la carte, sous le rappel de l'outil armé. */
+.firebase-login-gm {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 6;
+  box-sizing: border-box;
+  width: min(380px, calc(100% - 24px));
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 24px;
+  text-align: center;
+  background: var(--gm-panneau);
+  border: 1px solid var(--gm-laiton);
+  border-radius: var(--gm-r-lg);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+}
+
+.firebase-login-gm strong {
+  font-size: 18px;
+}
+
+.firebase-login-gm p {
+  margin: 0;
+  font-size: 14px;
+  color: var(--gm-texte-2);
+}
+
+.firebase-login-gm button {
+  min-height: 44px;
+  padding: 10px 22px;
+  font-size: 16px;
+}
+
 /* ── La palette d'outil : ce qui était un onglet, posé sur la carte ─────────────────────────── */
 
 .gm-palette {

@@ -638,3 +638,25 @@ test('scission : le corps se déchire même si la liaison retire le pion dans la
   assert.deepEqual([mort('banished').faille, mort('poison').faille], [true, false], 'la faille s’ouvre');
   for (const cause of /** @type {const} */ (['blood', 'magic'])) assert.ok(mort('banished').film !== mort(cause).film, cause);
 });
+
+test('coup annulé par le MJ : la tache quitte la table, et les PV rendus ne passent pas pour un soin', () => {
+  const plein = pion('pj', 5, 1, { kind: 'pc', hp: { current: 12, max: 12 } });
+  const blesse = pion('pj', 5, 1, { kind: 'pc', hp: { current: 3, max: 12 } });
+  const suite = (/** @type {boolean} */ annule) => {
+    const b = banc();
+    const propre = b.image([plein], 1000).traits.length;
+    b.arcane.playFx({ kind: 'wound', hpLost: 9, maxHp: 12 }, { tokenId: 'pj', levelId: 'l', now: 1000 });
+    b.film([blesse], 1000, 9000);
+    const tache = b.image([blesse], 9020).traits.length;
+    if (annule) b.arcane.undoFx({ tokenId: 'pj', of: 'wound', hpLost: 9 });
+    const film = b.film([plein], 9040, 16_000);
+    return { propre, tache, fin: film[film.length - 1].traits.length, soin: film.some((i) => i.textes.includes('+9')) };
+  };
+  const annule = suite(true);
+  assert.ok(annule.tache > annule.propre, 'le coup a laissé une tache');
+  assert.equal(annule.fin, annule.propre, 'la table est comme avant le coup');
+  assert.equal(annule.soin, false);
+  const soigne = suite(false);
+  assert.ok(soigne.fin > soigne.propre, 'un vrai soin laisse la tache');
+  assert.equal(soigne.soin, true);
+});

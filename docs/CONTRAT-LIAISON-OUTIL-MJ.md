@@ -20,6 +20,7 @@ Révision du 23/12/2026 : un ennemi à 0 Blessure retiré du combat sans mort co
 Révision du 23/12/2026 : rendu « Arcane » des joueurs, lot 2. `fx.attack` gagne quatre champs facultatifs, `weapon`, `move`, `mishap` et `others` (§9.3) : ce que la tablette montre de l'arme, du mouvement et de la maladresse. **Ajout compatible** : une carte qui ne les connaît pas les ignore, une valeur inconnue est lâchée sans refuser le coup ; la version reste **3**.
 Révision du 23/12/2026 : nouveau message `fx.spell`, un sort montré à la table (§9.4). **Ajout compatible** : une carte qui ne le connaît pas l'ignore ; la version reste **3**.
 Révision du 24/12/2026 : `fx.prayer`, `fx.trait` et `fx.point` (§9.5 à §9.7), attaques naturelles et `element` dans `fx.attack` (§9.3), cause de mort `banished` (§9.2). **Ajouts compatibles** : une carte qui ne les connaît pas les ignore ; la version reste **3**.
+Révision du 26/12/2026 : nouveau message `fx.undo` (§9.8) : une annulation du MJ efface le sang du coup et le cercle du sort de zone (§10.1). **Ajout compatible** : une carte qui ne le connaît pas l'ignore ; la version reste **3**.
 Copie identique dans les deux dépôts :
 - `Outil MJ Warhammer/docs/CONTRAT_LIAISON_MAP_DISPLAY.md` ;
 - `rpg-map-display/docs/CONTRAT-LIAISON-OUTIL-MJ.md`.
@@ -388,6 +389,23 @@ Pas de `damage` : les Blessures arrivent par `fx.wound`. Réseau : `fx { kind: '
 perdu), `rally` (`targets` : les alliés ralliés), `corruption` (gagnée par un PJ ; jamais envoyée
 pour un PNJ). Réseau : `fx { kind: 'point', … }`.
 
+### 9.8 Annulation (révision du 26/12/2026)
+
+`fx.undo { wounds?: [{ ref, hpLost }], deaths?: [ref], impactId? }`, envoyé une fois quand le MJ **annule** une commande dans l'outil
+MJ, avant les `token.*` qui rétablissent l'état. Un champ vide est omis ; un message vide ne part pas.
+
+| Champ | Sens | Effet sur la carte |
+|---|---|---|
+| `wounds` | les PV rendus à chaque pion | la dernière tache laissée sur ce pion par une blessure de **ce même `hpLost`** s'efface |
+| `deaths` | les pions revenus en vie | la flaque de leur dernière mort s'efface |
+| `impactId` | le `queryId` du point d'impact (§10.1) du sort annulé | le cercle validé pour cette demande quitte la table, s'il y est encore |
+
+- Une annulation n'émet ni `fx.wound` ni `fx.death` : défaire un soin ne fait pas saigner.
+- La tablette ne montre pas comme un soin les PV rendus par une annulation.
+- La carte ignore une trace qu'elle n'a pas ou plus. Sa mémoire des traces et des cercles se perd à son rechargement.
+- Rétablir rejoue la blessure comme un coup ordinaire, sans reposer le cercle.
+- Réseau : `fx { kind: 'undo', tokenId, of: 'wound'|'death', hpLost? }` par trace, sauf pour un pion caché ; le cercle part par `template.remove`.
+
 ## 10. Retours de la carte vers l'outil MJ
 
 | Message | Payload | Effet dans l'outil MJ |
@@ -420,7 +438,7 @@ Le MJ lance un sort de zone dans l'outil MJ et vise son point d'impact sur la ca
 
 **Le gabarit, du premier clic à la validation.** Le cercle posé est un **gabarit cercle ordinaire** (calque `templates`), centré sur la case, du rayon demandé, `visibleToPlayers` vrai dès la pose. Il se replace d'un clic sur une autre case ou au glisser, et **s'accroche au centre de la case** au relâchement : un point d'impact désigne une case, et ce que les joueurs voient ne doit pas diverger de la case répondue. Comme pour tout geste du MJ, rien n'est publié pendant le glisser avant le relâchement. Les gestes de validation et d'abandon de l'écran MJ : **Entrée** ou le bouton « Valider · Entrée » du bandeau valident ; **Échap** ou « Ranger » abandonnent.
 
-⛔ **Un abandon retire le cercle de la table**, chez le MJ comme sur la tablette : Échap, demande remplacée, `mj.impactCancel`, déconnexion. Un cercle rouge laissé après un sort abandonné ferait croire à un sort lancé. Après une **validation**, au contraire, le gabarit reste et le MJ l'efface comme tout gabarit.
+⛔ **Un abandon retire le cercle de la table**, chez le MJ comme sur la tablette : Échap, demande remplacée, `mj.impactCancel`, déconnexion. Un cercle rouge laissé après un sort abandonné ferait croire à un sort lancé. Après une **validation**, au contraire, le gabarit reste et le MJ l'efface comme tout gabarit ; annuler le sort dans l'outil MJ le retire aussi (§9.8).
 
 Rien n'est persisté **par la liaison**, rien n'est rejoué, rien ne passe dans l'instantané : à la déconnexion, une demande en cours est perdue des deux côtés, l'outil MJ revient au choix manuel et la carte quitte le mode. ⚠ Le gabarit, lui, est un gabarit ordinaire, donc persisté comme les autres : un F5 du MJ pendant un visé perd la demande et **laisse le cercle** sur la table, que le MJ efface à la main. Un pion non lié n'est jamais dans `refs`.
 

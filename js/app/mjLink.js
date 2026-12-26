@@ -67,13 +67,19 @@ import { parseMjTurnPayload, filterTurnOrderForPlayers, turnSelectPayload } from
  *   | { op: 'mounted', tokenId: string, mounted: boolean }
  *   | { op: 'remove', tokenId: string, where: 'board'|'reserve', place?: LinkedPlace }
  *   | { op: 'awaitBinding', ref: string, label: string }
- *   | { op: 'fx', tokenId: string, hidden: boolean, fx: NonNullable<ReturnType<typeof parseFx>> }
+ *   | { op: 'fx', ref: string, tokenId: string, hidden: boolean, fx: NonNullable<ReturnType<typeof parseFx>> }
  *   | { op: 'attack', from: Cell, to: Cell, levelId: string, outcome: AttackOutcome, hidden: boolean, damage?: number } & AttackDetails
  *   | ({ op: 'power', hidden: boolean } & PowerFx)
  *   | { op: 'merge', riderTokenId: string, mountTokenId: string }
  *   | { op: 'split', riderTokenId: string, mountTokenId: string }
  *   | { op: 'impactQuery', query: ImpactQuery }
- *   | { op: 'impactCancel', queryId: string|number }} MjLinkOperation
+ *   | { op: 'impactCancel', queryId: string|number }
+ *   | { op: 'undoFx', undone: UndoneFx[], impactId: string|number|null }} MjLinkOperation
+ */
+
+/**
+ * Blessure ou mort annulée par le MJ dans son outil (`fx.undo`, contrat §9.8).
+ * @typedef {{ ref: string, of: 'wound', hpLost: number }|{ ref: string, of: 'death', hpLost?: undefined }} UndoneFx
  */
 
 /**
@@ -437,6 +443,8 @@ export const POWER_FX = {
   'fx.trait': { kind: 'trait', ref: 'ref', fields: { trait: ['regeneration', 'corrosive', 'split', 'phoenix'] } },
   'fx.point': { kind: 'point', ref: 'ref', fields: { point: ['fortune', 'fate', 'momentum', 'momentum-lost', 'rally', 'corruption'] } },
 };
+/** Blessures et morts retenues pour une annulation : l'historique de l'outil MJ garde 50 commandes. */
+const PLAYED_FX_MAX = 200;
 /** Cibles montrées d'un même pouvoir. */
 const POWER_TARGETS_MAX = 24;
 
@@ -571,7 +579,7 @@ export function planMjMessage(campaign, message, version = MJ_LINK_VERSION, impa
       const token = typeof payload.ref === 'string'
         ? campaign.tokens.find((t) => isLinkedToken(t) && (t.link?.ref === payload.ref || t.rider?.ref === payload.ref))
         : null;
-      return fx && token ? [{ op: 'fx', tokenId: token.id, hidden: token.hidden === true, fx }] : [];
+      return fx && token ? [{ op: 'fx', ref: payload.ref, tokenId: token.id, hidden: token.hidden === true, fx }] : [];
     }
     case 'fx.spell': case 'fx.prayer': case 'fx.trait': case 'fx.point':
       return planPower(campaign, message.type, payload, impact);
@@ -579,6 +587,17 @@ export function planMjMessage(campaign, message, version = MJ_LINK_VERSION, impa
       // Attaque (contrat §9.3) : effet éphémère, la carte résout les deux `ref` en cases avant de
       // republier vers la tablette, qui ne recevra jamais de `ref` de l'outil MJ.
       return planAttack(campaign, payload);
+    case 'fx.undo': {
+      /** @type {UndoneFx[]} */
+      const undone = [];
+      const isRef = (/** @type {unknown} */ ref) => typeof ref === 'string' && ref !== '';
+      for (const row of Array.isArray(payload.wounds) ? payload.wounds : []) {
+        if (isRef(row?.ref) && Number.isFinite(row.hpLost) && row.hpLost > 0) undone.push({ ref: row.ref, of: 'wound', hpLost: row.hpLost });
+      }
+      for (const ref of Array.isArray(payload.deaths) ? payload.deaths : []) if (isRef(ref)) undone.push({ ref, of: 'death' });
+      const impactId = isQueryId(payload.impactId) ? payload.impactId : null;
+      return undone.length || impactId !== null ? [{ op: 'undoFx', undone, impactId }] : [];
+    }
     case 'mount.split': {
       if (typeof payload.riderRef !== 'string') return [];
       const split = planSplit(campaign, findLinkedToken(campaign, payload.riderRef), payload.mountRef);
@@ -641,6 +660,7 @@ export function planMjMessage(campaign, message, version = MJ_LINK_VERSION, impa
  *   trace: { levelId: string, cell: { a: number, b: number } },
  *   onRiderToPlace?: (riderTokenId: string, around: { levelId: string, cell: { a: number, b: number }, sizeCells: number }) => void,
  *   onImpact?: (op: Extract<MjLinkOperation, { op: 'impactQuery'|'impactCancel' }>) => void,
+ *   onFx?: (op: Extract<MjLinkOperation, { op: 'fx'|'undoFx' }>) => void,
  * }} deps
  * @returns {{ awaiting: { ref: string, label: string }[] }}
  */
@@ -696,6 +716,11 @@ export function executeMjOperations(ops, deps) {
         // L'écran MJ joue toujours l'effet ; la tablette n'en reçoit aucun pour un pion caché.
         deps.playFx?.(op.fx, op.tokenId);
         if (!op.hidden) publish('fx', { tokenId: op.tokenId, ...op.fx });
+        deps.onFx?.(op);
+        break;
+      case 'undoFx':
+        // Annulation (contrat §9.8) : ce qui a été joué se retrouve dans la mémoire de la liaison.
+        deps.onFx?.(op);
         break;
       case 'attack':
         // L'écran MJ joue toujours l'attaque (contrat §9) ; la tablette ne la reçoit que quand
@@ -1192,6 +1217,8 @@ export const MJ_LINK_ECHO_MS = LIAISON_CARTE.echoMs;
  *   createToken: (overrides: any) => Token,
  *   playFx?: (fx: NonNullable<ReturnType<typeof parseFx>>, tokenId: string) => void,
  *   playAttack?: (op: Extract<MjLinkOperation, { op: 'attack' }>) => void,
+ *   undoFx?: (undone: import('../render/layers/fx.js').UndoneOnToken) => void,
+ *   onImpactUndone?: (queryId: string|number) => void,
  *   activeLevelId: () => string|null,
  *   sessionId: string,
  *   isCellVisible?: (levelId: string, cell: Cell) => boolean,
@@ -1263,6 +1290,30 @@ export function startMjLink(options) {
   let pendingImpact = null;
   /** @type {ImpactAnswered|null} */
   let lastImpact = null;
+  /**
+   * Blessures et morts jouées, de la plus ancienne à la plus récente (contrat §9.8) : une annulation retrouve la tache
+   * de SON coup, même si le pion a été retiré puis reposé sous un autre identifiant. Ni persistées, ni rejouées.
+   * @type {(UndoneFx & { tokenId: string, hidden: boolean })[]}
+   */
+  const playedFx = [];
+  /** @param {Extract<MjLinkOperation, { op: 'fx'|'undoFx' }>} op */
+  const onFxOperation = (op) => {
+    if (op.op === 'fx') {
+      const { ref, tokenId, hidden, fx } = op;
+      playedFx.push(fx.kind === 'wound' ? { ref, tokenId, hidden, of: 'wound', hpLost: fx.hpLost } : { ref, tokenId, hidden, of: 'death' });
+      if (playedFx.length > PLAYED_FX_MAX) playedFx.shift();
+      return;
+    }
+    for (const row of op.undone) {
+      let index = playedFx.length - 1;
+      while (index >= 0 && !(playedFx[index].ref === row.ref && playedFx[index].of === row.of && playedFx[index].hpLost === row.hpLost)) index--;
+      if (index < 0) continue;
+      const [{ ref: _ref, hidden, ...undone }] = playedFx.splice(index, 1);
+      options.undoFx?.(undone);
+      if (!hidden) options.publish('fx', { kind: 'undo', ...undone });
+    }
+    if (op.impactId !== null) options.onImpactUndone?.(op.impactId);
+  };
   /** @type {Set<(query: PendingImpact|null) => void>} */
   const impactListeners = new Set();
   const emitImpact = () => {
@@ -1464,6 +1515,7 @@ export function startMjLink(options) {
         trace: { levelId, cell: { a: 0, b: 0 } },
         onRiderToPlace: options.onRiderToPlace,
         onImpact: onImpactOperation,
+        onFx: onFxOperation,
       });
       let changed = false;
       for (const { ref, label } of refs) {

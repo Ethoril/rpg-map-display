@@ -234,3 +234,38 @@ for (const { nom, cell, visible } of /** @type {const} */ ([
     }
   });
 }
+
+test('coup annulé dans l’outil MJ (contrat §9.8) : la tache de sang quitte la tablette, celle d’un autre coup reste', async ({ context }) => {
+  const sessionId = `test-fx-undo-${Date.now()}`;
+  const snapshot = {
+    campaign: {
+      schemaVersion: 2, campaignId: 'fx-undo', name: 'FX annulé', levels: [LEVEL], links: [], templates: [], settings: {},
+      tokens: [PJ, token({ id: 'gob', link: { source: 'outil-mj', ref: 'p:gob' } }), token({ id: 'orc', cell: { a: 6, b: 4 }, label: 'Orque', link: { source: 'outil-mj', ref: 'p:orc' } })],
+    },
+    activeLevelId: LEVEL.id, selectedTokenId: null,
+  };
+  const gm = await context.newPage();
+  await installBrowserTransport(gm, sessionId, snapshot);
+  await gm.goto(`/gm.html?session=${sessionId}`);
+  await waitForApp(gm);
+  const player = await context.newPage();
+  await installBrowserTransport(player, sessionId, snapshot);
+  await player.goto(`/player.html?session=${sessionId}`);
+  await waitForApp(player);
+  await waitForPlayerVision(player);
+  const outil = await context.newPage();
+  await outil.goto('/gm.html?session=emetteur-fx-undo');
+  let seq = 0;
+  const envoyer = (/** @type {string} */ type, /** @type {object} */ payload) => outil.evaluate((message) => {
+    const canal = new BroadcastChannel('wfrp-map-link');
+    canal.postMessage({ v: 3, at: Date.now(), from: 'outil-mj', ...message });
+  }, { type, payload, seq: ++seq });
+  const taches = () => player.evaluate(() => [.../** @type {any} */ (window).__RPG_APP__.arcaneLayer.scenes.values()]
+    .flatMap((/** @type {any} */ scene) => scene.stains.map((/** @type {any} */ s) => s.mark?.tokenId)).sort());
+
+  await envoyer('fx.wound', { ref: 'p:gob', hpLost: 3, maxHp: 10 });
+  await envoyer('fx.wound', { ref: 'p:orc', hpLost: 2, maxHp: 10 });
+  await expect.poll(taches).toEqual(['gob', 'orc']);
+  await envoyer('fx.undo', { wounds: [{ ref: 'p:gob', hpLost: 3 }] });
+  await expect.poll(taches).toEqual(['orc']);
+});

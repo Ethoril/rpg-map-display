@@ -17,6 +17,7 @@
 // doublon des `ref` de l’ordre du tour) et `round` (entier ≥ 1) ; absents, la carte n’affiche aucune frise.
 // Ajout compatible du 23/12/2026 (§10.2, version 3 inchangée) : `mj.aura` et `mj.auraEnd` (auras autour d’un pion) ;
 // `mj.snapshot` gagne `auras`, facultatif (liste complète des auras en cours, chacune comme un `mj.aura`).
+// Ajout compatible du 26/12/2026 (§9.8, version 3 inchangée) : `fx.undo`, les traces d’un coup ou d’un sort annulé.
 
 /** Version du contrat que ces exemples décrivent (contrat §2.3, `LIAISON_CARTE.version`). */
 export const VERSION_LIAISON = 3;
@@ -24,7 +25,7 @@ export const VERSION_LIAISON = 3;
 /** Types émis par l'outil MJ (`from: 'outil-mj'`) et reçus par la carte. */
 export const TYPES_OUTIL_VERS_CARTE = Object.freeze([
   'mj.hello', 'mj.ping', 'mj.snapshot', 'mj.roster', 'mj.engagements', 'mj.turn',
-  'token.add', 'token.state', 'token.remove', 'fx.wound', 'fx.death', 'fx.attack', 'fx.spell', 'fx.prayer', 'fx.trait', 'fx.point',
+  'token.add', 'token.state', 'token.remove', 'fx.wound', 'fx.death', 'fx.attack', 'fx.spell', 'fx.prayer', 'fx.trait', 'fx.point', 'fx.undo',
   'mount.split', 'mount.request', 'mj.distanceQuery', 'mj.impactQuery', 'mj.impactCancel', 'mj.aura', 'mj.auraEnd'
 ]);
 
@@ -327,6 +328,16 @@ const CHARGES = Object.freeze({
   'fx.prayer': chargePouvoir('casterRef', 'outcome', PRECISIONS_PRIERE),
   'fx.trait': chargePouvoir('ref', 'trait', PRECISIONS_TRAIT),
   'fx.point': chargePouvoir('ref', 'point', PRECISIONS_POINT),
+  'fx.undo': (p, o) => {
+    o.inconnus('payload', p, ['wounds', 'deaths', 'impactId']);
+    o.c('payload', Object.keys(p).length > 0, 'au moins une trace à effacer (§9.8)');
+    if ('wounds' in p) {
+      o.c('payload.wounds', Array.isArray(p.wounds) && p.wounds.length > 0 && p.wounds.every((/** @type {any} */ row) => estObjet(row) && estRef(row.ref) &&
+        estNombre(row.hpLost, 0) && row.hpLost > 0 && Object.keys(row).length === 2), `une liste non vide de { ref, hpLost } (§9.8), reçu ${JSON.stringify(p.wounds)}`);
+    }
+    if ('deaths' in p) o.c('payload.deaths', Array.isArray(p.deaths) && p.deaths.length > 0 && p.deaths.every(estRef), 'une liste non vide de ref (§9.8)');
+    if ('impactId' in p) o.c('payload.impactId', estQueryId(p.impactId), 'le queryId d’un point d’impact (§9.8)');
+  },
   'mount.split': (p, o) => {
     o.inconnus('payload', p, ['riderRef', 'mountRef']);
     o.c('payload.riderRef', estRef(p.riderRef), 'la ref du cavalier');
@@ -541,6 +552,10 @@ export const EXEMPLES = geler(/** @type {Exemple[]} */ ([
   { nom: 'fx.trait : régénération', effet: 'la tablette montre les plaies qui se referment (§9.6)', message: deLOutil('fx.trait', { ref: 'p:o', trait: 'regeneration' }) },
   { nom: 'fx.point : ralliement', effet: 'la tablette montre l’onde du meneur vers l’allié (§9.7)',
     message: deLOutil('fx.point', { ref: 'pj:c1', point: 'rally', targets: [{ ref: 'p:o' }] }) },
+  { nom: 'fx.undo : coup annulé', effet: 'le sang du coup s’efface des deux écrans (§9.8)',
+    message: deLOutil('fx.undo', { wounds: [{ ref: 'p:o', hpLost: 4 }] }) },
+  { nom: 'fx.undo : mort et sort de zone annulés', effet: 'la flaque et le cercle du sort s’effacent (§9.8)',
+    message: deLOutil('fx.undo', { deaths: ['p:o'], impactId: 'iq-1' }) },
   { nom: 'mount.request : demande de remonte', effet: 'la carte répond mount.accepted ou mount.refused selon l’adjacence (§8.2)',
     message: deLOutil('mount.request', { riderRef: 'pj:c1', mountRef: 'p:h' }) },
   { nom: 'mount.split : démontage', effet: 'la carte sépare le pion fusionné, la monture reste sur la case (§8.2)',
@@ -599,6 +614,7 @@ export const EXEMPLES_INVALIDES = geler(/** @type {ExempleInvalide[]} */ ([
   { nom: 'fx.spell avec un nom de Vent au lieu du domaine', erreur: 'fx.spell : payload.domain',
     message: avec(exemple('fx.spell : projectile magique'), { payload: { casterRef: 'pj:c1', outcome: 'cast', domain: 'Aqshy' } }) },
   { nom: 'fx.trait sans trait', erreur: 'fx.trait : payload.trait doit être présent', message: avec(exemple('fx.trait : régénération'), { payload: { ref: 'p:o' } }) },
+  { nom: 'fx.undo sans rien à effacer', erreur: 'fx.undo : payload doit être au moins une trace', message: avec(exemple('fx.undo : coup annulé'), { payload: {} }) },
   { nom: 'niveau de marqueur 1', erreur: 'payload.markerLevels.ablaze doit être un entier ≥ 2',
     message: avec(pnjBlesse, { payload: { ...pnjBlesse.payload, markers: ['ablaze'], markerLevels: { ablaze: 1 } } }) },
   { nom: 'marqueur inconnu', erreur: 'payload.markers[0] doit être un des 23 marqueurs',

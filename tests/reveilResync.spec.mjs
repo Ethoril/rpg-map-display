@@ -741,6 +741,30 @@ test('Recette A6 : l’échéance passée pendant l’attente de Google ne se di
   expect(textes[1]).toContain('Hors ligne');
 });
 
+// Avis n° 2 de la recette du 25/12 : le bouton passait inaperçu, puis disparaissait quand le panneau se construisait.
+test('Vue MJ : « Se connecter avec Google » est au milieu de la carte et y reste après l’échéance', async ({ page }) => {
+  test.setTimeout(45_000);
+  await page.addInitScript(() => { /** @type {any} */ (window).RPG_FIREBASE_CONFIG = { apiKey: 'x', authDomain: 'x', projectId: 'x', databaseURL: 'https://x.test', appId: 'x' }; });
+  await page.route('**/js/transport/FirebaseTransport.js*', (route) => route.fulfill({ contentType: 'text/javascript', body: `
+    export class FirebaseTransport {
+      onError() {}
+      async currentUser() { return null; }
+      signInWithGoogle() { window.__connexionDemandee = true; return new Promise(() => {}); }
+    }` }));
+  await page.goto('/gm.html?session=recette-google');
+  const bouton = page.getByRole('button', { name: 'Se connecter avec Google' });
+  await expect(bouton).toBeVisible();
+  // Le panneau du MJ n'apparaît qu'une fois l'échéance de connexion passée.
+  await expect(page.locator('.gm-panel-attributions')).toBeAttached({ timeout: 20_000 });
+  await expect(bouton).toBeVisible();
+  const [carte, place] = await Promise.all([page.locator('#canvas-container').boundingBox(), bouton.boundingBox()]);
+  if (!carte || !place) throw new Error('carte ou bouton absent');
+  expect(Math.abs(place.x + place.width / 2 - (carte.x + carte.width / 2))).toBeLessThan(4);
+  expect(Math.abs(place.y + place.height / 2 - (carte.y + carte.height / 2))).toBeLessThan(carte.height / 6);
+  await bouton.click();
+  expect(await page.evaluate(() => /** @type {any} */ (window).__connexionDemandee)).toBe(true);
+});
+
 test('Recette A10 : le lien « Attributions » ne fait pas quitter la table', async ({ browser }) => {
   const context = await browser.newContext();
   const gm = await context.newPage();
