@@ -419,6 +419,7 @@ export const POWER_FX = {
   'fx.prayer': { kind: 'prayer', ref: 'casterRef', fields: listesDe('fx.prayer') },
   'fx.trait': { kind: 'trait', ref: 'ref', fields: listesDe('fx.trait') },
   'fx.point': { kind: 'point', ref: 'ref', fields: listesDe('fx.point') },
+  'fx.action': { kind: 'action', ref: 'ref', fields: listesDe('fx.action') },
 };
 /** Blessures et morts retenues pour une annulation : l'historique de l'outil MJ garde 50 commandes. */
 const PLAYED_FX_MAX = 200;
@@ -428,7 +429,7 @@ const POWER_TARGETS_MAX = 24;
 /**
  * @typedef {{ queryId: string|number, levelId: string, cell: Cell, radiusCells: number }} ImpactAnswered dernier point d'impact validé
  * @typedef {{
- *   kind: 'spell'|'prayer'|'trait'|'point',
+ *   kind: 'spell'|'prayer'|'trait'|'point'|'action',
  *   levelId: string, from: Cell, targets?: { cell: Cell, damage?: number }[], area?: { cell: Cell, radiusCells: number },
  *   [field: string]: any,
  * }} PowerFx
@@ -442,6 +443,16 @@ const POWER_TARGETS_MAX = 24;
 function placedByRef(campaign, ref) {
   if (typeof ref !== 'string' || !ref) return null;
   return campaign.tokens.find((t) => isLinkedToken(t) && (t.link?.ref === ref || t.rider?.ref === ref)) ?? null;
+}
+
+/**
+ * Avancement d'une recharge (contrat §9.9) : DR cumulés avant ce Test, gain, total demandé. `null` s'il ne tient pas debout :
+ * l'action part alors sans jauge.
+ * @param {any} progress @returns {{ before: number, gain: number, total: number }|null}
+ */
+function progressOf(progress) {
+  const { before, gain, total } = progress ?? {};
+  return [before, gain, total].every(Number.isSafeInteger) && before >= 0 && gain >= 0 && total >= 1 && before + gain <= total ? { before, gain, total } : null;
 }
 
 /**
@@ -474,6 +485,8 @@ function planPower(campaign, type, payload, impact) {
     hidden: author.hidden === true || (rows.length > 0 && !targets.length && !area),
   };
   for (const [field, values] of Object.entries(fields)) if (values.includes(payload[field])) op[field] = payload[field];
+  const progress = kind === 'action' && payload.action === 'reload' ? progressOf(payload.progress) : null;
+  if (progress) op.progress = progress;
   if (targets.length) op.targets = targets;
   if (area) op.area = area;
   return [op];
@@ -556,7 +569,7 @@ export function planMjMessage(campaign, message, version = MJ_LINK_VERSION, impa
         : null;
       return fx && token ? [{ op: 'fx', ref: payload.ref, tokenId: token.id, hidden: token.hidden === true, fx }] : [];
     }
-    case 'fx.spell': case 'fx.prayer': case 'fx.trait': case 'fx.point':
+    case 'fx.spell': case 'fx.prayer': case 'fx.trait': case 'fx.point': case 'fx.action':
       return planPower(campaign, message.type, payload, impact);
     case 'fx.attack':
       // Attaque (contrat §9.3) : effet éphémère, la carte résout les deux `ref` en cases avant de

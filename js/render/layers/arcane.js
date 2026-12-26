@@ -13,7 +13,7 @@ import {
   selectedIdOf,
   tokenPosition,
 } from './tokens.js';
-import { armOf, armPose, chargeHit, chargeIn, endOf, playMishap, playTrait, rift, sweep } from './arcaneArms.js';
+import { armOf, armPose, chargeHit, chargeIn, endOf, playAction, playMishap, playTrait, rift, sweep } from './arcaneArms.js';
 import { playPoint, playPrayer, playSpell } from './arcaneMagic.js';
 import { ArcanePen, TAU, clamp, drawStates, easeOut, hash, hex6, overshoot, smooth, statePose } from './arcaneStates.js';
 
@@ -48,7 +48,8 @@ import { ArcanePen, TAU, clamp, drawStates, easeOut, hash, hex6, overshoot, smoo
  *
  * @typedef {{ key: string, scale: number, version: number, canvas: HTMLCanvasElement, side: number, w: number, white: HTMLCanvasElement|null }} Sprite
  * @typedef {{ t0: number, life: number, ux: number, uy: number, force: number }} Motion
- * @typedef {'land'|'lunge'|'hit'|'dodge'|'appear'|'reveal'|'die'|'flip'|'zero'|'stumble'|'spin'|'grapple'|'drawn'} MotionKind
+ * @typedef {'land'|'lunge'|'hit'|'dodge'|'appear'|'reveal'|'die'|'flip'|'zero'|ArmMotion} MotionKind
+ * @typedef {typeof ARM_MOTIONS[number]} ArmMotion poses de `arcaneArms.js`
  *
  * @typedef {Object} Actor Ce que la table voit d'un pion, et ce qui se joue sur lui.
  * @property {string} id
@@ -138,8 +139,10 @@ const sizeOf = (token) => Math.max(1, token.sizeCells || 1);
 /** @param {Token} token */
 const restLift = (token) => (token.elevation > 0 ? FLYING : 0);
 
-/** Genres de `fx` qui portent un pouvoir : des cases, pas un pion (contrat §9.4 à §9.7). @type {readonly string[]} */
-export const POWER_KINDS = ['spell', 'prayer', 'trait', 'point'];
+/** Genres de `fx` qui portent un pouvoir : des cases, pas un pion (contrat §9.4 à §9.7 et §9.9). @type {readonly string[]} */
+export const POWER_KINDS = ['spell', 'prayer', 'trait', 'point', 'action'];
+/** Mouvements d'un pion pris dans une arme, un Trait ou une action. */
+const ARM_MOTIONS = /** @type {const} */ (['stumble', 'spin', 'grapple', 'drawn', 'tossed', 'swallowed', 'crouch', 'sway', 'loom', 'cower']);
 
 /** Les effets d'un étage. Un étage de la pile = une scène. */
 export class ArcaneScene {
@@ -936,9 +939,9 @@ export class ArcaneScene {
   }
 
   /**
-   * Un pouvoir (contrat §9.4 à §9.7) : sort, prière, Trait de créature ou point. Muet si son auteur n'est pas dessiné, ou si aucune de ses cibles ne l'est : le montrer dirait
+   * Un pouvoir (contrat §9.4 à §9.7 et §9.9) : sort, prière, Trait de créature, point ou action. Muet si son auteur n'est pas dessiné, ou si aucune de ses cibles ne l'est : le montrer dirait
    * qu'il y a quelqu'un là où la table ne voit rien.
-   * @param {{ from: Cell, targets?: { cell: Cell, damage?: number }[], area?: { cell: Cell, radiusCells: number }, kind?: string, outcome?: string, wrath?: boolean, trait?: string, point?: string, [field: string]: any }} op
+   * @param {{ from: Cell, targets?: { cell: Cell, damage?: number }[], area?: { cell: Cell, radiusCells: number }, kind?: string, outcome?: string, wrath?: boolean, trait?: string, point?: string, action?: string, [field: string]: any }} op
    */
   power(op) {
     const caster = this.actorAt(op.from);
@@ -963,6 +966,7 @@ export class ArcaneScene {
           case 'prayer': playPrayer(this, caster, victims, op); break;
           case 'trait': playTrait(this, caster, victims, op); break;
           case 'point': playPoint(this, caster, victims, op); break;
+          case 'action': playAction(this, caster, victims, op); break;
           default: playSpell(this, caster, victims, area, op);
         }
       });
@@ -1457,7 +1461,7 @@ export class ArcaneScene {
       pose.dy += dodge.uy * w * 0.45 * swing;
       pose.rotation += 0.25 * swing * (dodge.ux || 1);
     }
-    for (const kind of /** @type {const} */ (['stumble', 'spin', 'grapple', 'drawn'])) {
+    for (const kind of ARM_MOTIONS) {
       const motion = this.motionOf(actor, kind);
       if (motion) armPose(pose, kind, motion, w);
     }

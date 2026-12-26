@@ -1,4 +1,4 @@
-// Effets montrés sur la carte, communs aux quatre jeux (contrat de liaison §9.2 à §9.7).
+// Effets montrés sur la carte, communs aux quatre jeux (contrat de liaison §9.2 à §9.7 et §9.9).
 // SOURCE UNIQUE : dépôt « Outil MJ Warhammer », js/data/effets-communs.js. RPG Map Display en a une copie identique,
 // js/core/effets-communs.js, produite par `node tools/recopier-donnees-communes.mjs` (dépôt de l'outil MJ) ; `--check` échoue
 // si elle a dérivé. Ne modifiez jamais la copie. Module pur, sans import, lisible par le navigateur et par Node.
@@ -15,8 +15,11 @@ export const EFFETS_COMMUNS = Object.freeze({
   'fx.attack': Object.freeze({
     outcome: Object.freeze({ hit: 'Coup qui porte', miss: 'Coup manqué', critical: 'Coup critique', parried: 'Coup paré', dodged: 'Coup esquivé' }),
     weapon: Object.freeze({
-      arrow: 'Flèche ou carreau', powder: 'Arme à poudre', thrown: 'Arme de jet', bomb: 'Explosif', net: 'Filet ou fouet', brawl: 'Mains nues ou lutte',
+      arrow: 'Flèche ou carreau', powder: 'Arme à poudre', thrown: 'Arme de jet', bomb: 'Explosif', net: 'Filet', brawl: 'Mains nues ou lutte',
       breath: 'Souffle', gaze: 'Regard pétrifiant', web: 'Toile', vomit: 'Vomissement', howl: 'Hurlement fantomatique', tentacles: 'Tentacules',
+      sling: 'Fronde', blowpipe: 'Sarbacane', whip: 'Fouet ou langue', scatter: 'Arme à dispersion', repeater: 'Arbalète à répétition',
+      volley: 'Arme à feu à répétition', cannon: 'Canon', ballista: 'Baliste', catapult: 'Catapulte', flamethrower: 'Lance-feu à malepierre',
+      claws: 'Griffes', bite: 'Morsure', horns: 'Cornes', tail: 'Coup de queue', chill: 'Étreinte glaciale', engulf: 'Engloutissement',
     }),
     element: Object.freeze({ fire: 'Feu', cold: 'Froid', poison: 'Poison', corrosion: 'Corrosion', lightning: 'Foudre', smoke: 'Fumée' }),
     move: Object.freeze({ charge: 'Charge', sweep: 'Tourbillon' }),
@@ -55,13 +58,21 @@ export const EFFETS_COMMUNS = Object.freeze({
   }),
   /** Trait de créature (§9.6). */
   'fx.trait': Object.freeze({
-    trait: Object.freeze({ regeneration: 'Régénération', corrosive: 'Sang corrosif', split: 'Scission', phoenix: 'Renaissance du phénix' }),
+    trait: Object.freeze({ regeneration: 'Régénération', corrosive: 'Sang corrosif', split: 'Scission', phoenix: 'Renaissance du phénix', venom: 'Venin', drain: 'Soif de sang' }),
   }),
   /** Point gagné, perdu ou dépensé (§9.7). */
   'fx.point': Object.freeze({
     point: Object.freeze({
       fortune: 'Chance dépensée', fate: 'Destin dépensé', momentum: 'Élan gagné', 'momentum-lost': 'Élan perdu', rally: 'Ralliement', corruption: 'Corruption gagnée',
     }),
+  }),
+  /** Action sans coup porté (§9.9). */
+  'fx.action': Object.freeze({
+    action: Object.freeze({
+      aim: 'Visée', reload: 'Rechargement', cover: 'Mise à couvert', pavise: 'Pavois planté', guard: 'Posture défensive', disengage: 'Désengagement',
+      flee: 'Fuite', intimidate: 'Intimidation',
+    }),
+    facing: Object.freeze({ north: 'Nord', south: 'Sud', east: 'Est', west: 'Ouest' }),
   }),
 });
 

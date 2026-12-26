@@ -238,7 +238,7 @@ La bascule ne se fait **que depuis l'outil MJ**. Les boutons « monté » de Map
 
 Les effets sont des événements **éphémères**, joués sur l'écran MJ et sur la tablette. La carte les republie vers la tablette par son transport, sans les persister. **Un pion caché (`hidden`) ne joue aucun effet sur la tablette.**
 
-**Source des valeurs.** Les valeurs admises aux §9.2 à §9.7 s'écrivent dans `js/data/effets-communs.js` (outil MJ), commun aux quatre jeux ; `node tools/recopier-donnees-communes.mjs` en écrit la copie dans la carte. Un effet nouveau s'ajoute dans cette liste, dans ce chapitre, dans les messages exemples et dans le rendu de la carte ; les tests des deux dépôts signalent ce qui manque. Dans l'outil, chaque jeu rattache ses armes, actions, Traits et pouvoirs à un effet, ou écrit pourquoi il n'y en a pas (`js/core/rattachement-effets.js`).
+**Source des valeurs.** Les valeurs admises aux §9.2 à §9.7 et au §9.9 s'écrivent dans `js/data/effets-communs.js` (outil MJ), commun aux quatre jeux ; `node tools/recopier-donnees-communes.mjs` en écrit la copie dans la carte. Un effet nouveau s'ajoute dans cette liste, dans ce chapitre, dans les messages exemples et dans le rendu de la carte ; les tests des deux dépôts signalent ce qui manque. Dans l'outil, chaque jeu rattache ses armes, actions, Traits et pouvoirs à un effet, ou écrit pourquoi il n'y en a pas (`js/core/rattachement-effets.js`).
 
 ### 9.1 Blessure
 
@@ -294,8 +294,10 @@ lui donne. La frontière du §1 ne bouge pas.
 
 | Champ | Valeurs | Côté outil Warhammer |
 |---|---|---|
-| `weapon` | `arrow`, `powder`, `thrown`, `bomb`, `net`, `brawl` | groupe de l'arme : Arc et Arbalète ; Poudre noire et armes à distance qui ont ce mot-clé ; Lancer ; Explosifs ; Entraves, filet et fouet ; Bagarre et empoignade |
+| `weapon` | `arrow`, `powder`, `thrown`, `bomb`, `net`, `brawl` | groupe de l'arme : Arc et Arbalète ; Poudre noire et armes à distance qui ont ce mot-clé ; Lancer ; Explosifs ; Entraves et filet ; Bagarre et empoignade |
 | `weapon` (suite) | `breath`, `gaze`, `web`, `vomit`, `howl`, `tentacles` | attaque naturelle : Souffle, Regard pétrifiant, Toile, Vomissement, Hurlement fantomatique, Tentacules |
+| `weapon` (révision du 26/12/2026) | `sling`, `blowpipe`, `whip`, `scatter`, `repeater`, `volley`, `cannon`, `ballista`, `catapult`, `flamethrower` | Fronde ; Sarbacane ; fouet, et Langue préhensile ; Atout Dispersion ; Atout À répétition ou Salve, sans puis avec poudre ; engins de siège et armes embarquées à poudre ; balistes ; catapultes ; lance-feu à malepierre |
+| `weapon` (créatures, même révision) | `claws`, `bite`, `horns`, `tail`, `chill`, `engulf` | partie du corps que nomme l'attaque : Griffes, Morsure, Cornes, Attaque caudale ; Étreinte glaciale ; touche d'une créature au Trait Engloutissement sur une cible pas plus grande |
 | `element` | `fire`, `cold`, `poison`, `corrosion`, `lightning`, `smoke` | nature d'un Souffle ; absente : souffle sans couleur propre |
 | `move` | `charge`, `sweep` | attaque en charge ; Talent Tourbillon |
 | `mishap` | `fumble`, `explosion` | maladresse de l'attaquant ; incident de poudre qui détruit l'arme |
@@ -381,7 +383,8 @@ Aucun symbole sacré n'est dessiné tant qu'un livre n'en donne pas la source.
 
 ### 9.6 Traits de créature (révision du 24/12/2026)
 
-`fx.trait { ref, trait, targets? }`, avec `trait` : `regeneration`, `corrosive` (`targets` : les pions éclaboussés), `split` (la
+`fx.trait { ref, trait, targets? }`, avec `trait` : `venom` (`targets` : la victime empoisonnée) et `drain` (Soif de sang : le vampire se soigne, `targets` : sa
+dernière proie, omise si elle n'est pas connue), depuis le 26/12/2026 ; `regeneration`, `corrosive` (`targets` : les pions éclaboussés), `split` (la
 créature se scinde ; son retrait et l'arrivée des deux autres suivent par `token.remove` et `token.add`), `phoenix` (elle renaît).
 Pas de `damage` : les Blessures arrivent par `fx.wound`. Réseau : `fx { kind: 'trait', … }`. Les attaques naturelles passent par
 `fx.attack` (§9.3), qui dit aussi si elles portent.
@@ -408,6 +411,26 @@ MJ, avant les `token.*` qui rétablissent l'état. Un champ vide est omis ; un m
 - La carte ignore une trace qu'elle n'a pas ou plus. Sa mémoire des traces et des cercles se perd à son rechargement.
 - Rétablir rejoue la blessure comme un coup ordinaire, sans reposer le cercle.
 - Réseau : `fx { kind: 'undo', tokenId, of: 'wound'|'death', hpLost? }` par trace, sauf pour un pion caché ; le cercle part par `template.remove`.
+
+### 9.9 Actions sans coup porté (révision du 26/12/2026)
+
+`fx.action { ref, action, targets?, facing?, progress? }`, envoyé une fois, quand l'action est **appliquée** ; jamais à l'annulation ni au
+rétablissement. Mêmes règles de visibilité et de `targets` que `fx.spell` (§9.4), sans `damage`. Ajout compatible : la version reste 3, une carte plus
+ancienne ignore le message.
+
+| `action` | Moment, côté outil Warhammer | Précisions |
+|---|---|---|
+| `aim` | Visée déclarée | `targets` : la cible visée |
+| `reload` | Test de recharge, réussi ou raté | `progress: { before, gain, total }` : DR déjà cumulés, gain de ce Test, total demandé ; entiers, `before + gain ≤ total`. Absent ou malformé : pas de jauge |
+| `cover` | la position « À couvert » est donnée à un combattant | |
+| `pavise` | seconde Action de mise en place du Pavois | `facing` : `north`, `south`, `east`, `west`, côté protégé |
+| `guard` | Action défensive | |
+| `disengage` | Désengagement réussi | `targets` : les adversaires quittés |
+| `flee` | Fuite, d'un combattant Brisé ou non | |
+| `intimidate` | Test d'Intimidation, réussi ou raté | `targets` : ceux qui gagnent Peur |
+
+⛔ **La carte ne déplace aucun pion** : un désengagement ou une fuite se dessine sur place, le MJ bouge le pion. Réseau :
+`fx { kind: 'action', levelId, from: Cell, action, targets?: [{ cell }], facing?, progress? }`, jamais de `ref`.
 
 ## 10. Retours de la carte vers l'outil MJ
 
