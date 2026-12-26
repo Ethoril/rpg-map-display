@@ -1558,8 +1558,8 @@ export async function bootstrapGMApp(options = {}) {
   }
 
   const networkStatus = createNetworkStatus('gm', sessionId);
-  notifyMoveInvalidation = (reason) => networkStatus.update('warning', `Trajet préparé annulé : ${reason}`);
-  notifyMovePublicationError = (error) => networkStatus.update('warning', `Aperçu non synchronisé : ${String(error || 'erreur réseau')}`);
+  notifyMoveInvalidation = (reason) => networkStatus.notify(`Trajet préparé annulé : ${reason}`);
+  notifyMovePublicationError = (error) => networkStatus.notify(`Aperçu non synchronisé : ${String(error || 'erreur réseau')}`);
   /** @type {Transport|null} */
   let transport = null;
   /** @type {ReturnType<typeof createGMPanel>|null} */
