@@ -405,7 +405,8 @@ const ATTACK_OTHERS_MAX = 12;
  *   element?: EffetAttaque<'element'>,
  *   move?: EffetAttaque<'move'>,
  *   mishap?: EffetAttaque<'mishap'>,
- *   others?: { cell: Cell, damage?: number }[],
+ *   defence?: EffetAttaque<'defence'>,
+ *   others?: { cell: Cell, damage?: number, defence?: EffetAttaque<'defence'> }[],
  * }} AttackDetails
  */
 
@@ -529,7 +530,7 @@ function planAttack(campaign, payload) {
     const token = placedByRef(campaign, row?.ref);
     if (!token || token.hidden === true || token.levelId !== attacker.levelId || token.id === attacker.id || token.id === target.id) return [];
     const counted = typeof row.damage === 'number' && Number.isFinite(row.damage) && row.damage > 0;
-    return [{ cell: { a: token.cell.a, b: token.cell.b }, ...(counted ? { damage: row.damage } : {}) }];
+    return [{ cell: { a: token.cell.a, b: token.cell.b }, ...(counted ? { damage: row.damage } : {}), ...(ATTACK_DETAILS.defence.includes(row.defence) ? { defence: row.defence } : {}) }];
   });
   if (others.length) op.others = others;
   return [op];

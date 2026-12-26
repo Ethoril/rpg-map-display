@@ -22,6 +22,7 @@ Révision du 23/12/2026 : nouveau message `fx.spell`, un sort montré à la tabl
 Révision du 24/12/2026 : `fx.prayer`, `fx.trait` et `fx.point` (§9.5 à §9.7), attaques naturelles et `element` dans `fx.attack` (§9.3), cause de mort `banished` (§9.2). **Ajouts compatibles** : une carte qui ne les connaît pas les ignore ; la version reste **3**.
 Révision du 26/12/2026 : nouveau message `fx.undo` (§9.8) : une annulation du MJ efface le sang du coup et le cercle du sort de zone (§10.1). **Ajout compatible** : une carte qui ne le connaît pas l'ignore ; la version reste **3**.
 Révision du 26/12/2026 : les listes fermées des §9.2 à §9.7 (issues, armes, causes de mort, domaines, formes, dieux, Traits, points) ont une **source unique**, `js/data/effets-communs.js` de l'outil MJ, que la carte lit dans sa copie `js/core/effets-communs.js` (§9). Aucun message, champ ni valeur ne change ; la version reste **3**.
+Révision du 26/12/2026 : effets d'Imperium Maledictum, lot 3 de la liste commune. Nouvelles valeurs de `weapon`, `mishap: jam` et champ `defence` (§9.3) ; disciplines psychiques, `push`, `phenomenon`, `peril`, formes `sustain` et `purge` (§9.4) ; Traits, points et actions (§9.6, §9.7, §9.9) ; trois marqueurs (§5). **Ajouts compatibles** : une carte plus ancienne lâche une valeur inconnue ; la version reste **3**.
 Copie identique dans les deux dépôts :
 - `Outil MJ Warhammer/docs/CONTRAT_LIAISON_MAP_DISPLAY.md` ;
 - `rpg-map-display/docs/CONTRAT-LIAISON-OUTIL-MJ.md`.
@@ -173,6 +174,9 @@ Les états de l'outil MJ sont reconnus par leur clé repliée (sans accents, en 
 | Ralenti (L'Ombre) | `slowed` (**nouveau**) |
 | Stupéfait (L'Ombre) | `dazed` (**nouveau**) |
 | Vulnérable (L'Ombre) | `defenseless` (**nouveau**) |
+| Neutralisé (Imperium) | `incapacitated` (**nouveau**, 26/12/2026) |
+| Surchargé (Imperium) | `overloaded` (**nouveau**, 26/12/2026) |
+| Mourant (Imperium) | `dying` (**nouveau**, 26/12/2026) : à la place de `unconscious`, sans les « z » du sommeil |
 
 Les états de talents, de sorts ou d'origine maison, ainsi que « Blessé », **ne partent pas** vers la carte : la santé couvre déjà la blessure.
 
@@ -267,7 +271,7 @@ Après l'animation, le rendu durable est le même pour toutes les causes : pion 
 
 ### 9.3 Attaque
 
-`fx.attack { attackerRef, targetRef, outcome, damage?, weapon?, element?, move?, mishap?, others? }`, avec `outcome` = `'hit' | 'miss' | 'critical' | 'parried' | 'dodged'`.
+`fx.attack { attackerRef, targetRef, outcome, damage?, weapon?, element?, move?, mishap?, defence?, others? }`, avec `outcome` = `'hit' | 'miss' | 'critical' | 'parried' | 'dodged'`.
 
 ⭐ **Arbitré par le mainteneur le 27/11/2026**, nom et issues comprises. C'est l'outil MJ qui résout ;
 la carte ne connaît ni seuil, ni défense, ni dégâts calculés, et se contente de montrer l'issue qu'on
@@ -298,10 +302,12 @@ lui donne. La frontière du §1 ne bouge pas.
 | `weapon` (suite) | `breath`, `gaze`, `web`, `vomit`, `howl`, `tentacles` | attaque naturelle : Souffle, Regard pétrifiant, Toile, Vomissement, Hurlement fantomatique, Tentacules |
 | `weapon` (révision du 26/12/2026) | `sling`, `blowpipe`, `whip`, `scatter`, `repeater`, `volley`, `cannon`, `ballista`, `catapult`, `flamethrower` | Fronde ; Sarbacane ; fouet, et Langue préhensile ; Atout Dispersion ; Atout À répétition ou Salve, sans puis avec poudre ; engins de siège et armes embarquées à poudre ; balistes ; catapultes ; lance-feu à malepierre |
 | `weapon` (créatures, même révision) | `claws`, `bite`, `horns`, `tail`, `chill`, `engulf` | partie du corps que nomme l'attaque : Griffes, Morsure, Cornes, Attaque caudale ; Étreinte glaciale ; touche d'une créature au Trait Engloutissement sur une cible pas plus grande |
+| `weapon` (Imperium, même révision) | `laser`, `bolter`, `slugs`, `burst`, `sniper`, `plasma`, `overcharge`, `melta`, `flamer`, `needles`, `graviton`, `shuriken`, `pulse`, `arc`, `phosphor`, `radium`, `rocket`, `volkite`, `chain`, `power`, `force`, `shock` | famille ou spécialisation de l'arme dans Imperium Maledictum ; `burst` : arme à balles en Rafale ou en Tir rapide ; `overcharge` : plasma surchargé |
 | `element` | `fire`, `cold`, `poison`, `corrosion`, `lightning`, `smoke` | nature d'un Souffle ; absente : souffle sans couleur propre |
 | `move` | `charge`, `sweep` | attaque en charge ; Talent Tourbillon |
-| `mishap` | `fumble`, `explosion` | maladresse de l'attaquant ; incident de poudre qui détruit l'arme |
-| `others` | `[{ ref, damage? }]`, 12 au plus | les autres pions touchés par le même coup |
+| `mishap` | `fumble`, `explosion`, `jam` | maladresse de l'attaquant ; incident qui détruit l'arme ; arme enrayée, le coup ne part pas (aucun jeu ne l'envoie encore) |
+| `defence` | `field`, `field-overload`, `field-flash`, `shield-broken` | ce que la cible oppose au coup : champ de force qui tient, qui surcharge et s'éteint, éclair du champ de conversion, bouclier détruit |
+| `others` | `[{ ref, damage?, defence? }]`, 12 au plus | les autres pions touchés par le même coup : toutes les cibles d'une attaque de zone |
 
 - `others` : la carte écarte un `ref` inconnu, non posé, caché ou d'un autre étage, et ne republie que des
   cases. La tablette ne montre une de ces cibles que si elle la voit, et rien si elle ne voit pas l'attaquant.
@@ -314,7 +320,7 @@ lui donne. La frontière du §1 ne bouge pas.
   `ping`. Le test est refait à chaque image, comme pour les autres effets depuis le 27/11 (H-4).
   L'écran MJ, lui, voit toujours tout.
 - ⚠ **Sur le réseau, l'événement s'appelle `attack`, pas `fx.attack`**, et il porte des **cases** :
-  `{ from: Cell, to: Cell, levelId, outcome, damage?, weapon?, element?, move?, mishap?, others?: [{ cell, damage? }] }` (CdC §7). Ce n'est pas une incohérence —
+  `{ from: Cell, to: Cell, levelId, outcome, damage?, weapon?, element?, move?, mishap?, defence?, others?: [{ cell, damage?, defence? }] }` (CdC §7). Ce n'est pas une incohérence —
   `fx.wound` et `fx.death` deviennent eux aussi un unique `fx` en sortant vers la tablette, et le
   réseau ne transporte jamais de `ref` de l'outil MJ. La carte résout les deux `ref` en cases avant
   de republier.
@@ -342,16 +348,19 @@ lui donne. La frontière du §1 ne bouge pas.
 
 ### 9.4 Sort
 
-`fx.spell { casterRef, outcome, domain?, form?, mishap?, targets?, impactId? }`, envoyé une fois, quand le sort (ou la
+`fx.spell { casterRef, outcome, domain?, form?, mishap?, push?, phenomenon?, peril?, targets?, impactId? }`, envoyé une fois, quand le sort (ou la
 focalisation) est **appliqué** : jamais à l'aperçu, à l'annulation ni au rétablissement. Vue joueurs seule, l'écran MJ
 ne montre rien de plus.
 
 | Champ | Valeurs | Sens |
 |---|---|---|
 | `outcome` | `cast`, `failed`, `dispelled` | le sort part ; il échoue ; il est dissipé |
-| `domain` | `petty`, `fire`, `heavens`, `metal`, `beasts`, `life`, `light`, `death`, `shadow`, `high`, `sea`, `elven`, `witchcraft`, `hedgecraft`, `necromancy`, `daemonology`, `nurgle`, `slaanesh`, `tzeentch`, `waaagh`, `maw` | couleur et dessin ; absent ou inconnu : magie mineure |
-| `form` | `channel`, `missile`, `area`, `wall`, `vortex`, `ward`, `boon`, `curse`, `heal`, `teleport`, `summon` | ce que fait le sort ; absent ou inconnu : simple éclat vers chaque cible |
+| `domain` | `petty`, `fire`, `heavens`, `metal`, `beasts`, `life`, `light`, `death`, `shadow`, `high`, `sea`, `elven`, `witchcraft`, `hedgecraft`, `necromancy`, `daemonology`, `nurgle`, `slaanesh`, `tzeentch`, `waaagh`, `maw`, `psychic`, `biomancy`, `divination`, `pyromancy`, `telekinesis`, `telepathy` (disciplines psychiques) | couleur et dessin ; absent ou inconnu : magie mineure |
+| `form` | `channel`, `missile`, `area`, `wall`, `vortex`, `ward`, `boon`, `curse`, `heal`, `teleport`, `summon`, `sustain` (pouvoir maintenu), `purge` (le psyker évacue la charge Warp) | ce que fait le sort ; absent ou inconnu : simple éclat vers chaque cible |
 | `mishap` | `minor`, `major` | incident magique, montré sur le lanceur, quelle que soit l'issue |
+| `push` | `true` | Poussée : le psyker force son pouvoir |
+| `phenomenon` | `frost`, `banshee`, `blood-tears`, `breath-leech`, `omen`, `reflection`, `upward-fall`, `deep-cold`, `memory-worm`, `paranoia`, `rot`, `gloom`, `echoes` | phénomène psychique, un par ligne de la table ; sans `domain` ni `form`, il se joue seul |
+| `peril` | `surge`, `warplight`, `backlash`, `locked-in`, `shockwave`, `blood-rain`, `timeslip`, `emergence`, `cataclysm`, `daemonhost`, `eye-of-terror` | péril du Warp ; `surge` : les résultats sans dessin propre |
 | `targets` | `[{ ref, damage? }]`, 24 au plus | pions visés ; `damage` seulement pour un sort qui blesse |
 | `impactId` | le `queryId` d'un point d'impact (§10.1) | la carte y retrouve la case et le rayon qu'elle a répondus |
 
@@ -364,8 +373,10 @@ ne montre rien de plus.
 - `impactId` : seul le **dernier** point validé compte, et seulement sur l'étage du lanceur.
 - `teleport` et `summon` : la carte montre le départ, puis attend le geste du MJ, 60 secondes au plus. Le prochain
   trajet du pion se fait alors sans être vu ; le prochain PNJ qui arrive sort du cercle.
+- Un phénomène ou un péril touche les pions **que la table voit** autour du psyker : la carte les trouve seule, l'outil n'envoie pas de `targets`
+  pour lui. Elle ne déplace, ne retire et ne pose aucun pion.
 - Sur le réseau : `fx { kind: 'spell', levelId, from: Cell, targets?: [{ cell, damage? }], area?: { cell, radiusCells },
-  domain?, form?, outcome?, mishap? }` (CdC §7), jamais de `ref`.
+  domain?, form?, outcome?, mishap?, push?, phenomenon?, peril? }` (CdC §7), jamais de `ref`.
 
 ### 9.5 Prières (révision du 24/12/2026)
 
@@ -386,14 +397,16 @@ Aucun symbole sacré n'est dessiné tant qu'un livre n'en donne pas la source.
 `fx.trait { ref, trait, targets? }`, avec `trait` : `venom` (`targets` : la victime empoisonnée) et `drain` (Soif de sang : le vampire se soigne, `targets` : sa
 dernière proie, omise si elle n'est pas connue), depuis le 26/12/2026 ; `regeneration`, `corrosive` (`targets` : les pions éclaboussés), `split` (la
 créature se scinde ; son retrait et l'arrivée des deux autres suivent par `token.remove` et `token.add`), `phoenix` (elle renaît).
-Pas de `damage` : les Blessures arrivent par `fx.wound`. Réseau : `fx { kind: 'trait', … }`. Les attaques naturelles passent par
+Depuis la même date, pour Imperium Maledictum : `mutation`, `possession` et `exorcism` (`ref` : le possédé), `reveal` (une créature déjà posée se révèle)
+et `vanish` (elle se fond dans l'ombre ; le MJ retire ensuite le pion lui-même). Pas de `damage` : les Blessures arrivent par `fx.wound`. Réseau : `fx { kind: 'trait', … }`. Les attaques naturelles passent par
 `fx.attack` (§9.3), qui dit aussi si elles portent.
 
 ### 9.7 Points (révision du 24/12/2026)
 
 `fx.point { ref, point, targets? }`, avec `point` : `fortune` et `fate` (un point dépensé), `momentum` et `momentum-lost` (Élan gagné,
 perdu), `rally` (`targets` : les alliés ralliés), `corruption` (gagnée par un PJ ; jamais envoyée
-pour un PNJ). Réseau : `fx { kind: 'point', … }`.
+pour un PNJ), `destiny` et `destiny-burnt` (26/12/2026 : point de Destin dépensé ou brûlé hors de Warhammer, une pièce au lieu de la
+comète à deux queues). Réseau : `fx { kind: 'point', … }`.
 
 ### 9.8 Annulation (révision du 26/12/2026)
 
@@ -421,13 +434,18 @@ ancienne ignore le message.
 | `action` | Moment, côté outil Warhammer | Précisions |
 |---|---|---|
 | `aim` | Visée déclarée | `targets` : la cible visée |
-| `reload` | Test de recharge, réussi ou raté | `progress: { before, gain, total }` : DR déjà cumulés, gain de ce Test, total demandé ; entiers, `before + gain ≤ total`. Absent ou malformé : pas de jauge |
+| `reload` | Test de recharge, réussi ou raté | `progress: { before, gain, total }` : DR déjà cumulés, gain de ce Test, total demandé ; entiers, `before + gain ≤ total`. Absent ou malformé : pas de jauge, des cartouches se rangent dans le chargeur (Imperium) |
 | `cover` | la position « À couvert » est donnée à un combattant | |
 | `pavise` | seconde Action de mise en place du Pavois | `facing` : `north`, `south`, `east`, `west`, côté protégé |
 | `guard` | Action défensive | |
 | `disengage` | Désengagement réussi | `targets` : les adversaires quittés |
 | `flee` | Fuite, d'un combattant Brisé ou non | |
 | `intimidate` | Test d'Intimidation, réussi ou raté | `targets` : ceux qui gagnent Peur |
+| `aid` | Imperium : aide à un allié | `targets` : l'allié aidé |
+| `initiative` | Imperium : prise d'initiative | |
+| `first-aid` | Imperium : premiers soins | `targets` : le blessé |
+| `rite` | Imperium : rite binaire | `targets` : le bénéficiaire, s'il est connu |
+| `noosphere` | Imperium : connexion à la Noosphère, duel noosphérique | `targets` : les autres participants reliés |
 
 ⛔ **La carte ne déplace aucun pion** : un désengagement ou une fuite se dessine sur place, le MJ bouge le pion. Réseau :
 `fx { kind: 'action', levelId, from: Cell, action, targets?: [{ cell }], facing?, progress? }`, jamais de `ref`.

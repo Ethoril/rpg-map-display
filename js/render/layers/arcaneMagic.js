@@ -28,6 +28,7 @@ import { TAU, clamp, easeOut, hash, overshoot, smooth } from './arcaneStates.js'
  * @property {string[]} [arc] couleurs d'une magie qui en a plusieurs
  * @property {number} impact délai avant l'impact
  * @property {number} [push] force du recul, en largeurs de pion
+ * @property {string} [denied] mot d'un pouvoir contré, si ce n'est pas « Dissipé »
  * @property {(bolt: Bolt) => void} launch
  * @property {(bolt: Bolt) => void} land
  */
@@ -715,6 +716,9 @@ function star(scene, { x, y }, radius, color, life) {
   }, { under: true });
 }
 
+/** Signature du Feu, reprise par la Pyromancie. */
+export const FIRE = DOMAINS.fire;
+
 // ── Formes ─────────────────────────────────────────────────────────────────────────────────────
 
 /** @param {Actor} caster @param {Actor} target @returns {Line} */
@@ -903,14 +907,14 @@ function glimmer(cast) {
 
 /** Le sort se brise sur une barrière. @param {Cast} cast */
 function dispelled(cast) {
-  const { scene, caster, color } = cast;
+  const { scene, caster, color, magic } = cast;
   const shatter = (/** @type {Actor} */ actor, /** @type {number} */ x, /** @type {number} */ y) => {
     const { w } = actor.spot;
     bubble(scene, actor.spot, GLASS, 1300);
     scene.later(HIT, () => {
       scene.ring(x, y, 0, w * 0.8, GLASS, 420);
       scene.burst(x, y, w, 34, [GLASS, color], { speed: 2.2, gravity: 3, life: 800 });
-      scene.label(actor, 'Dissipé', GLASS);
+      scene.label(actor, magic.denied ?? 'Dissipé', GLASS);
     });
   };
   const aimed = cast.victims.filter((v) => v.actor !== caster).slice(0, BOLTS_MAX);
@@ -1012,10 +1016,11 @@ const pick = (table, key) => (typeof key === 'string' && Object.hasOwn(table, ke
  * Joue un sort. Les pions et leurs lieux ont été vérifiés par la scène.
  * @param {ArcaneScene} scene @param {Actor} caster @param {Victim[]} victims @param {Area|null} area
  * @param {{ domain?: string, form?: string, outcome?: string, mishap?: string }} op
+ * @param {Magic|null} [own] dessin d'une magie décrite ailleurs (`arcaneWarp.js`)
  */
-export function playSpell(scene, caster, victims, area, op) {
+export function playSpell(scene, caster, victims, area, op, own = null) {
   /** @type {Magic} */
-  const magic = pick(DOMAINS, op.domain) ?? DOMAINS.petty;
+  const magic = own ?? pick(DOMAINS, op.domain) ?? DOMAINS.petty;
   const { color } = magic;
   /** @type {Cast} */
   const cast = { scene, caster, victims, area, color, magic };

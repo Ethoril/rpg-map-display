@@ -833,7 +833,7 @@ boule de feu ? » — en le rendant visible de tous sur l'écran partagé.
     speedCells: 6,                      // portée des cases atteignables
     playerMovable: true, locked: false,
     elevation: 0,                       // badge affiché, sans effet géométrique
-    markers: [],                        // ['poisoned', 'prone', …] — jeu clos à 23 marqueurs
+    markers: [],                        // ['poisoned', 'prone', …] — jeu clos à 26 marqueurs
     mounted: false,                     // à cheval : budget ×2, aucun portail ni liaison (§5.3bis, C-9)
     hp: null,                           // ou { current: 14, max: 28 } (Chantier Q)
     health: 'unharmed'                  // 'unharmed'|'wounded'|'critical' (PNJ uniquement)
@@ -977,7 +977,7 @@ réécrit par `saveSnapshot` à chaque mutation.
 | `fog.reset` / `fog.paint` | MJ | non émis (réservés — `fog.update` porte le PNG complet, L-06) |
 | `ping` | **MJ et joueurs** (amendé le 04/10/2026, §5.5) | ponctuel — `{levelId, mapPos}` ; **pas d'horodatage d'émetteur exploité au rendu**, chaque poste anime depuis sa réception |
 | `fx` | **MJ seul** | ponctuel, **éphémère** — `{ tokenId, kind: 'wound', hpLost, maxHp }` ou `{ tokenId, kind: 'death', cause }`, ou, depuis le 23/12/2026 et pour la vue joueurs, `{ kind: 'spell', levelId, from: Cell, targets?: [{ cell, damage? }], area?: { cell, radiusCells }, domain?, form?, outcome?, mishap? }` (sort de l'outil MJ, contrat §9.4 ; de même, depuis le 24/12/2026, `kind: 'prayer'` (`god?`, `rite?`, `outcome?`, `wrath?`), `kind: 'trait'` (`trait`) et `kind: 'point'` (`point`), §9.5 à §9.7, et, depuis le 26/12/2026, `kind: 'action'` (`action`, `facing?`, `progress?: { before, gain, total }` pour une recharge), §9.9 : des cases, jamais de `ref`, listes fermées ; rien si le lanceur ou toutes ses cibles ne sont pas vus), ou, depuis le 26/12/2026, `{ kind: 'undo', tokenId, of: 'wound'\|'death', hpLost? }` (coup annulé dans l'outil MJ : sa tache s'efface, contrat §9.8). Hors du réducteur, **jamais rejoué, jamais persisté**, et **non émis pour un pion caché**. Détail des causes et des cas au §9 de `docs/CONTRAT-LIAISON-OUTIL-MJ.md` |
-| `attack` | **MJ seul** | ponctuel, **éphémère** — `{ from: Cell, to: Cell, levelId, outcome: 'hit'\|'miss'\|'critical'\|'parried'\|'dodged', damage?, weapon?, element?, move?, mishap?, others?: [{ cell, damage? }] }` (les cinq derniers depuis le 23/12/2026, listes fermées du contrat §9.3, pour la vue joueurs). Hors du réducteur, **jamais rejoué, jamais persisté**, comme `fx`. ⛔ **Les DEUX extrémités doivent être vues**, sinon rien n'est dessiné : une arrivée en clair donnerait la direction d'un auteur non vu, et c'est une fuite, pas un acte explicite comme le `ping`. ⚠ **Émis depuis le 27/11/2026** par la liaison, à la réception d'un `fx.attack` (contrat §9.3) : la carte résout les deux `ref` en cases et republie, rien si une extrémité est cachée. **Dessiné depuis le même jour** : un trait droit de l'attaquant à la cible, une couleur par issue, le chiffre des dégâts près de la cible, 700 ms, les deux extrémités retestées à chaque image. ⚠ **Rendu provisoire** demandé tel quel : le vocabulaire visuel des cinq issues n'est pas arbitré et s'éprouve à la table (contrat §11 point 12) |
+| `attack` | **MJ seul** | ponctuel, **éphémère** — `{ from: Cell, to: Cell, levelId, outcome: 'hit'\|'miss'\|'critical'\|'parried'\|'dodged', damage?, weapon?, element?, move?, mishap?, defence?, others?: [{ cell, damage?, defence? }] }` (les précisions depuis le 23/12/2026, `defence` depuis le 26/12/2026, listes fermées du contrat §9.3, pour la vue joueurs). Hors du réducteur, **jamais rejoué, jamais persisté**, comme `fx`. ⛔ **Les DEUX extrémités doivent être vues**, sinon rien n'est dessiné : une arrivée en clair donnerait la direction d'un auteur non vu, et c'est une fuite, pas un acte explicite comme le `ping`. ⚠ **Émis depuis le 27/11/2026** par la liaison, à la réception d'un `fx.attack` (contrat §9.3) : la carte résout les deux `ref` en cases et republie, rien si une extrémité est cachée. **Dessiné depuis le même jour** : un trait droit de l'attaquant à la cible, une couleur par issue, le chiffre des dégâts près de la cible, 700 ms, les deux extrémités retestées à chaque image. ⚠ **Rendu provisoire** demandé tel quel : le vocabulaire visuel des cinq issues n'est pas arbitré et s'éprouve à la table (contrat §11 point 12) |
 | `ambient.set` | MJ | throttlé |
 | ~~`handout.show` / `handout.hide`~~ | — | **retirés par C-13** : le partage d'image n'est pas un événement, c'est le nœud d'état `session/{sid}/sharedImage` (§5.8, §6). Un ancien `handout.*` reçu est ignoré comme tout type inconnu |
 | `template.place` / `remove` / `clear` | MJ | ponctuel |
@@ -1802,7 +1802,9 @@ Critères :
    L'Ombre du Seigneur Démon (afflictions du livre de base p. 41-42) : affaibli (`weakened`),
    charmé (`charmed`), contraint (`compelled`), malade (`diseased`), ralenti (`slowed`),
    stupéfait (`dazed`), vulnérable (`defenseless`), vingt-trois états ; icônes choisies par le
-   mainteneur le 04/12/2026.
+   mainteneur le 04/12/2026. Le 26/12/2026, trois de plus pour Imperium Maledictum : mourant
+   (`dying`), neutralisé (`incapacitated`), surchargé (`overloaded`), vingt-six états ; icônes
+   proposées, à confirmer par le mainteneur.
    > La question demandait d'attendre « une séance réelle ». Elle a été tranchée avant, par le
    > mainteneur, sur les états qu'il voit à sa table — ce qui était l'objet de l'attente. Ce
    > que la séance dira encore : l'**ordre de troncature** quand un pion porte plus de trois

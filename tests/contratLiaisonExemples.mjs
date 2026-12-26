@@ -36,10 +36,11 @@ export const TYPES_CARTE_VERS_OUTIL = Object.freeze([
   'map.impact', 'mount.accepted', 'mount.refused'
 ]);
 
-/** Les 23 marqueurs du contrat (§5). */
+/** Les 26 marqueurs du contrat (§5). */
 export const MARQUEURS = Object.freeze(['prone', 'stunned', 'unconscious', 'blinded', 'deafened', 'bleeding', 'surprised',
   'entangled', 'ablaze', 'broken', 'poisoned', 'fatigued', 'tainted', 'fear', 'terror', 'frenzy',
-  'weakened', 'charmed', 'compelled', 'diseased', 'slowed', 'dazed', 'defenseless']);
+  'weakened', 'charmed', 'compelled', 'diseased', 'slowed', 'dazed', 'defenseless',
+  'incapacitated', 'overloaded', 'dying']);
 /** Causes de mort (§9.2). */
 export const CAUSES_MORT = Object.freeze(['blood', 'fire', 'magic', 'poison', 'decapitation', 'dismemberment', 'banished']);
 /** Issues d'une attaque (§9.3), liste fermée : pas de `fumble`. */
@@ -47,18 +48,27 @@ export const ISSUES_ATTAQUE = Object.freeze(['hit', 'miss', 'critical', 'parried
 /** Précisions facultatives de `fx.attack` (§9.3, révision du 23/12/2026), listes fermées. */
 export const PRECISIONS_ATTAQUE = geler({
   weapon: ['arrow', 'powder', 'thrown', 'bomb', 'net', 'brawl', 'breath', 'gaze', 'web', 'vomit', 'howl', 'tentacles', 'sling', 'blowpipe', 'whip', 'scatter',
-    'repeater', 'volley', 'cannon', 'ballista', 'catapult', 'flamethrower', 'claws', 'bite', 'horns', 'tail', 'chill', 'engulf'],
+    'repeater', 'volley', 'cannon', 'ballista', 'catapult', 'flamethrower', 'claws', 'bite', 'horns', 'tail', 'chill', 'engulf',
+    'laser', 'bolter', 'slugs', 'burst', 'sniper', 'plasma', 'overcharge', 'melta', 'flamer', 'needles', 'graviton', 'shuriken', 'pulse', 'arc',
+    'phosphor', 'radium', 'rocket', 'volkite', 'chain', 'power', 'force', 'shock'],
   element: ['fire', 'cold', 'poison', 'corrosion', 'lightning', 'smoke'],
   move: ['charge', 'sweep'],
-  mishap: ['fumble', 'explosion'],
+  mishap: ['fumble', 'explosion', 'jam'],
+  defence: ['field', 'field-overload', 'field-flash', 'shield-broken'],
 });
 /** Précisions de `fx.spell` (§9.4), listes fermées. */
 export const PRECISIONS_SORT = geler({
   outcome: ['cast', 'failed', 'dispelled'],
   domain: ['petty', 'fire', 'heavens', 'metal', 'beasts', 'life', 'light', 'death', 'shadow', 'high', 'sea', 'elven', 'witchcraft', 'hedgecraft',
-    'necromancy', 'daemonology', 'nurgle', 'slaanesh', 'tzeentch', 'waaagh', 'maw'],
-  form: ['channel', 'missile', 'area', 'wall', 'vortex', 'ward', 'boon', 'curse', 'heal', 'teleport', 'summon'],
+    'necromancy', 'daemonology', 'nurgle', 'slaanesh', 'tzeentch', 'waaagh', 'maw',
+    'psychic', 'biomancy', 'divination', 'pyromancy', 'telekinesis', 'telepathy'],
+  form: ['channel', 'missile', 'area', 'wall', 'vortex', 'ward', 'boon', 'curse', 'heal', 'teleport', 'summon', 'sustain', 'purge'],
   mishap: ['minor', 'major'],
+  push: [true],
+  phenomenon: ['frost', 'banshee', 'blood-tears', 'breath-leech', 'omen', 'reflection', 'upward-fall',
+    'deep-cold', 'memory-worm', 'paranoia', 'rot', 'gloom', 'echoes'],
+  peril: ['surge', 'warplight', 'backlash', 'locked-in', 'shockwave', 'blood-rain', 'timeslip', 'emergence',
+    'cataclysm', 'daemonhost', 'eye-of-terror'],
 });
 /** Précisions de `fx.prayer` (§9.5), `fx.trait` (§9.6) et `fx.point` (§9.7), listes fermées. */
 export const PRECISIONS_PRIERE = geler({
@@ -67,11 +77,11 @@ export const PRECISIONS_PRIERE = geler({
   rite: ['blessing', 'miracle'],
   wrath: [true],
 });
-export const PRECISIONS_TRAIT = geler({ trait: ['regeneration', 'corrosive', 'split', 'phoenix', 'venom', 'drain'] });
-export const PRECISIONS_POINT = geler({ point: ['fortune', 'fate', 'momentum', 'momentum-lost', 'rally', 'corruption'] });
+export const PRECISIONS_TRAIT = geler({ trait: ['regeneration', 'corrosive', 'split', 'phoenix', 'venom', 'drain', 'mutation', 'possession', 'exorcism', 'reveal', 'vanish'] });
+export const PRECISIONS_POINT = geler({ point: ['fortune', 'fate', 'momentum', 'momentum-lost', 'rally', 'corruption', 'destiny', 'destiny-burnt'] });
 /** Précisions de `fx.action` (§9.9), listes fermées. */
 export const PRECISIONS_ACTION = geler({
-  action: ['aim', 'reload', 'cover', 'pavise', 'guard', 'disengage', 'flee', 'intimidate'],
+  action: ['aim', 'reload', 'cover', 'pavise', 'guard', 'disengage', 'flee', 'intimidate', 'aid', 'initiative', 'first-aid', 'rite', 'noosphere'],
   facing: ['north', 'south', 'east', 'west'],
 });
 /** Cibles d’un même pouvoir (§9.4) : 24 au plus. */
@@ -148,7 +158,7 @@ function verifierMarqueurs(o, chemin, porteur) {
   const markers = porteur.markers;
   if (o.c(`${chemin}.markers`, Array.isArray(markers), 'une liste de marqueurs')) {
     markers.forEach((/** @type {unknown} */ m, /** @type {number} */ i) =>
-      o.c(`${chemin}.markers[${i}]`, MARQUEURS.includes(/** @type {string} */ (m)), `un des 23 marqueurs du contrat (§5), reçu ${JSON.stringify(m)}`));
+      o.c(`${chemin}.markers[${i}]`, MARQUEURS.includes(/** @type {string} */ (m)), `un des 26 marqueurs du contrat (§5), reçu ${JSON.stringify(m)}`));
     o.c(`${chemin}.markers`, new Set(markers).size === markers.length, 'une liste sans doublon');
   }
   const levels = porteur.markerLevels;
@@ -308,7 +318,7 @@ const CHARGES = Object.freeze({
     o.c('payload.cause', CAUSES_MORT.includes(p.cause), `une cause du contrat (§9.2), reçu ${JSON.stringify(p.cause)}`);
   },
   'fx.attack': (p, o) => {
-    o.inconnus('payload', p, ['attackerRef', 'targetRef', 'outcome', 'damage', 'weapon', 'element', 'move', 'mishap', 'others']);
+    o.inconnus('payload', p, ['attackerRef', 'targetRef', 'outcome', 'damage', 'weapon', 'element', 'move', 'mishap', 'defence', 'others']);
     o.c('payload.attackerRef', estRef(p.attackerRef), 'une ref de pion lié');
     o.c('payload.targetRef', estRef(p.targetRef), 'une ref de pion lié');
     o.c('payload.outcome', ISSUES_ATTAQUE.includes(p.outcome), `une des cinq issues (${ISSUES_ATTAQUE.join(', ')}, §9.3), reçu ${JSON.stringify(p.outcome)}`);
@@ -318,15 +328,15 @@ const CHARGES = Object.freeze({
     }
     if ('others' in p) {
       o.c('payload.others', Array.isArray(p.others) && p.others.length > 0 && p.others.length <= 12 &&
-        p.others.every((/** @type {any} */ r) => r && estRef(r.ref) && (!('damage' in r) || estNombre(r.damage, 0)) && Object.keys(r).every((k) => k === 'ref' || k === 'damage')),
-      `une liste de 1 à 12 { ref, damage? } (§9.3), reçu ${JSON.stringify(p.others)}`);
+        p.others.every((/** @type {any} */ r) => r && estRef(r.ref) && (!('damage' in r) || estNombre(r.damage, 0)) && (!('defence' in r) || /** @type {readonly string[]} */ (PRECISIONS_ATTAQUE.defence).includes(r.defence)) && Object.keys(r).every((k) => ['ref', 'damage', 'defence'].includes(k))),
+      `une liste de 1 à 12 { ref, damage?, defence? } (§9.3), reçu ${JSON.stringify(p.others)}`);
     }
   },
   'fx.spell': (p, o) => {
-    o.inconnus('payload', p, ['casterRef', 'outcome', 'domain', 'form', 'mishap', 'targets', 'impactId']);
+    o.inconnus('payload', p, ['casterRef', 'outcome', 'domain', 'form', 'mishap', 'push', 'phenomenon', 'peril', 'targets', 'impactId']);
     o.c('payload.casterRef', estRef(p.casterRef), 'une ref de pion lié');
     o.c('payload.outcome', 'outcome' in p, 'présent (§9.4)');
-    for (const [champ, valeurs] of Object.entries(PRECISIONS_SORT)) {
+    for (const [champ, valeurs] of Object.entries(/** @type {Record<string, readonly any[]>} */ (PRECISIONS_SORT))) {
       if (champ in p) o.c(`payload.${champ}`, valeurs.includes(p[champ]), `une valeur de la liste fermée (${valeurs.join(', ')}, §9.4), reçu ${JSON.stringify(p[champ])}`);
     }
     if ('targets' in p) verifierCibles(o, p.targets);
@@ -571,6 +581,14 @@ export const EXEMPLES = geler(/** @type {Exemple[]} */ ([
     message: deLOutil('fx.action', { ref: 'pj:c1', action: 'reload', progress: { before: 2, gain: 1, total: 4 } }) },
   { nom: 'fx.action : visée', effet: 'la tablette montre le réticule sur la cible (§9.9)', message: deLOutil('fx.action', { ref: 'pj:c1', action: 'aim', targets: [{ ref: 'p:o' }] }) },
   { nom: 'fx.action : pavois planté au nord', effet: 'la tablette montre le bouclier du côté protégé (§9.9)', message: deLOutil('fx.action', { ref: 'p:o', action: 'pavise', facing: 'north' }) },
+  { nom: 'fx.attack : lance-flammes, trois cibles, un champ de force', effet: 'la tablette montre le cône et chaque pion touché (§9.3)',
+    message: deLOutil('fx.attack', { attackerRef: 'pj:c1', targetRef: 'p:o', outcome: 'hit', damage: 5, weapon: 'flamer', others: [{ ref: 'p:h', damage: 3 }, { ref: 'p:k', damage: 0, defence: 'field' }] }) },
+  { nom: 'fx.spell : télékinésie poussée, péril du Warp', effet: 'la tablette montre le pouvoir, puis l’onde de choc (§9.4)',
+    message: deLOutil('fx.spell', { casterRef: 'pj:c1', outcome: 'cast', domain: 'telekinesis', push: true, peril: 'shockwave', targets: [{ ref: 'p:o', damage: 4 }] }) },
+  { nom: 'fx.spell : purge du Warp, phénomène psychique', effet: 'la tablette montre la charge qui s’échappe, puis le givre (§9.4)',
+    message: deLOutil('fx.spell', { casterRef: 'pj:c1', outcome: 'cast', form: 'purge', phenomenon: 'frost' }) },
+  { nom: 'fx.point : Destin brûlé', effet: 'la tablette montre la pièce qui s’enflamme (§9.7)', message: deLOutil('fx.point', { ref: 'pj:c1', point: 'destiny-burnt' }) },
+  { nom: 'fx.action : premiers soins', effet: 'la tablette montre les bandages sur le blessé (§9.9)', message: deLOutil('fx.action', { ref: 'pj:c1', action: 'first-aid', targets: [{ ref: 'p:o' }] }) },
   { nom: 'fx.undo : coup annulé', effet: 'le sang du coup s’efface des deux écrans (§9.8)',
     message: deLOutil('fx.undo', { wounds: [{ ref: 'p:o', hpLost: 4 }] }) },
   { nom: 'fx.undo : mort et sort de zone annulés', effet: 'la flaque et le cercle du sort s’effacent (§9.8)',
@@ -636,7 +654,7 @@ export const EXEMPLES_INVALIDES = geler(/** @type {ExempleInvalide[]} */ ([
   { nom: 'fx.undo sans rien à effacer', erreur: 'fx.undo : payload doit être au moins une trace', message: avec(exemple('fx.undo : coup annulé'), { payload: {} }) },
   { nom: 'niveau de marqueur 1', erreur: 'payload.markerLevels.ablaze doit être un entier ≥ 2',
     message: avec(pnjBlesse, { payload: { ...pnjBlesse.payload, markers: ['ablaze'], markerLevels: { ablaze: 1 } } }) },
-  { nom: 'marqueur inconnu', erreur: 'payload.markers[0] doit être un des 23 marqueurs',
+  { nom: 'marqueur inconnu', erreur: 'payload.markers[0] doit être un des 26 marqueurs',
     message: avec(pnjBlesse, { payload: { ...pnjBlesse.payload, markers: ['sidere'], markerLevels: {} } }) },
   { nom: 'PV absents', erreur: 'payload.hp doit être un objet', message: avec(pnjBlesse, { payload: { ...pnjBlesse.payload, hp: null } }) },
   { nom: 'champ de pion inconnu', erreur: 'payload.bondcells est un champ inconnu', message: avec(pnjBlesse, { payload: { ...pnjBlesse.payload, bondcells: 12 } }) },

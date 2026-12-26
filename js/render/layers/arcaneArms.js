@@ -30,6 +30,7 @@ import { TAU, clamp, easeOut, hash, overshoot, smooth } from './arcaneStates.js'
  * @property {(shot: Shot) => void} launch
  * @property {(shot: Shot) => void} [land] à l'impact, si le coup blesse
  * @property {(shot: Shot) => void} [end] à l'impact, porté ou non
+ * @property {(shot: Shot, spot: Spot) => void} [splash] sur chaque autre pion touché par le même coup
  */
 
 /** Aucun coup n'arrive après cette durée (unités de l'horloge des effets). */
@@ -105,9 +106,9 @@ export function blast(scene, x, y, radius, color) {
 }
 
 /** Recul du tireur au départ du coup. @param {Shot} shot @param {number} force */
-const kick = ({ scene, attacker, line }, force) => scene.recoil(attacker, { ux: -line.ux, uy: -line.uy }, force, 260);
+export const kick = ({ scene, attacker, line }, force) => scene.recoil(attacker, { ux: -line.ux, uy: -line.uy }, force, 260);
 /** Geste de lancer. @param {Shot} shot */
-const toss = ({ scene, attacker, line }) => scene.motion(attacker, 'lunge', 460, { ux: line.ux, uy: line.uy, force: line.a.w * 0.3 });
+export const toss = ({ scene, attacker, line }) => scene.motion(attacker, 'lunge', 460, { ux: line.ux, uy: line.uy, force: line.a.w * 0.3 });
 
 // ── Attaques naturelles des créatures (lot 2D) ─────────────────────────────────────────────────
 
@@ -352,7 +353,7 @@ const WOOD = '#8a5a34';
 const FROST = '#8ae8ff';
 
 /** Bouche de l'arme : au bord du pion, côté cible. @param {Line} line */
-const muzzle = ({ a, ux, uy }) => ({ x: a.x + ux * a.w * 0.52, y: a.y + uy * a.w * 0.52, w: a.w });
+export const muzzle = ({ a, ux, uy }) => ({ x: a.x + ux * a.w * 0.52, y: a.y + uy * a.w * 0.52, w: a.w });
 
 /** Départ d'un coup de poudre : lueur, gerbe et fumée. @param {Shot} shot @param {number} size */
 function puff({ scene, line }, size) {
@@ -378,7 +379,7 @@ function bullet(scene, from, to, life, delay = 0) {
 }
 
 /** Le sol se fend. @param {ArcaneScene} scene @param {{ x: number, y: number }} at @param {number} radius */
-function cracks(scene, { x, y }, radius) {
+export function cracks(scene, { x, y }, radius) {
   scene.effect(1500, (ctx, k) => {
     const grown = easeOut(k * 6);
     ctx.globalAlpha = 0.85 * (1 - smooth((k - 0.6) / 0.4));
@@ -400,7 +401,7 @@ function cracks(scene, { x, y }, radius) {
 }
 
 /** Trait à deux teintes, cerné de sombre. @param {Ctx} ctx @param {number} cell @param {[number, number][]} points en cases @param {string} color @param {number} width en cases */
-function beam(ctx, cell, points, color, width) {
+export function beam(ctx, cell, points, color, width) {
   for (const [ink, size] of /** @type {[string, number][]} */ ([['#1c120c', 1.5], [color, 1]])) {
     ctx.strokeStyle = ink;
     ctx.lineWidth = cell * width * size;
@@ -411,7 +412,7 @@ function beam(ctx, cell, points, color, width) {
 }
 
 /** Disque plein. @param {Ctx} ctx @param {number} x @param {number} y @param {number} radius @param {string} color */
-function disc(ctx, x, y, radius, color) {
+export function disc(ctx, x, y, radius, color) {
   ctx.fillStyle = color;
   ctx.beginPath();
   ctx.arc(x, y, Math.max(0, radius), 0, TAU);
@@ -500,7 +501,7 @@ function twice(shot, fire) {
 }
 
 /** Griffures croisées. @param {ArcaneScene} scene @param {Spot} spot @param {string} color */
-function clawing(scene, { x, y, w }, color) {
+export function clawing(scene, { x, y, w }, color) {
   scene.claw(x, y, w, color, 0.7);
   scene.later(110, () => scene.claw(x, y, w * 0.95, '#ffffff', 2.3));
 }
@@ -1119,7 +1120,7 @@ const GAUGE_MAX = 24;
 const FACINGS = { north: [0, -1], south: [0, 1], east: [1, 0], west: [-1, 0] };
 
 /** Rectangle aux coins ronds. @param {Ctx} ctx @param {number} x @param {number} y @param {number} width @param {number} height @param {number} radius */
-function plate(ctx, x, y, width, height, radius) {
+export function plate(ctx, x, y, width, height, radius) {
   ctx.beginPath();
   ctx.roundRect(x, y, width, height, radius);
 }
@@ -1705,6 +1706,21 @@ export function armPose(pose, kind, { k, ux, uy, force }, w) {
     pose.dy += uy * force * inside;
     pose.scale *= 1 - 0.35 * inside;
     pose.rotation += Math.sin(k * 7) * 0.12 * inside;
+  } else if (kind === 'crushed') {
+    pose.scaleY *= 1 - 0.42 * wave;
+    pose.scaleX *= 1 + 0.16 * wave;
+    pose.dy += w * 0.12 * wave;
+    pose.dx += Math.sin(k * 56) * w * 0.02 * wave;
+  } else if (kind === 'levitate') {
+    // Soulevé, tenu en l'air, puis lâché : `force`, hauteur en cases.
+    const high = smooth(k / 0.45) * (1 - clamp((k - 0.86) / 0.14) ** 2);
+    pose.lift += force * high;
+    pose.rotation += Math.sin(k * 7) * 0.22 * high;
+  } else if (kind === 'warped') {
+    pose.scaleX *= 1 + 0.3 * force * wave * Math.sin(k * 30);
+    pose.scaleY *= 1 + 0.26 * force * wave * Math.sin(k * 23 + 1);
+  } else if (kind === 'shiver') {
+    pose.dx += Math.sin(k * 130) * w * 0.025 * clamp(wave * 4);
   } else if (kind === 'crouch') {
     const low = smooth(k * 5) * (1 - smooth((k - 0.85) / 0.15));
     pose.scaleY -= 0.13 * low;

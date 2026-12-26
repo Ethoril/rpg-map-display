@@ -285,7 +285,9 @@ export const LIGHT_GLOW_GAIN = 0.85;
  * derrière `deafened`, ce qui serait absurde à la table.
  */
 export const STATUS_MARKER_IDS = /** @type {const} */ ([
+  'dying',
   'unconscious',
+  'incapacitated',
   'prone',
   'stunned',
   'entangled',
@@ -308,6 +310,7 @@ export const STATUS_MARKER_IDS = /** @type {const} */ ([
   'slowed',
   'dazed',
   'defenseless',
+  'overloaded',
 ]);
 
 /** @typedef {typeof STATUS_MARKER_IDS[number]} StatusMarker */
@@ -320,7 +323,9 @@ export const STATUS_MARKER_IDS = /** @type {const} */ ([
  * @type {Record<StatusMarker, StatusCategory>}
  */
 export const STATUS_MARKER_CATEGORY = {
+  dying: 'damage',
   unconscious: 'senses',
+  incapacitated: 'control',
   prone: 'control',
   stunned: 'control',
   entangled: 'control',
@@ -343,6 +348,7 @@ export const STATUS_MARKER_CATEGORY = {
   slowed: 'control',
   dazed: 'control',
   defenseless: 'control',
+  overloaded: 'control',
 };
 
 /**
@@ -376,7 +382,9 @@ export const STATUS_MARKER_CATEGORY_COLORS = {
  * @type {Record<StatusMarker, string>}
  */
 export const STATUS_MARKER_LABEL_FR = {
+  dying: 'Mourant',
   unconscious: 'Inconscient',
+  incapacitated: 'Neutralisé',
   prone: 'À terre',
   stunned: 'Sonné',
   entangled: 'Empêtré',
@@ -399,6 +407,7 @@ export const STATUS_MARKER_LABEL_FR = {
   slowed: 'Ralenti',
   dazed: 'Stupéfait',
   defenseless: 'Vulnérable',
+  overloaded: 'Surchargé',
 };
 
 /**

@@ -14,7 +14,9 @@ import {
   tokenPosition,
 } from './tokens.js';
 import { armOf, armPose, chargeHit, chargeIn, endOf, playAction, playMishap, playTrait, rift, sweep } from './arcaneArms.js';
-import { playPoint, playPrayer, playSpell } from './arcaneMagic.js';
+import { gunOf, jammed, playDefence, reloadMagazine } from './arcaneGuns.js';
+import { playPoint, playPrayer } from './arcaneMagic.js';
+import { playDestiny, playPsychic, playSupport, playWarpTrait } from './arcaneWarp.js';
 import { ArcanePen, TAU, clamp, drawStates, easeOut, hash, hex6, overshoot, smooth, statePose } from './arcaneStates.js';
 
 /**
@@ -142,7 +144,7 @@ const restLift = (token) => (token.elevation > 0 ? FLYING : 0);
 /** Genres de `fx` qui portent un pouvoir : des cases, pas un pion (contrat §9.4 à §9.7 et §9.9). @type {readonly string[]} */
 export const POWER_KINDS = ['spell', 'prayer', 'trait', 'point', 'action'];
 /** Mouvements d'un pion pris dans une arme, un Trait ou une action. */
-const ARM_MOTIONS = /** @type {const} */ (['stumble', 'spin', 'grapple', 'drawn', 'tossed', 'swallowed', 'crouch', 'sway', 'loom', 'cower']);
+const ARM_MOTIONS = /** @type {const} */ (['stumble', 'spin', 'grapple', 'drawn', 'tossed', 'swallowed', 'crouch', 'sway', 'loom', 'cower', 'crushed', 'levitate', 'warped', 'shiver']);
 
 /** Les effets d'un étage. Un étage de la pile = une scène. */
 export class ArcaneScene {
@@ -873,9 +875,9 @@ export class ArcaneScene {
   }
 
   /**
-   * `weapon`, `move`, `mishap`, `others` : précisions facultatives du contrat §9.3. Absentes ou inconnues, le coup garde
+   * `weapon`, `move`, `mishap`, `defence`, `others` : précisions facultatives du contrat §9.3. Absentes ou inconnues, le coup garde
    * son rendu d'origine.
-   * @param {{ from: Cell, to: Cell, outcome: string, damage?: number, weapon?: string, element?: string, move?: string, mishap?: string, others?: { cell: Cell, damage?: number }[] }} op
+   * @param {{ from: Cell, to: Cell, outcome: string, damage?: number, weapon?: string, element?: string, move?: string, mishap?: string, defence?: string, others?: { cell: Cell, damage?: number, defence?: string }[] }} op
    */
   attack(op) {
     const attacker = this.actorAt(op.from);
@@ -893,8 +895,13 @@ export class ArcaneScene {
       const touched = critical || op.outcome === 'hit';
       // Une maladresse prend la place du coup manqué ; un coup porté malgré elle se joue aussi.
       const mishap = playMishap(this, op.mishap, attacker, line);
+      // Rien ne part d'une arme enrayée.
+      if (op.mishap === 'jam') {
+        jammed(this, attacker, line);
+        return;
+      }
       if (mishap && !touched) return;
-      const arm = armOf(op.weapon);
+      const arm = armOf(op.weapon) ?? gunOf(op.weapon);
       const close = !arm || arm.close === true;
       const charging = op.move === 'charge';
       const sweeping = op.move === 'sweep';
@@ -915,6 +922,10 @@ export class ArcaneScene {
         switch (op.outcome) {
           case 'critical':
           case 'hit':
+            if (playDefence(this, op.defence, target, dir) && !damage && !critical) {
+              if (op.defence === 'field') this.label(target, '0', '#bfeaff', 0.8);
+              break;
+            }
             if (damage === 0 && !critical) {
               this.absorb(target, dir);
               break;
@@ -927,14 +938,16 @@ export class ArcaneScene {
             if (!arm) this.slash(b.x - dir.ux * b.w * 0.45, b.y - dir.uy * b.w * 0.45 - b.w * 0.2, b.w * 0.9, angle, '#b8c2d6', 420);
             this.label(target, 'Manqué', '#c6ccd8');
             break;
-          case 'parried': this.parry(target, dir); break;
+          case 'parried':
+            if (!playDefence(this, op.defence, target, dir)) this.parry(target, dir);
+            break;
           case 'dodged':
             this.motion(target, 'dodge', 420, { ux: -dir.uy, uy: dir.ux });
             this.label(target, 'Esquive', '#5ad66f');
             break;
         }
       });
-      this.strikeOthers(attacker, target, op.others, impact);
+      this.strikeOthers(attacker, target, op.others, impact, arm?.splash && ((spot) => arm.splash?.(shot, spot)));
     });
   }
 
@@ -964,10 +977,13 @@ export class ArcaneScene {
       this.within(this.placeOf(caster), () => {
         switch (op.kind) {
           case 'prayer': playPrayer(this, caster, victims, op); break;
-          case 'trait': playTrait(this, caster, victims, op); break;
-          case 'point': playPoint(this, caster, victims, op); break;
-          case 'action': playAction(this, caster, victims, op); break;
-          default: playSpell(this, caster, victims, area, op);
+          case 'trait': if (!playWarpTrait(this, caster, op)) playTrait(this, caster, victims, op); break;
+          case 'point': if (!playDestiny(this, caster, op)) playPoint(this, caster, victims, op); break;
+          case 'action':
+            if (op.action === 'reload' && !op.progress) reloadMagazine(this, caster);
+            else if (!playSupport(this, caster, victims, op)) playAction(this, caster, victims, op);
+            break;
+          default: playPsychic(this, caster, victims, area, op);
         }
       });
     });
@@ -975,20 +991,24 @@ export class ArcaneScene {
 
   /**
    * Les autres pions pris dans le même coup, chacun à sa place : celui que la table ne voit pas ne montre rien.
-   * @param {Actor} attacker @param {Actor} target @param {{ cell: Cell, damage?: number }[]|undefined} others @param {number} impact
+   * @param {Actor} attacker @param {Actor} target @param {{ cell: Cell, damage?: number, defence?: string }[]|undefined} others
+   * @param {number} impact @param {((spot: Spot) => void)} [splash] ce que l'arme montre sur chacun, depuis la cible
    */
-  strikeOthers(attacker, target, others, impact) {
+  strikeOthers(attacker, target, others, impact, splash) {
     if (!Array.isArray(others)) return;
     others.forEach((other, i) => {
       const actor = other?.cell ? this.actorAt(other.cell) : null;
       if (!actor || actor === attacker || actor === target) return;
+      if (splash) this.within(this.placeOf(attacker, target, actor), () => this.later(impact + i * 60, () => splash(actor.spot)));
       this.within(this.placeOf(attacker, actor), () => this.later(impact + i * 60, () => {
         const { x, y, w } = actor.spot;
         const dx = x - attacker.spot.x;
         const dy = y - attacker.spot.y;
         const d = Math.hypot(dx, dy) || 1;
-        this.recoil(actor, { ux: dx / d, uy: dy / d }, 0.2);
-        this.burst(x, y, w, 10, '#ffc46b');
+        if (!playDefence(this, other.defence, actor, { ux: dx / d, uy: dy / d }) || other.damage) {
+          this.recoil(actor, { ux: dx / d, uy: dy / d }, 0.2);
+          this.burst(x, y, w, 10, '#ffc46b');
+        }
         if (Number.isFinite(other.damage)) this.label(actor, String(other.damage), '#ffe2a0');
       }));
     });
@@ -1232,6 +1252,37 @@ export class ArcaneScene {
 
   // ── États, tour, portes, lumières ────────────────────────────────────────────────────────────
 
+  /** Mourant : le noir se resserre, trois battements s'affichent, puis tout se tait. @param {Spot} spot */
+  heartbeats({ x, y, w }) {
+    this.stain(x, y + w * 0.2, w * 0.8, '#7a0b10', 1600);
+    this.effect(2500, (ctx, k) => {
+      const alpha = Math.min(1, k * 5) * (1 - smooth((k - 0.8) / 0.2));
+      const beat = Math.max(0, Math.sin(k * TAU * 3)) ** 6;
+      this.pen.light(ctx, x, y, w * (0.7 + 0.4 * beat), '#ff5a3a', (0.35 + 0.6 * beat) * alpha);
+      ctx.globalAlpha = alpha;
+      ctx.strokeStyle = '#ffa090';
+      ctx.lineWidth = w * 0.035;
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      for (let i = 0; i <= 90 && i / 90 <= k * 1.15; i++) {
+        const d = (i / 30) % 1;
+        const jump = d > 0.42 && d < 0.6 ? Math.sin((d - 0.42) / 0.18 * TAU) * w * 0.3 : 0;
+        ctx.lineTo(x + (i / 90 - 0.5) * w * 2.8, y - w * 0.95 - jump);
+      }
+      ctx.stroke();
+    });
+    // Un anneau sombre, clair au centre : le pion reste lisible.
+    this.effect(2500, (ctx, k) => {
+      ctx.globalAlpha = 0.6 * Math.min(1, k * 5) * (1 - smooth((k - 0.8) / 0.2));
+      const veil = ctx.createRadialGradient(x, y, w * 0.7, x, y, w * 2.8);
+      veil.addColorStop(0, '#06030a00');
+      veil.addColorStop(0.6, '#06030a');
+      veil.addColorStop(1, '#06030a00');
+      ctx.fillStyle = veil;
+      ctx.fillRect(x - w * 2.8, y - w * 2.8, w * 5.6, w * 5.6);
+    }, { under: true });
+  }
+
   /** Ce que l'arrivée d'un état projette autour du pion ; la marque elle-même est dans `arcaneStates.js`. @param {Actor} actor @param {string} id */
   stateEntry(actor, id) {
     const { x, y, w } = actor.spot;
@@ -1246,6 +1297,9 @@ export class ArcaneScene {
       case 'poisoned': this.cloud(actor.spot, 10, '#5da82a', { alpha: 0.4 }); break;
       case 'tainted': this.cloud(actor.spot, 10, '#6a5a1c', { rise: -0.1 }); break;
       case 'terror': this.quake(0.07, 500); break;
+      case 'incapacitated': this.motion(actor, 'land', 320); break;
+      case 'overloaded': this.later(180, () => { this.dust(x, y + w * 0.3, w, 14); this.quake(0.06, 220); }); break;
+      case 'dying': this.heartbeats(actor.spot); break;
       case 'frenzy': this.ring(x, y, w * 0.4, w * 1.3, '#ff1f2a', 520, 0.1); this.burst(x, y, w, 20, '#ff3a2a', { speed: 2.2 }); break;
     }
   }
