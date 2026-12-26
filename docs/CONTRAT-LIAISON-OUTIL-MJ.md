@@ -307,7 +307,7 @@ lui donne. La frontière du §1 ne bouge pas.
 | `weapon` (Imperium, même révision) | `laser`, `bolter`, `slugs`, `burst`, `sniper`, `plasma`, `overcharge`, `melta`, `flamer`, `needles`, `graviton`, `shuriken`, `pulse`, `arc`, `phosphor`, `radium`, `rocket`, `volkite`, `chain`, `power`, `force`, `shock` | famille ou spécialisation de l'arme dans Imperium Maledictum ; `burst` : arme à balles en Rafale ou en Tir rapide ; `overcharge` : plasma surchargé |
 | `element` | `fire`, `cold`, `poison`, `corrosion`, `lightning`, `smoke` | nature d'un Souffle ; absente : souffle sans couleur propre. Depuis le 27/12/2026, aussi celle d'un coup de mêlée ou d'une attaque naturelle qui porte (lame ardente, dague empoisonnée) ; sans effet sur un tir |
 | `move` | `charge`, `sweep` | attaque en charge ; Talent Tourbillon |
-| `mishap` | `fumble`, `explosion`, `jam` | maladresse de l'attaquant ; incident qui détruit l'arme ; arme enrayée, le coup ne part pas (aucun jeu ne l'envoie encore) |
+| `mishap` | `fumble`, `explosion`, `jam` | maladresse de l'attaquant ; incident qui détruit l'arme ; arme enrayée, le coup ne part pas (L'Ombre, montrée par le MJ) |
 | `defence` | `field`, `field-overload`, `field-flash`, `shield-broken`, `cover` | ce que la cible oppose au coup : champ de force qui tient, qui surcharge et s'éteint, éclair du champ de conversion, bouclier détruit ; abri (L'Ombre) : un muret, qui arrête un tir manqué |
 | `others` | `[{ ref, damage?, defence? }]`, 12 au plus | les autres pions touchés par le même coup : toutes les cibles d'une attaque de zone |
 
