@@ -668,15 +668,15 @@ test('lot 3 : chaque phénomène, péril, défense et la Poussée ont leur dessi
 });
 
 test('phénomène et péril : le pion que la table ne voit pas ne change rien à l’image', () => {
-  const vue = { masque: masque(0, 8) };
+  const vue = { masque: masque(0, 4) };
   for (const [champ, ids] of Object.entries({ phenomenon: Object.keys(EFFETS_COMMUNS['fx.spell'].phenomenon), peril: Object.keys(EFFETS_COMMUNS['fx.spell'].peril) })) {
     for (const id of ids) {
       const jouer = (/** @type {any[]} */ autres) => trait(sortDe({ [champ]: id, targets: undefined }, vue, autres));
-      assert.equal(jouer([pion('b', 10, 2)]), jouer([]), id);
+      assert.equal(jouer([pion('b', 5, 2)]), jouer([]), id);
     }
   }
   // Témoin : un pion vu, lui, réagit.
-  assert.notEqual(trait(sortDe({ phenomenon: 'echoes', targets: undefined }, vue, [pion('b', 4, 2)])), trait(sortDe({ phenomenon: 'echoes', targets: undefined }, vue)));
+  assert.notEqual(trait(sortDe({ phenomenon: 'echoes', targets: undefined }, vue, [pion('b', 3, 2)])), trait(sortDe({ phenomenon: 'echoes', targets: undefined }, vue)));
 });
 
 test('arc électrique : l’éclair saute sur le voisin touché, jamais sur un pion non vu', () => {
