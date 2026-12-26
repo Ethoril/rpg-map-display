@@ -815,6 +815,55 @@ test('A14 : une coupure du temps réel abandonne la préparation ; le toucher su
   }
 });
 
+// Simulation du 26/12/2026 : l'avis restait affiché jusqu'à la prochaine coupure réseau, sous le titre
+// « Attention persistance », et recouvrait la sonde de rendu.
+test('L’avis « Trajet préparé annulé » s’efface seul, sans parler de persistance', async ({ browser }) => {
+  const { context, gm, player } = await openPair(browser);
+  try {
+    for (const [page, role] of /** @type {Array<[Page, string]>} */ ([[player, 'players'], [gm, 'gm']])) {
+      const bandeau = page.locator(`#network-status-${role}`);
+      await page.bringToFront();
+      await tapCell(page, START);
+      await expect.poll(() => page.evaluate(async () => (await import('../js/state/store.js')).getState().selectedTokenId)).toBe(TOKEN_ID);
+      await page.evaluate(async () => (await import('../js/state/store.js')).selectToken(null));
+      await expect(bandeau).toBeVisible();
+      await expect(bandeau).toHaveText('Trajet préparé annulé : la sélection ou l’étage a changé');
+      if (role === 'players') await expect(bandeau).toBeHidden({ timeout: 8000 });
+      else await expect(bandeau).toContainText('Firebase connecté', { timeout: 8000 });
+    }
+  } finally {
+    await context.close();
+  }
+});
+
+test('Un avis passager ne masque ni n’efface un état réseau', async ({ page }) => {
+  await page.goto('/attributions.html');
+  const releve = await page.evaluate(async () => {
+    const { createNetworkStatus } = await import('../js/app/session.js');
+    const statut = createNetworkStatus('players', 'x');
+    const lire = () => (statut.element.style.display === 'none' ? '' : statut.element.textContent);
+    const attendre = () => new Promise((ok) => setTimeout(ok, 120));
+    const releve = [];
+    statut.update('offline');
+    statut.notify('avis', 60);
+    releve.push(lire());
+    statut.update('connected');
+    statut.notify('avis', 60);
+    releve.push(lire());
+    statut.update('offline');
+    await attendre();
+    releve.push(lire());
+    statut.update('warning', 'instantané lourd');
+    statut.notify('avis', 60);
+    releve.push(lire());
+    await attendre();
+    releve.push(lire());
+    return releve;
+  });
+  const horsLigne = 'Hors ligne — rien n’est partagé. Reconnexion en cours…';
+  expect(releve).toEqual([horsLigne, 'avis', horsLigne, 'avis', 'Attention persistance — instantané lourd']);
+});
+
 // ── Audit du 08/11/2026, A12 : la portée d’un grand pion suit toute son emprise, vraie vue joueurs ──
 test('A12 : la portée ne propose pas une arrivée hors carte pour un pion 2×2', async ({ browser }) => {
   const sid = `audit-large-border-${Date.now()}`;

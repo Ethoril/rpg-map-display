@@ -1137,8 +1137,8 @@ export async function bootstrapPlayerApp(options = {}) {
   }
 
   const networkStatus = createNetworkStatus('players', sessionId);
-  notifyMoveInvalidation = (reason) => networkStatus.update('warning', `Trajet préparé annulé : ${reason}`);
-  notifyMovePublicationError = (error) => networkStatus.update('warning', `Aperçu non synchronisé : ${String(error || 'erreur réseau')}`);
+  notifyMoveInvalidation = (reason) => networkStatus.notify(`Trajet préparé annulé : ${reason}`);
+  notifyMovePublicationError = (error) => networkStatus.notify(`Aperçu non synchronisé : ${String(error || 'erreur réseau')}`);
   /** @type {Transport|null} */
   let transport = null;
   // ── C4 : démarrage hors ligne — local, puis reprise (D-10) — même règle que `gm.js` ────────
