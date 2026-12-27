@@ -23,6 +23,8 @@ Révision du 24/12/2026 : `fx.prayer`, `fx.trait` et `fx.point` (§9.5 à §9.7)
 Révision du 26/12/2026 : nouveau message `fx.undo` (§9.8) : une annulation du MJ efface le sang du coup et le cercle du sort de zone (§10.1). **Ajout compatible** : une carte qui ne le connaît pas l'ignore ; la version reste **3**.
 Révision du 26/12/2026 : les listes fermées des §9.2 à §9.7 (issues, armes, causes de mort, domaines, formes, dieux, Traits, points) ont une **source unique**, `js/data/effets-communs.js` de l'outil MJ, que la carte lit dans sa copie `js/core/effets-communs.js` (§9). Aucun message, champ ni valeur ne change ; la version reste **3**.
 Révision du 26/12/2026 : effets d'Imperium Maledictum, lot 3 de la liste commune. Nouvelles valeurs de `weapon`, `mishap: jam` et champ `defence` (§9.3) ; disciplines psychiques, `push`, `phenomenon`, `peril`, formes `sustain` et `purge` (§9.4) ; Traits, points et actions (§9.6, §9.7, §9.9) ; trois marqueurs (§5). **Ajouts compatibles** : une carte plus ancienne lâche une valeur inconnue ; la version reste **3**.
+Révision du 27/12/2026 : effets de L'Ombre du Seigneur Démon, lot 4 de la liste commune. Cause de mort `explosion` (§9.2) ; `defence: cover`, `element` admis sur un coup de mêlée (§9.3) ; traditions de magie, formes `concentrate` et `concentrate-broken` (§9.4) ; Traits, points et actions (§9.6, §9.7, §9.9). **Ajouts compatibles** : une carte plus ancienne lâche une valeur inconnue ; la version reste **3**.
+Révision du 27/12/2026 : effets de L'Appel de Cthulhu, lot 5 et dernier de la liste commune. `weapon: yith`, `mishap: melt`, champs `impale` et `grave` (§9.3) ; domaine `mythos` (§9.4) ; trois Traits (§9.6) ; Santé mentale et folies (§9.7). **Ajouts compatibles** : une carte plus ancienne lâche une valeur ou un champ inconnu ; la version reste **3**.
 Copie identique dans les deux dépôts :
 - `Outil MJ Warhammer/docs/CONTRAT_LIAISON_MAP_DISPLAY.md` ;
 - `rpg-map-display/docs/CONTRAT-LIAISON-OUTIL-MJ.md`.
@@ -255,7 +257,7 @@ Les effets sont des événements **éphémères**, joués sur l'écran MJ et sur
 
 ### 9.2 Mort
 
-`fx.death { ref, cause }`, avec `DeathCause` = `'blood' | 'fire' | 'magic' | 'poison' | 'decapitation' | 'dismemberment' | 'banished'`.
+`fx.death { ref, cause }`, avec `DeathCause` = `'blood' | 'fire' | 'magic' | 'poison' | 'decapitation' | 'dismemberment' | 'banished' | 'explosion'`.
 
 | Cause | Animation | Déduite côté outil MJ de… |
 |---|---|---|
@@ -266,6 +268,7 @@ Les effets sont des événements **éphémères**, joués sur l'écran MJ et sur
 | `decapitation` | Décapitation | Résultat de critique mortel de ce type |
 | `dismemberment` | Démembrement | Résultat de critique mortel de ce type |
 | `banished` | Une faille aspire le pion et se referme | Trait Instable tombé à 0 Blessure |
+| `explosion` | Le pion éclate en boule de feu, sur la tablette ; l'écran MJ garde le sang | L'Ombre du Seigneur Démon : créature dont la fiche dit qu'elle explose à sa mort |
 
 Après l'animation, le rendu durable est le même pour toutes les causes : pion désaturé et croix discrète (§7). La correspondance exacte entre résultats de critiques et `decapitation` ou `dismemberment` se fixe au lot 4, à partir de `js/core/criticals.js`.
 
@@ -303,10 +306,13 @@ lui donne. La frontière du §1 ne bouge pas.
 | `weapon` (révision du 26/12/2026) | `sling`, `blowpipe`, `whip`, `scatter`, `repeater`, `volley`, `cannon`, `ballista`, `catapult`, `flamethrower` | Fronde ; Sarbacane ; fouet, et Langue préhensile ; Atout Dispersion ; Atout À répétition ou Salve, sans puis avec poudre ; engins de siège et armes embarquées à poudre ; balistes ; catapultes ; lance-feu à malepierre |
 | `weapon` (créatures, même révision) | `claws`, `bite`, `horns`, `tail`, `chill`, `engulf` | partie du corps que nomme l'attaque : Griffes, Morsure, Cornes, Attaque caudale ; Étreinte glaciale ; touche d'une créature au Trait Engloutissement sur une cible pas plus grande |
 | `weapon` (Imperium, même révision) | `laser`, `bolter`, `slugs`, `burst`, `sniper`, `plasma`, `overcharge`, `melta`, `flamer`, `needles`, `graviton`, `shuriken`, `pulse`, `arc`, `phosphor`, `radium`, `rocket`, `volkite`, `chain`, `power`, `force`, `shock` | famille ou spécialisation de l'arme dans Imperium Maledictum ; `burst` : arme à balles en Rafale ou en Tir rapide ; `overcharge` : plasma surchargé |
-| `element` | `fire`, `cold`, `poison`, `corrosion`, `lightning`, `smoke` | nature d'un Souffle ; absente : souffle sans couleur propre |
+| `weapon` (Cthulhu, 27/12/2026) | `yith` | arme à foudre de Yith : arc bleu, la cible reste blanche un instant puis fume. Les autres armes du jeu reprennent une valeur ci-dessus |
+| `element` | `fire`, `cold`, `poison`, `corrosion`, `lightning`, `smoke` | nature d'un Souffle ; absente : souffle sans couleur propre. Depuis le 27/12/2026, aussi celle d'un coup de mêlée ou d'une attaque naturelle qui porte (lame ardente, dague empoisonnée) ; sans effet sur un tir |
 | `move` | `charge`, `sweep` | attaque en charge ; Talent Tourbillon |
-| `mishap` | `fumble`, `explosion`, `jam` | maladresse de l'attaquant ; incident qui détruit l'arme ; arme enrayée, le coup ne part pas (aucun jeu ne l'envoie encore) |
-| `defence` | `field`, `field-overload`, `field-flash`, `shield-broken` | ce que la cible oppose au coup : champ de force qui tient, qui surcharge et s'éteint, éclair du champ de conversion, bouclier détruit |
+| `mishap` | `fumble`, `explosion`, `jam`, `melt` | maladresse de l'attaquant ; incident qui détruit l'arme ; arme enrayée, le coup ne part pas (L'Ombre et Cthulhu, montrée par le MJ) ; arme de Yith qui fond entre les mains du tireur (Cthulhu, montrée par le MJ) : après le tir s'il porte, seule sinon |
+| `defence` | `field`, `field-overload`, `field-flash`, `shield-broken`, `cover` | ce que la cible oppose au coup : champ de force qui tient, qui surcharge et s'éteint, éclair du champ de conversion, bouclier détruit ; abri (L'Ombre, Cthulhu) : un muret, qui arrête un tir manqué |
+| `impale` (27/12/2026) | `true` | Cthulhu : coup qui porte et empale. Une lame traverse la cible ; un tir ou une attaque naturelle ne montre que la gerbe |
+| `grave` (27/12/2026) | `true` | Cthulhu : le coup cause une blessure grave. Ni `impale` ni `grave` ne se jouent sur un coup qui ne blesse pas |
 | `others` | `[{ ref, damage?, defence? }]`, 12 au plus | les autres pions touchés par le même coup : toutes les cibles d'une attaque de zone |
 
 - `others` : la carte écarte un `ref` inconnu, non posé, caché ou d'un autre étage, et ne republie que des
@@ -320,7 +326,7 @@ lui donne. La frontière du §1 ne bouge pas.
   `ping`. Le test est refait à chaque image, comme pour les autres effets depuis le 27/11 (H-4).
   L'écran MJ, lui, voit toujours tout.
 - ⚠ **Sur le réseau, l'événement s'appelle `attack`, pas `fx.attack`**, et il porte des **cases** :
-  `{ from: Cell, to: Cell, levelId, outcome, damage?, weapon?, element?, move?, mishap?, defence?, others?: [{ cell, damage?, defence? }] }` (CdC §7). Ce n'est pas une incohérence —
+  `{ from: Cell, to: Cell, levelId, outcome, damage?, weapon?, element?, move?, mishap?, defence?, impale?, grave?, others?: [{ cell, damage?, defence? }] }` (CdC §7). Ce n'est pas une incohérence —
   `fx.wound` et `fx.death` deviennent eux aussi un unique `fx` en sortant vers la tablette, et le
   réseau ne transporte jamais de `ref` de l'outil MJ. La carte résout les deux `ref` en cases avant
   de republier.
@@ -355,8 +361,8 @@ ne montre rien de plus.
 | Champ | Valeurs | Sens |
 |---|---|---|
 | `outcome` | `cast`, `failed`, `dispelled` | le sort part ; il échoue ; il est dissipé |
-| `domain` | `petty`, `fire`, `heavens`, `metal`, `beasts`, `life`, `light`, `death`, `shadow`, `high`, `sea`, `elven`, `witchcraft`, `hedgecraft`, `necromancy`, `daemonology`, `nurgle`, `slaanesh`, `tzeentch`, `waaagh`, `maw`, `psychic`, `biomancy`, `divination`, `pyromancy`, `telekinesis`, `telepathy` (disciplines psychiques) | couleur et dessin ; absent ou inconnu : magie mineure |
-| `form` | `channel`, `missile`, `area`, `wall`, `vortex`, `ward`, `boon`, `curse`, `heal`, `teleport`, `summon`, `sustain` (pouvoir maintenu), `purge` (le psyker évacue la charge Warp) | ce que fait le sort ; absent ou inconnu : simple éclat vers chaque cible |
+| `domain` | `petty`, `fire`, `heavens`, `metal`, `beasts`, `life`, `light`, `death`, `shadow`, `high`, `sea`, `elven`, `witchcraft`, `hedgecraft`, `necromancy`, `daemonology`, `nurgle`, `slaanesh`, `tzeentch`, `waaagh`, `maw`, `psychic`, `biomancy`, `divination`, `pyromancy`, `telekinesis`, `telepathy` (disciplines psychiques) ; `mythos` (Cthulhu, 27/12/2026 : volutes verdâtres, montré par le MJ) ; traditions de L'Ombre : voir sous la table | couleur et dessin ; absent ou inconnu : magie mineure |
+| `form` | `channel`, `missile`, `area`, `wall`, `vortex`, `ward`, `boon`, `curse`, `heal`, `teleport`, `summon`, `sustain` (pouvoir maintenu), `purge` (le psyker évacue la charge Warp), `concentrate` et `concentrate-broken` (L'Ombre : concentration tenue, rompue) | ce que fait le sort ; absent ou inconnu : simple éclat vers chaque cible |
 | `mishap` | `minor`, `major` | incident magique, montré sur le lanceur, quelle que soit l'issue |
 | `push` | `true` | Poussée : le psyker force son pouvoir |
 | `phenomenon` | `frost`, `banshee`, `blood-tears`, `breath-leech`, `omen`, `reflection`, `upward-fall`, `deep-cold`, `memory-worm`, `paranoia`, `rot`, `gloom`, `echoes` | phénomène psychique, un par ligne de la table ; sans `domain` ni `form`, il se joue seul |
@@ -364,6 +370,11 @@ ne montre rien de plus.
 | `targets` | `[{ ref, damage? }]`, 24 au plus | pions visés ; `damage` seulement pour un sort qui blesse |
 | `impactId` | le `queryId` d'un point d'impact (§10.1) | la carte y retrouve la case et le rayon qu'elle a répondus |
 
+- Traditions de L'Ombre du Seigneur Démon (révision du 27/12/2026), sans `form`, chacune a son dessin : `air`, `alteration`, `arcana`, `song`,
+  `chaos`, `battle`, `destruction`, `foresight` (Divination), `enchantment`, `illusion`, `forbidden` (Interdit), `conjuration` (Invocation), `hex`
+  (Malédiction), `protection`, `runes`, `technomancy`, `mindspeech` (Télépathie), `teleportation`, `time`, `earth`, `theurgy`, `transformation`,
+  `vitality` (Vie), `alchemy`, `soul`, `convocation`, `madness` (Démence), `faerie`, `order`, `spiritualism`, `levitation` (Télékinésie), `blood`. Les onze
+  autres reprennent un domaine existant. `illusion`, `conjuration`, `teleportation` et `convocation` se jouent sur le lanceur seul : leurs cibles ne réagissent pas.
 - L'outil décide de tout ce qui se montre ; la carte ne déduit rien d'un nom de sort. Champ omis quand les données ne
   le disent pas, valeur inconnue lâchée sans refuser le message.
 - La carte écarte une cible inconnue, non posée, cachée ou d'un autre étage. Lanceur non posé ou caché, ou aucune
@@ -398,7 +409,11 @@ Aucun symbole sacré n'est dessiné tant qu'un livre n'en donne pas la source.
 dernière proie, omise si elle n'est pas connue), depuis le 26/12/2026 ; `regeneration`, `corrosive` (`targets` : les pions éclaboussés), `split` (la
 créature se scinde ; son retrait et l'arrivée des deux autres suivent par `token.remove` et `token.add`), `phoenix` (elle renaît).
 Depuis la même date, pour Imperium Maledictum : `mutation`, `possession` et `exorcism` (`ref` : le possédé), `reveal` (une créature déjà posée se révèle)
-et `vanish` (elle se fond dans l'ombre ; le MJ retire ensuite le pion lui-même). Pas de `damage` : les Blessures arrivent par `fx.wound`. Réseau : `fx { kind: 'trait', … }`. Les attaques naturelles passent par
+et `vanish` (elle se fond dans l'ombre ; le MJ retire ensuite le pion lui-même).
+Depuis le 27/12/2026, pour L'Ombre du Seigneur Démon : `sunburn` (le soleil la brûle), `void-step` (Pas du Vide), `manifest`, `unseen` (invisibilité), `intangible`,
+`trample` (`targets` : ceux qu'elle piétine ; aussi « Se cabrer » de Warhammer) et `swallow` (`targets` : la proie avalée).
+Le même jour, pour L'Appel de Cthulhu : `gust` (bourrasque, `targets` : ceux qu'elle bouscule), `shapeshift` (métamorphose ; le MJ change ensuite le portrait) et `mind-assault`
+(`targets` : la victime). Le pion revient toujours entier à sa case. Pas de `damage` : les Blessures arrivent par `fx.wound`. Réseau : `fx { kind: 'trait', … }`. Les attaques naturelles passent par
 `fx.attack` (§9.3), qui dit aussi si elles portent.
 
 ### 9.7 Points (révision du 24/12/2026)
@@ -406,7 +421,12 @@ et `vanish` (elle se fond dans l'ombre ; le MJ retire ensuite le pion lui-même)
 `fx.point { ref, point, targets? }`, avec `point` : `fortune` et `fate` (un point dépensé), `momentum` et `momentum-lost` (Élan gagné,
 perdu), `rally` (`targets` : les alliés ralliés), `corruption` (gagnée par un PJ ; jamais envoyée
 pour un PNJ), `destiny` et `destiny-burnt` (26/12/2026 : point de Destin dépensé ou brûlé hors de Warhammer, une pièce au lieu de la
-comète à deux queues). Réseau : `fx { kind: 'point', … }`.
+comète à deux queues). Depuis le 27/12/2026, pour L'Ombre du Seigneur Démon : `madness` (Folie gagnée) et les douze résultats de la table de démence
+(`madness-death`, `madness-catatonia`, `madness-self-harm`, `madness-horror`, `madness-disgust`, `madness-visions`, `madness-violence`, `madness-panic`,
+`madness-confusion`, `madness-rage`, `madness-resolve`, `madness-revelation`) ; `blight` (Corruption gagnée) et `dark-mark` (Marque des ténèbres), pour un
+PJ seulement ; `doom-death`, `doom-dying`, `doom-recovered` (issue du jet de destinée). Le même jour, pour un
+investigateur de L'Appel de Cthulhu : `sanity` (Santé mentale perdue), `sanity-major` (5 points ou plus d'un coup), `insanity-temporary`,
+`insanity-indefinite` et `insanity-permanent` (folie temporaire, persistante, permanente ; elle remplace alors la perte). Aucun chiffre ne part. Réseau : `fx { kind: 'point', … }`.
 
 ### 9.8 Annulation (révision du 26/12/2026)
 
@@ -443,8 +463,10 @@ ancienne ignore le message.
 | `intimidate` | Test d'Intimidation, réussi ou raté | `targets` : ceux qui gagnent Peur |
 | `aid` | Imperium : aide à un allié | `targets` : l'allié aidé |
 | `initiative` | Imperium : prise d'initiative | |
-| `first-aid` | Imperium : premiers soins | `targets` : le blessé |
+| `first-aid` | premiers soins (Imperium), mourant stabilisé (L'Ombre) | `targets` : le blessé |
 | `rite` | Imperium : rite binaire | `targets` : le bénéficiaire, s'il est connu |
+| `epic` | L'Ombre : action épique d'une créature | |
+| `reload-bolt` | L'Ombre : arbalète rechargée | sans jauge |
 | `noosphere` | Imperium : connexion à la Noosphère, duel noosphérique | `targets` : les autres participants reliés |
 
 ⛔ **La carte ne déplace aucun pion** : un désengagement ou une fuite se dessine sur place, le MJ bouge le pion. Réseau :

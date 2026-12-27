@@ -16,6 +16,9 @@ import {
 import { armOf, armPose, chargeHit, chargeIn, endOf, playAction, playMishap, playTrait, rift, sweep } from './arcaneArms.js';
 import { gunOf, jammed, playDefence, reloadMagazine } from './arcaneGuns.js';
 import { playPoint, playPrayer } from './arcaneMagic.js';
+import { elementalTouch, explode, hitCover, playConcentration, playDeed, playFate, playPower, raiseCover } from './arcaneDoom.js';
+import { gravelyWounded, impale, meltWeapon, mythosArmOf, playMythosPower, playMythosSpell, playSanity } from './arcaneMythos.js';
+import { playTradition } from './arcaneTraditions.js';
 import { playDestiny, playPsychic, playSupport, playWarpTrait } from './arcaneWarp.js';
 import { ArcanePen, TAU, clamp, drawStates, easeOut, hash, hex6, overshoot, smooth, statePose } from './arcaneStates.js';
 
@@ -143,8 +146,10 @@ const restLift = (token) => (token.elevation > 0 ? FLYING : 0);
 
 /** Genres de `fx` qui portent un pouvoir : des cases, pas un pion (contrat §9.4 à §9.7 et §9.9). @type {readonly string[]} */
 export const POWER_KINDS = ['spell', 'prayer', 'trait', 'point', 'action'];
+/** Coups portés du corps, en plus des armes de mêlée : leur `element` se montre à l'impact. @type {readonly string[]} */
+const BODY_WEAPONS = ['whip', 'tail', 'chill', 'tentacles'];
 /** Mouvements d'un pion pris dans une arme, un Trait ou une action. */
-const ARM_MOTIONS = /** @type {const} */ (['stumble', 'spin', 'grapple', 'drawn', 'tossed', 'swallowed', 'crouch', 'sway', 'loom', 'cower', 'crushed', 'levitate', 'warped', 'shiver']);
+const ARM_MOTIONS = /** @type {const} */ (['stumble', 'spin', 'grapple', 'drawn', 'tossed', 'swallowed', 'crouch', 'sway', 'loom', 'cower', 'crushed', 'levitate', 'warped', 'shiver', 'sink', 'fade', 'swell']);
 
 /** Les effets d'un étage. Un étage de la pile = une scène. */
 export class ArcaneScene {
@@ -875,9 +880,9 @@ export class ArcaneScene {
   }
 
   /**
-   * `weapon`, `move`, `mishap`, `defence`, `others` : précisions facultatives du contrat §9.3. Absentes ou inconnues, le coup garde
+   * `weapon`, `move`, `mishap`, `defence`, `impale`, `grave`, `others` : précisions facultatives du contrat §9.3. Absentes ou inconnues, le coup garde
    * son rendu d'origine.
-   * @param {{ from: Cell, to: Cell, outcome: string, damage?: number, weapon?: string, element?: string, move?: string, mishap?: string, defence?: string, others?: { cell: Cell, damage?: number, defence?: string }[] }} op
+   * @param {{ from: Cell, to: Cell, outcome: string, damage?: number, weapon?: string, element?: string, move?: string, mishap?: string, defence?: string, impale?: boolean, grave?: boolean, others?: { cell: Cell, damage?: number, defence?: string }[] }} op
    */
   attack(op) {
     const attacker = this.actorAt(op.from);
@@ -900,12 +905,15 @@ export class ArcaneScene {
         jammed(this, attacker, line);
         return;
       }
-      if (mishap && !touched) return;
-      const arm = armOf(op.weapon) ?? gunOf(op.weapon);
+      if (op.mishap === 'melt') meltWeapon(this, attacker, line, touched);
+      if ((mishap || op.mishap === 'melt') && !touched) return;
+      const arm = armOf(op.weapon) ?? gunOf(op.weapon) ?? mythosArmOf(op.weapon);
       const close = !arm || arm.close === true;
       const charging = op.move === 'charge';
       const sweeping = op.move === 'sweep';
-      const shot = { scene: this, attacker, target, line, end: endOf(line, op.outcome), element: op.element };
+      // L'abri arrête le tir manqué ; un tir qui porte passe par-dessus.
+      const cover = op.defence === 'cover' ? raiseCover(this, target, line) : null;
+      const shot = { scene: this, attacker, target, line, end: cover && op.outcome === 'miss' ? cover : endOf(line, op.outcome), element: op.element };
       if (close) {
         const reach = charging ? 0.6 : { miss: 0.3, parried: 0.4 }[op.outcome] ?? 0.45;
         if (sweeping) sweep(this, attacker);
@@ -932,9 +940,13 @@ export class ArcaneScene {
             }
             this.strike(attacker, target, dir, angle, critical, damage, { blade: !arm && !sweeping, push: arm?.push });
             arm?.land?.(shot);
+            if (close || BODY_WEAPONS.includes(op.weapon ?? '')) elementalTouch(this, target.spot, op.element);
             if (charging) chargeHit(shot);
+            if (op.impale === true) impale(this, line, !arm);
+            if (op.grave === true) gravelyWounded(this, target);
             break;
           case 'miss':
+            if (cover) hitCover(this, cover, angle);
             if (!arm) this.slash(b.x - dir.ux * b.w * 0.45, b.y - dir.uy * b.w * 0.45 - b.w * 0.2, b.w * 0.9, angle, '#b8c2d6', 420);
             this.label(target, 'Manqué', '#c6ccd8');
             break;
@@ -977,13 +989,13 @@ export class ArcaneScene {
       this.within(this.placeOf(caster), () => {
         switch (op.kind) {
           case 'prayer': playPrayer(this, caster, victims, op); break;
-          case 'trait': if (!playWarpTrait(this, caster, op)) playTrait(this, caster, victims, op); break;
-          case 'point': if (!playDestiny(this, caster, op)) playPoint(this, caster, victims, op); break;
+          case 'trait': if (!playPower(this, caster, victims, op) && !playMythosPower(this, caster, victims, op) && !playWarpTrait(this, caster, op)) playTrait(this, caster, victims, op); break;
+          case 'point': if (!playFate(this, caster, op) && !playSanity(this, caster, op) && !playDestiny(this, caster, op)) playPoint(this, caster, victims, op); break;
           case 'action':
             if (op.action === 'reload' && !op.progress) reloadMagazine(this, caster);
-            else if (!playSupport(this, caster, victims, op)) playAction(this, caster, victims, op);
+            else if (!playDeed(this, caster, op) && !playSupport(this, caster, victims, op)) playAction(this, caster, victims, op);
             break;
-          default: playPsychic(this, caster, victims, area, op);
+          default: if (!playConcentration(this, caster, op) && !playMythosSpell(this, caster, victims, area, op) && !playTradition(this, caster, victims, area, op)) playPsychic(this, caster, victims, area, op);
         }
       });
     });
@@ -1166,7 +1178,7 @@ export class ArcaneScene {
     if (!actor.token.dead) this.motion(actor, 'die', 900);
     actor.deathEnd = DEATH_LIFE + this.queue([actor], 900, () => {
       const { x, y, w } = actor.spot;
-      const color = { fire: '#3a2a22', magic: '#5a3a9a', poison: '#5f8a24', banished: '#5a2a7a' }[cause] ?? BLOOD[1];
+      const color = { fire: '#3a2a22', magic: '#5a3a9a', poison: '#5f8a24', banished: '#5a2a7a', explosion: '#241818' }[cause] ?? BLOOD[1];
       this.stain(x, y, w * (cause === 'dismemberment' ? 1.25 : 0.95), color, 1500, { tokenId: actor.id, of: 'death' });
       switch (cause) {
         case 'fire':
@@ -1216,6 +1228,9 @@ export class ArcaneScene {
             this.burst(x, y - w * 0.2, w, 34, BLOOD, { solid: true, angle: -Math.PI / 2, spread: 1.4, speed: 4, gravity: 5, size: 0.07 });
             this.soul(actor, living);
           });
+          break;
+        case 'explosion':
+          explode(this, actor, () => this.soul(actor, living));
           break;
         case 'dismemberment':
           this.claw(x, y, w * 1.2, '#ff4a3a', 0.7);
@@ -1433,7 +1448,7 @@ export class ArcaneScene {
 
   /** @returns {Pose} */
   restPose() {
-    return { dx: 0, dy: 0, lift: 0, rotation: 0, scaleX: 1, scaleY: 1, scale: 1, flash: 0, walk: 0, headingX: 0, halo: 1, grounded: false };
+    return { dx: 0, dy: 0, lift: 0, rotation: 0, scaleX: 1, scaleY: 1, scale: 1, flash: 0, walk: 0, headingX: 0, halo: 1, grounded: false, alpha: 1 };
   }
 
   /** @param {Actor} actor @param {number} w @returns {Pose} */
@@ -1627,7 +1642,7 @@ export class ArcaneScene {
     const die = this.motionOf(actor, 'die');
     if (actor.id === this.turnTokenId) this.drawTurn(ctx, actor.spot);
     const at = this.drawBody(ctx, token, sprite, actor.spot, pose, {
-      alpha: reveal ? smooth(reveal.k) : 1,
+      alpha: (reveal ? smooth(reveal.k) : 1) * pose.alpha,
       dissolve: appear ? 1 - appear.k : null,
       trail: actor,
       shade: Boolean(actor.shade),

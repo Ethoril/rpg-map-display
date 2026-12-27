@@ -31,12 +31,12 @@ const WITNESSES_MAX = 8;
 const WITNESS_CELLS = 8;
 
 /** Apparition puis fondu. @param {number} k @param {number} rise @param {number} hold part de la vie avant le fondu */
-const envelope = (k, rise, hold) => Math.min(1, k * rise) * (1 - smooth((k - hold) / (1 - hold)));
+export const envelope = (k, rise, hold) => Math.min(1, k * rise) * (1 - smooth((k - hold) / (1 - hold)));
 
 // ── Briques ────────────────────────────────────────────────────────────────────────────────────
 
 /** Voile de couleur sur tout l'étage. @param {ArcaneScene} scene @param {string} color @param {number} strength @param {number} life */
-function mood(scene, color, strength, life) {
+export function mood(scene, color, strength, life) {
   const cell = scene.cellPx;
   const { widthCells, heightCells } = scene.level;
   scene.effect(life, (ctx, k) => {
@@ -60,7 +60,7 @@ function witnesses(scene, caster, run) {
  * Double d'un pion : son portrait seul, sans PV ni état. Rend le peintre, centré sur le point donné.
  * @param {ArcaneScene} scene @param {Actor} actor @returns {(ctx: Ctx, x: number, y: number, alpha: number, sx?: number, sy?: number) => void}
  */
-function doubleOf(scene, actor) {
+export function doubleOf(scene, actor) {
   if (scene.layer.reduced) return () => {};
   const { canvas, side } = scene.paint({ ...actor.token, hp: null, markers: [], elevation: 0, copyNumber: null }, false);
   return (ctx, x, y, alpha, sx = 1, sy = 1) => {
@@ -760,7 +760,7 @@ const PERILS = {
 };
 
 /** @template T @param {Record<string, T>} table @param {unknown} key @returns {T|null} */
-const pick = (table, key) => (typeof key === 'string' && Object.hasOwn(table, key) ? table[key] : null);
+export const pick = (table, key) => (typeof key === 'string' && Object.hasOwn(table, key) ? table[key] : null);
 
 /**
  * Sort ou pouvoir psychique (contrat §9.4), avec le phénomène ou le péril qu'il entraîne. Une magie d'un autre jeu passe telle quelle.

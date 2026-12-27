@@ -1721,6 +1721,22 @@ export function armPose(pose, kind, { k, ux, uy, force }, w) {
     pose.scaleY *= 1 + 0.26 * force * wave * Math.sin(k * 23 + 1);
   } else if (kind === 'shiver') {
     pose.dx += Math.sin(k * 130) * w * 0.025 * clamp(wave * 4);
+  } else if (kind === 'sink') {
+    // Tombe dans un trou noir puis en ressort, à la même case : le MJ déplace le pion lui-même.
+    const gone = smooth((k - 0.12) / 0.26) * (1 - smooth((k - 0.62) / 0.3));
+    pose.scale *= 1 - 0.97 * gone;
+    pose.rotation += 3 * gone * (k < 0.5 ? 1 : -1);
+    pose.alpha *= 1 - gone;
+    pose.halo *= 1 - gone;
+  } else if (kind === 'fade') {
+    // S'efface jusqu'à `force`, puis revient : un pion présent reste toujours lisible au repos.
+    const pale = smooth(k * 4) * (1 - smooth((k - 0.75) / 0.25));
+    pose.alpha *= 1 - force * pale;
+    pose.halo *= 1 - pale;
+    pose.lift += 0.18 * pale;
+  } else if (kind === 'swell') {
+    pose.scale *= 1 + 0.3 * k * k * (1 - smooth((k - 0.9) / 0.1));
+    pose.dx += Math.sin(k * 65) * w * 0.05 * wave;
   } else if (kind === 'crouch') {
     const low = smooth(k * 5) * (1 - smooth((k - 0.85) / 0.15));
     pose.scaleY -= 0.13 * low;

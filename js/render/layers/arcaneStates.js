@@ -5,11 +5,11 @@ import { FX_IMAGE_DIR } from './fx.js';
 
 /**
  * Rendu « Arcane » de la vue joueurs : le pinceau partagé (halos, silhouettes, flammes) et les
- * marques des seize états de Warhammer (docs/CADRAGE-RENDU-ARCANE-2026-12-23.md).
+ * marques des états des quatre jeux (docs/CADRAGE-RENDU-ARCANE-2026-12-23.md).
  *
  * Un état a une entrée animée de `STATE_ENTRY` unités, puis une marque FIXE : passé cet âge, aucune
  * fonction d'ici ne lit plus le temps, et la tablette n'a donc rien à redessiner. Les badges chiffrés
- * de `statusBadges.js` restent la source des niveaux ; les états des autres jeux n'ont que leur badge.
+ * de `statusBadges.js` restent la source des niveaux ; un état sans marque ici n'a que son badge.
  */
 
 export const TAU = Math.PI * 2;
@@ -42,6 +42,14 @@ const SHAPES = {
   fleche: 'M12 1l9 10h-6v12H9V11H3z',
   feuille: 'M12 23c-9-6-9-15 0-22 9 7 9 16 0 22zM11.500 5v15h1V5z',
   poids: 'M9 6a3.500 3.500 0 1 1 6 0h3l4 16H2L6 6zM12 2.300a1.500 1.500 0 1 0 .01 0z',
+  coeur: 'M12 22C4 15 2 11 2 8a5 5 0 0 1 10-2 5 5 0 0 1 10 2c0 3-2 7-10 14z',
+  plume: 'M4 22C5 10 11 3 21 2c0 9-6 15-14 16l-2 4z',
+  note: 'M9 3l11-2v15a4 3.500 0 1 1-2-3V6l-7 1.300V19a4 3.500 0 1 1-2-3z',
+  engrenage: 'M10 1h4l.6 3 2.200.9 2.600-1.700 2.800 2.800-1.700 2.600.9 2.200 3 .6v4l-3 .6-.9 2.200 1.700 2.600-2.800 2.800-2.600-1.700-2.200.9-.6 3h-4l-.6-3-2.200-.9-2.600 1.700-2.800-2.800 1.700-2.600-.9-2.200-3-.6v-4l3-.6.9-2.200-1.700-2.600 2.800-2.800 2.600 1.700 2.200-.9zM12 8a4 4 0 1 0 .01 0z',
+  fiole: 'M9 1h6v2h-1v6l6 11c1 2 0 3-2 3H6c-2 0-3-1-2-3l6-11V3H9z',
+  papillon: 'M12 7c2-6 10-7 11-3 1 5-3 8-7 8 4 1 5 6 2 9-3 1-6-2-6-7 0 5-3 8-6 7-3-3-2-8 2-9-4 0-8-3-7-8 1-4 9-3 11 3z',
+  ecu: 'M12 1l10 3v8c0 6-4 9-10 12C6 21 2 18 2 12V4z',
+  point: 'M7 8c0-9 14-8 11 1-1 3-4 3-4 7h-4c0-6 4-5 4-8 0-2-3-2-3 0zM10 18h4v4h-4z',
   poing: 'M4 8c0-3 3-4 4-2 1-3 4-3 4 0 1-3 4-3 4 0 1-2 4-1 4 2v8c0 4-3 6-7 6H9c-3 0-5-3-5-6zM8 8v5M12 7v6M16 8v5',
 };
 
@@ -497,9 +505,167 @@ const MARKS = {
       ctx.fill();
     }
   },
+  // Affaibli : le gris monte sur le portrait, qui s'effrite.
+  weakened: (pen, ctx, m) => {
+    const { x, y, w, k, e, age, live } = m;
+    ctx.save();
+    clipDisc(ctx, m);
+    const top = y + w * 0.5 - w * 0.72 * e;
+    ctx.fillStyle = 'rgba(70,66,84,.62)';
+    ctx.beginPath();
+    ctx.moveTo(x - w, y + w);
+    for (let i = 0; i <= 20; i++) ctx.lineTo(x - w * 0.5 + w * i / 20, top + Math.sin(i * 1.3 + (live ? age / 70 : 0)) * w * 0.035);
+    ctx.lineTo(x + w, y + w);
+    ctx.fill();
+    ctx.restore();
+    ctx.save();
+    ctx.fillStyle = '#b6aebf';
+    const base = ctx.globalAlpha;
+    for (let i = 0; i < 7; i++) {
+      const fall = live ? (k * 2 + hash(i)) % 1 : hash(i) * 0.7;
+      ctx.globalAlpha = base * 0.85 * (1 - fall);
+      ctx.fillRect(x + (hash(i * 3) - 0.5) * w * 0.9, y + w * (0.38 + 0.25 * fall), w * 0.035, w * 0.035);
+    }
+    ctx.restore();
+    const at = y - w * 0.6 + w * 0.08 * e;
+    pen.shape(ctx, 'poing', x + w * 0.16, at, w * 0.42, '#1b1722', e, 0.9 * e);
+    pen.shape(ctx, 'poing', x + w * 0.16, at, w * 0.36, '#b6aebf', e, 0.9 * e);
+  },
+  // Charmé : des cœurs tournent puis se posent.
+  charmed: (pen, ctx, { x, y, w, e, age }) => {
+    pen.light(ctx, x, y, w * 0.85, '#ff6ac0', 0.4);
+    for (let i = 0; i < 5; i++) {
+      const a = i * TAU / 5 - 1.57 + (1 - e) * 5;
+      const cx = x + Math.cos(a) * w * 0.62;
+      const cy = y + Math.sin(a) * w * 0.62;
+      const size = overshoot(age / 350);
+      pen.shape(ctx, 'coeur', cx, cy, w * (0.17 + 0.05 * (i % 2)) * size, '#3a0a28');
+      pen.shape(ctx, 'coeur', cx, cy, w * (0.13 + 0.05 * (i % 2)) * size, i % 2 ? '#ff9ad6' : '#ff5ab4');
+    }
+  },
+  // Contraint : une croix de marionnettiste tient le pion par des fils.
+  compelled: (pen, ctx, { x, y, w, e }) => {
+    const top = y - w * 1.02 - (1 - e) * w * 0.8;
+    ctx.strokeStyle = '#e8dcff';
+    ctx.lineWidth = w * 0.016;
+    for (const [from, tx, ty] of [[-0.42, -0.42, -0.14], [-0.15, -0.2, -0.42], [0.15, 0.2, -0.42], [0.42, 0.42, -0.14]]) {
+      ctx.beginPath();
+      ctx.moveTo(x + from * w, top);
+      ctx.lineTo(x + tx * w, y + ty * w);
+      ctx.stroke();
+      pen.light(ctx, x + tx * w, y + ty * w, w * 0.08, '#c8a0ff');
+    }
+    ctx.fillStyle = '#5b3a22';
+    ctx.strokeStyle = '#1c1008';
+    ctx.lineWidth = w * 0.03;
+    ctx.beginPath();
+    ctx.rect(x - 0.52 * w, top - 0.045 * w, 1.04 * w, 0.09 * w);
+    ctx.rect(x - 0.045 * w, top - 0.14 * w, 0.09 * w, 0.28 * w);
+    ctx.stroke();
+    ctx.fill();
+  },
+  // Malade : teint jaune, pustules et sueur.
+  diseased: (_pen, ctx, m) => {
+    const { x, y, w, e, age } = m;
+    ctx.save();
+    clipDisc(ctx, m);
+    ctx.fillStyle = `rgba(170,160,40,${0.36 * e})`;
+    ctx.fillRect(x - w, y - w, w * 2, w * 2);
+    for (let i = 0; i < 11; i++) {
+      const r = w * (0.12 + 0.32 * hash(i * 5));
+      const size = w * (0.025 + 0.03 * hash(i)) * overshoot(clamp(age / 300 - i * 0.12));
+      for (const [ink, grown] of /** @type {[string, number][]} */ ([['#7a2a30', 1.5], ['#e8e08a', 0.8]])) {
+        ctx.fillStyle = ink;
+        ctx.beginPath();
+        ctx.arc(x + Math.cos(i * 2.4) * r, y + Math.sin(i * 2.4) * r, size * grown, 0, TAU);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+    ctx.fillStyle = '#a8d8ff';
+    for (const [dx, dy] of [[-0.35, -0.55], [0, -0.66], [0.35, -0.55]]) {
+      ctx.save();
+      ctx.translate(x + dx * w, y + dy * w);
+      ctx.rotate(dx * 1.2);
+      ctx.beginPath();
+      ctx.moveTo(0, -w * 0.08 * e);
+      ctx.quadraticCurveTo(w * 0.07 * e, w * 0.05 * e, 0, w * 0.06 * e);
+      ctx.quadraticCurveTo(-w * 0.07 * e, w * 0.05 * e, 0, -w * 0.08 * e);
+      ctx.fill();
+      ctx.restore();
+    }
+  },
+  // Ralenti : des images en retard, une petite horloge à côté.
+  slowed: (_pen, ctx, { x, y, w, e }) => {
+    const base = ctx.globalAlpha;
+    ctx.strokeStyle = '#7fb8e8';
+    ctx.lineCap = 'round';
+    ctx.lineWidth = w * 0.045;
+    for (let i = 0; i < 3; i++) {
+      ctx.globalAlpha = base * (0.75 - i * 0.22) * e;
+      ctx.beginPath();
+      ctx.arc(x - w * (0.1 + 0.12 * i) * e, y, w * 0.52, 1.75, 4.5);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = base * e;
+    const cx = x + w * 0.5;
+    const cy = y - w * 0.48;
+    const r = w * 0.19;
+    ctx.fillStyle = '#14233a';
+    ctx.strokeStyle = '#a8d8ff';
+    ctx.lineWidth = w * 0.03;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, TAU);
+    ctx.fill();
+    ctx.stroke();
+    const hand = -1.57 + e * 2.1;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(hand) * r * 0.7, cy + Math.sin(hand) * r * 0.7);
+    ctx.lineTo(cx, cy);
+    ctx.lineTo(cx, cy - r * 0.5);
+    ctx.stroke();
+  },
+  // Stupéfait : une spirale tourne au-dessus de la tête, puis se fige.
+  dazed: (_pen, ctx, { x, y, w, k, e, age, live }) => {
+    ctx.lineCap = 'round';
+    for (const [color, width] of /** @type {[string, number][]} */ ([['#23182e', 0.07], ['#e6c8ff', 0.035]])) {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = w * width;
+      ctx.beginPath();
+      for (let i = 0; i <= 46 * e; i++) {
+        const a = i * 0.33 + (live ? age / 110 * (1 - k) : 0);
+        const r = w * 0.27 * i / 46;
+        ctx.lineTo(x + Math.cos(a) * r * 1.5, y - w * 0.6 + Math.sin(a) * r * 0.75);
+      }
+      ctx.stroke();
+    }
+  },
+  // Vulnérable : un bouclier fendu, une cible rouge autour du pion.
+  defenseless: (pen, ctx, { x, y, w, e }) => {
+    for (const side of [-1, 1]) {
+      ctx.save();
+      ctx.translate(x + side * w * 0.13 * e, y - w * 0.66 + w * 0.04 * e);
+      ctx.rotate(side * 0.28 * e);
+      ctx.beginPath();
+      ctx.rect(side < 0 ? -w : 0, -w, w, w * 2);
+      ctx.clip();
+      pen.shape(ctx, 'ecu', 0, 0, w * 0.5, '#2a1418');
+      pen.shape(ctx, 'ecu', 0, 0, w * 0.42, '#ff8f7a');
+      ctx.restore();
+    }
+    ctx.strokeStyle = '#ff6a5a';
+    ctx.lineWidth = w * 0.04;
+    ctx.globalAlpha *= 0.9;
+    for (let i = 0; i < 4; i++) {
+      const a = TAU / 8 + i * TAU / 4;
+      ctx.beginPath();
+      ctx.arc(x, y, w * (0.8 - 0.22 * e), a - 0.28, a + 0.28);
+      ctx.stroke();
+    }
+  },
 };
 
-/** Les états qui ont une marque Arcane : ceux de Warhammer et d'Imperium Maledictum. */
+/** Les états qui ont une marque Arcane. */
 export const ARCANE_STATES = Object.freeze(Object.keys(MARKS));
 
 /**
@@ -526,7 +692,7 @@ export function drawStates(pen, ctx, markers, ageOf, at) {
  * Posture d'un pion, modifiée par ses effets et ses états. `dx`, `dy` en pixels carte, `lift` en cases.
  * @typedef {{
  *   dx: number, dy: number, lift: number, rotation: number, scaleX: number, scaleY: number, scale: number,
- *   flash: number, walk: number, headingX: number, halo: number, grounded: boolean,
+ *   flash: number, walk: number, headingX: number, halo: number, grounded: boolean, alpha: number,
  * }} Pose
  */
 
@@ -577,5 +743,25 @@ export function statePose(pose, markers, ageOf, w) {
   if (a >= 0) {
     pose.scale *= 1 + 0.06 * overshoot(a / 400);
     if (a < STATE_ENTRY) pose.dx += Math.sin(a / 22) * w * 0.025 * (1 - a / STATE_ENTRY);
+  }
+  a = age('weakened');
+  if (a >= 0) {
+    const k = smooth(a / 600);
+    pose.scaleY *= 1 - 0.05 * k;
+    pose.rotation += 0.09 * k;
+    pose.halo = Math.min(pose.halo, 1 - 0.6 * k);
+  }
+  // Les autres entrées ne font que secouer le pion, puis le rendent à sa posture.
+  const shaken = (/** @type {string} */ id) => { const at = age(id); return at >= 0 && at < STATE_ENTRY ? { at, left: 1 - at / STATE_ENTRY } : null; };
+  let shake = shaken('dazed');
+  if (shake) pose.rotation += Math.sin(shake.at / 130) * 0.2 * shake.left;
+  shake = shaken('charmed');
+  if (shake) pose.rotation += Math.sin(shake.at / 140) * 0.1 * shake.left;
+  shake = shaken('diseased');
+  if (shake) pose.dx += Math.sin(shake.at / 26) * w * 0.03 * shake.left;
+  shake = shaken('compelled');
+  if (shake) {
+    pose.lift += 0.16 * Math.sin(Math.PI * shake.at / STATE_ENTRY);
+    pose.rotation += Math.sin(shake.at / 75) * 0.1 * shake.left;
   }
 }

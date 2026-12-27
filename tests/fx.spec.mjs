@@ -213,6 +213,8 @@ for (const { nom, cell, visible } of /** @type {const} */ ([
 
     const outil = await context.newPage();
     await outil.goto(`/gm.html?session=emetteur-attack-${visible ? 'vu' : 'cache'}`);
+    // Une page en arrière-plan peut n'être dessinée qu'une fois par seconde : le trait du MJ (700 ms) y passerait entre deux images.
+    await gm.bringToFront();
     await outil.evaluate(() => {
       const canal = new BroadcastChannel('wfrp-map-link');
       canal.postMessage({
