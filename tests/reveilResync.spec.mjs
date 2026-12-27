@@ -765,6 +765,34 @@ test('Vue MJ : « Se connecter avec Google » est au milieu de la carte et y res
   expect(await page.evaluate(() => /** @type {any} */ (window).__connexionDemandee)).toBe(true);
 });
 
+// Recette du 27/12/2026, partie E : connexion Google après l'échéance, page jamais rechargée. Le badge disait
+// « Firebase connecté » alors que rien ne partait. Une réponse 204 laisse la page en place, comme un rechargement refusé.
+for (const vue of /** @type {const} */ (['gm', 'player'])) {
+  test(`Recette E6 : ${vue}, connexion tardive sans rechargement — le badge ne se dit pas connecté`, async ({ page }) => {
+    await page.addInitScript(() => {
+      const w = /** @type {any} */ (window);
+      w.__RPG_APP_OPTIONS__ = { sessionId: 'recette-tardive', connexionDelaiMs: 300, firebaseConfig: { apiKey: 'x', authDomain: 'x', projectId: 'x', databaseURL: 'https://x.test', appId: 'x' } };
+    });
+    await page.route('**/js/transport/FirebaseTransport.js*', (route) => route.fulfill({ contentType: 'text/javascript', body: `
+      export class FirebaseTransport {
+        onError() {}
+        async currentUser() { return null; }
+        async signInWithGoogle() { return {}; }
+        async connect() {}
+      }` }));
+    let documents = 0;
+    await page.route(`**/${vue}.html*`, (route) => (documents++ === 0 ? route.continue() : route.fulfill({ status: 204 })));
+    await page.goto(`/${vue}.html?session=recette-tardive`);
+    await page.waitForFunction(() => Boolean(/** @type {any} */ (window).__RPG_APP__));
+    await page.getByRole('button', { name: 'Se connecter avec Google' }).click();
+    await expect.poll(() => documents, { message: 'le rechargement est bien demandé' }).toBe(2);
+    const badge = page.locator(`#network-status-${vue === 'gm' ? 'gm' : 'players'}`);
+    await expect(badge).toBeVisible();
+    await expect(badge).toContainText('rien n’est partagé');
+    await expect(badge).toContainText('rechargez la page');
+  });
+}
+
 test('Recette A10 : le lien « Attributions » ne fait pas quitter la table', async ({ browser }) => {
   const context = await browser.newContext();
   const gm = await context.newPage();

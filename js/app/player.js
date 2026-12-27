@@ -1163,7 +1163,9 @@ export async function bootstrapPlayerApp(options = {}) {
     networkStatus.update('offline');
     tentative.then(
       (tardif) => {
-        if (tardif) rechargerApresConnexionTardive();
+        if (!tardif) return;
+        networkStatus.update('reload');
+        rechargerApresConnexionTardive();
       },
       () => {}
     );
