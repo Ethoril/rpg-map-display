@@ -596,7 +596,8 @@ test('prière, Trait, point et action : rien si l’auteur ou toutes les cibles 
 
 test('un pouvoir s’éteint sur une cible que la table cesse de voir', () => {
   for (const op of [{ kind: 'prayer', outcome: 'granted', rite: 'blessing' }, { kind: 'prayer', outcome: 'granted', rite: 'miracle' }, { kind: 'trait', trait: 'corrosive' }, { kind: 'point', point: 'rally' },
-    { kind: 'trait', trait: 'venom' }, { kind: 'trait', trait: 'drain' }, { kind: 'action', action: 'aim' }, { kind: 'action', action: 'intimidate' }]) {
+    { kind: 'trait', trait: 'venom' }, { kind: 'trait', trait: 'drain' }, { kind: 'action', action: 'aim' }, { kind: 'action', action: 'intimidate' },
+    { kind: 'trait', trait: 'gust' }, { kind: 'trait', trait: 'mind-assault' }]) {
     const jouer = (/** @type {any} */ joue) => {
       const b = banc();
       const pions = [pion('pj', 2, 1, { kind: 'pc' }), pion('gob', 7, 1)];
@@ -910,5 +911,76 @@ test('lot 4 : Pas du Vide et invisibilité rendent le pion entier à sa case', (
     const corps = (/** @type {any} */ i) => i.traits.filter((/** @type {any} */ t) => t.sprite && t.alpha > 0.9).map((/** @type {any} */ t) => Math.round(t.x));
     assert.deepEqual(corps(film[film.length - 1]).sort(), [Math.round(milieu(2, 1).x), Math.round(milieu(7, 1).x)].sort(), op.trait);
     assert.ok(film.some((i) => corps(i).length < 2), `${op.trait} : il s’efface un instant`);
+  }
+});
+
+// ── Lot 5 : L'Appel de Cthulhu ─────────────────────────────────────────────────────────────────
+
+test('lot 5 : empalement et blessure grave s’ajoutent au coup qui blesse, et à lui seul', () => {
+  const base = { outcome: 'hit', damage: 9 };
+  const films = [coupDe(base), coupDe({ ...base, impale: true }), coupDe({ ...base, grave: true }), coupDe({ ...base, impale: true, grave: true })];
+  assert.equal(new Set(films.map(trait)).size, 4);
+  for (const film of films) assert.equal(film[film.length - 1].animationActive, false);
+  for (const plus of [{ outcome: 'miss', damage: undefined }, { outcome: 'dodged', damage: undefined }, { outcome: 'hit', damage: 0 }]) {
+    assert.equal(trait(coupDe({ ...plus, impale: true, grave: true })), trait(coupDe(plus)), JSON.stringify(plus));
+  }
+  // Une balle ne laisse pas de lame dans le corps : l'empalement d'un tir trace moins que celui d'une lame.
+  const ajout = (/** @type {any} */ plus) => coupDe({ ...base, ...plus, impale: true }).flatMap((i) => i.traits).length - coupDe({ ...base, ...plus }).flatMap((i) => i.traits).length;
+  assert.ok(ajout({}) > ajout({ weapon: 'slugs' }) + 100 && ajout({ weapon: 'slugs' }) > 0);
+});
+
+test('lot 5 : l’arme de Yith fond après un tir qui porte ; seule, elle fond sans rien tirer', () => {
+  const seule = coupDe({ weapon: 'yith', outcome: 'miss', damage: undefined, mishap: 'melt' });
+  assert.ok(seule.every((i) => !i.textes.includes('Manqué')), 'aucun coup manqué');
+  const chezLaCible = (/** @type {any[]} */ film) => film.flatMap((i) => i.traits).filter((/** @type {any} */ t) => !t.sprite && Math.hypot(t.x - milieu(7, 1).x, t.y - milieu(7, 1).y) < PAS).length;
+  const calme = chezLaCible(coupDe({ weapon: 'yith', outcome: 'miss', damage: undefined, mishap: 'jam' }));
+  assert.equal(chezLaCible(seule), calme, 'rien n’atteint la cible');
+  const apres = coupDe({ weapon: 'yith', mishap: 'melt' });
+  assert.ok(chezLaCible(apres) > calme && apres.some((i) => i.textes.includes('5')), 'le tir se joue');
+  assert.notEqual(trait(apres), trait(coupDe({ weapon: 'yith' })), 'puis l’arme fond');
+  assert.notEqual(trait(coupDe({ weapon: 'yith' })), trait(coupDe({ weapon: 'arc' })));
+});
+
+test('lot 5 : la magie du Mythe a son dessin, et le garde sur une cible non vue sans la trahir', () => {
+  const vue = { masque: masque(0, 8) };
+  const targets = [{ cell: { a: 7, b: 1 } }, { cell: { a: 10, b: 2 } }];
+  assert.equal(trait(sortDe({ domain: 'mythos', targets }, vue, [pion('b', 10, 2)])), trait(sortDe({ domain: 'mythos', targets: targets.slice(0, 1) }, vue, [pion('b', 10, 2)])));
+  for (const op of [{ targets: undefined }, { outcome: 'failed' }, { form: 'summon', targets: undefined }]) {
+    const film = sortDe({ domain: 'mythos', ...op });
+    assert.equal(film[film.length - 1].animationActive, false);
+    assert.notEqual(trait(film), trait(sortDe({ domain: 'mythos' })), JSON.stringify(op));
+  }
+});
+
+test('lot 5 : la Santé mentale perdue monte en degrés, sans jamais écrire de chiffre', () => {
+  const degres = ['sanity', 'sanity-major', 'insanity-temporary', 'insanity-indefinite', 'insanity-permanent'].map((point) => pouvoirDe({ kind: 'point', point, targets: undefined }));
+  const poids = degres.map((film) => film.reduce((n, i) => n + i.traits.length, 0));
+  assert.deepEqual([...poids].sort((a, b) => a - b), poids, `du frisson à la folie permanente : ${poids}`);
+  for (const film of degres) assert.ok(film.every((i) => !i.textes.length));
+});
+
+test('lot 5 : bourrasque, métamorphose et assaut mental remuent le bon pion, puis le rendent à sa case', () => {
+  /** @type {[string, boolean][]} */
+  const cas = [['gust', false], ['shapeshift', true], ['mind-assault', false]];
+  for (const [nom, gauche] of cas) {
+    const film = pouvoirDe({ kind: 'trait', trait: nom });
+    const suite = portraits(film, gauche).filter(Boolean);
+    // Avant la bête qui surgit et sa secousse d'écran.
+    const debut = portraits(film.filter((i) => i.now < 3000), gauche).filter(Boolean);
+    assert.ok(debut.some((t) => Math.abs(t.x - suite[0].x) > PAS * 0.015), `${nom} : le pion réagit`);
+    const fin = suite[suite.length - 1];
+    assert.deepEqual([fin?.x, fin?.y, fin?.taille], [suite[0].x, suite[0].y, suite[0].taille], nom);
+  }
+  const loin = { masque: masque(0, 8) };
+  for (const [trait_] of cas) {
+    const jouer = (/** @type {any[]} */ targets) => {
+      const b = banc();
+      const pions = [pion('pj', 2, 1, { kind: 'pc' }), pion('gob', 7, 1), pion('b', 10, 2)];
+      b.image(pions, 1000, loin);
+      b.arcane.playPower({ kind: 'trait', trait: trait_, from: { a: 2, b: 1 }, levelId: 'l', targets }, { now: 1000 });
+      return trait(b.film(pions, 1000, 6000, loin));
+    };
+    const vu = { cell: { a: 7, b: 1 } };
+    assert.equal(jouer([vu, { cell: { a: 10, b: 2 } }]), jouer([vu]), `${trait_} : la victime non vue ne laisse rien`);
   }
 });

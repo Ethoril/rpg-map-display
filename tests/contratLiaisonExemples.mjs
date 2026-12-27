@@ -50,11 +50,13 @@ export const PRECISIONS_ATTAQUE = geler({
   weapon: ['arrow', 'powder', 'thrown', 'bomb', 'net', 'brawl', 'breath', 'gaze', 'web', 'vomit', 'howl', 'tentacles', 'sling', 'blowpipe', 'whip', 'scatter',
     'repeater', 'volley', 'cannon', 'ballista', 'catapult', 'flamethrower', 'claws', 'bite', 'horns', 'tail', 'chill', 'engulf',
     'laser', 'bolter', 'slugs', 'burst', 'sniper', 'plasma', 'overcharge', 'melta', 'flamer', 'needles', 'graviton', 'shuriken', 'pulse', 'arc',
-    'phosphor', 'radium', 'rocket', 'volkite', 'chain', 'power', 'force', 'shock'],
+    'phosphor', 'radium', 'rocket', 'volkite', 'chain', 'power', 'force', 'shock', 'yith'],
   element: ['fire', 'cold', 'poison', 'corrosion', 'lightning', 'smoke'],
   move: ['charge', 'sweep'],
-  mishap: ['fumble', 'explosion', 'jam'],
+  mishap: ['fumble', 'explosion', 'jam', 'melt'],
   defence: ['field', 'field-overload', 'field-flash', 'shield-broken', 'cover'],
+  impale: [true],
+  grave: [true],
 });
 /** Précisions de `fx.spell` (§9.4), listes fermées. */
 export const PRECISIONS_SORT = geler({
@@ -64,7 +66,7 @@ export const PRECISIONS_SORT = geler({
     'psychic', 'biomancy', 'divination', 'pyromancy', 'telekinesis', 'telepathy',
     'air', 'alteration', 'arcana', 'song', 'chaos', 'battle', 'destruction', 'foresight', 'enchantment', 'illusion', 'forbidden', 'conjuration', 'hex',
     'protection', 'runes', 'technomancy', 'mindspeech', 'teleportation', 'time', 'earth', 'theurgy', 'transformation', 'vitality', 'alchemy', 'soul',
-    'convocation', 'madness', 'faerie', 'order', 'spiritualism', 'levitation', 'blood'],
+    'convocation', 'madness', 'faerie', 'order', 'spiritualism', 'levitation', 'blood', 'mythos'],
   form: ['channel', 'missile', 'area', 'wall', 'vortex', 'ward', 'boon', 'curse', 'heal', 'teleport', 'summon', 'sustain', 'purge', 'concentrate', 'concentrate-broken'],
   mishap: ['minor', 'major'],
   push: [true],
@@ -81,10 +83,11 @@ export const PRECISIONS_PRIERE = geler({
   wrath: [true],
 });
 export const PRECISIONS_TRAIT = geler({ trait: ['regeneration', 'corrosive', 'split', 'phoenix', 'venom', 'drain', 'mutation', 'possession', 'exorcism', 'reveal', 'vanish',
-  'sunburn', 'void-step', 'manifest', 'unseen', 'intangible', 'trample', 'swallow'] });
+  'sunburn', 'void-step', 'manifest', 'unseen', 'intangible', 'trample', 'swallow', 'gust', 'shapeshift', 'mind-assault'] });
 export const PRECISIONS_POINT = geler({ point: ['fortune', 'fate', 'momentum', 'momentum-lost', 'rally', 'corruption', 'destiny', 'destiny-burnt',
   'madness', 'madness-death', 'madness-catatonia', 'madness-self-harm', 'madness-horror', 'madness-disgust', 'madness-visions', 'madness-violence',
-  'madness-panic', 'madness-confusion', 'madness-rage', 'madness-resolve', 'madness-revelation', 'blight', 'dark-mark', 'doom-death', 'doom-dying', 'doom-recovered'] });
+  'madness-panic', 'madness-confusion', 'madness-rage', 'madness-resolve', 'madness-revelation', 'blight', 'dark-mark', 'doom-death', 'doom-dying', 'doom-recovered',
+  'sanity', 'sanity-major', 'insanity-temporary', 'insanity-indefinite', 'insanity-permanent'] });
 /** Précisions de `fx.action` (§9.9), listes fermées. */
 export const PRECISIONS_ACTION = geler({
   action: ['aim', 'reload', 'cover', 'pavise', 'guard', 'disengage', 'flee', 'intimidate', 'aid', 'initiative', 'first-aid', 'rite', 'noosphere', 'epic', 'reload-bolt'],
@@ -324,12 +327,12 @@ const CHARGES = Object.freeze({
     o.c('payload.cause', CAUSES_MORT.includes(p.cause), `une cause du contrat (§9.2), reçu ${JSON.stringify(p.cause)}`);
   },
   'fx.attack': (p, o) => {
-    o.inconnus('payload', p, ['attackerRef', 'targetRef', 'outcome', 'damage', 'weapon', 'element', 'move', 'mishap', 'defence', 'others']);
+    o.inconnus('payload', p, ['attackerRef', 'targetRef', 'outcome', 'damage', 'weapon', 'element', 'move', 'mishap', 'defence', 'impale', 'grave', 'others']);
     o.c('payload.attackerRef', estRef(p.attackerRef), 'une ref de pion lié');
     o.c('payload.targetRef', estRef(p.targetRef), 'une ref de pion lié');
     o.c('payload.outcome', ISSUES_ATTAQUE.includes(p.outcome), `une des cinq issues (${ISSUES_ATTAQUE.join(', ')}, §9.3), reçu ${JSON.stringify(p.outcome)}`);
     if ('damage' in p) o.c('payload.damage', estNombre(p.damage, 0), `un nombre ≥ 0 s’il est présent (§9.3), reçu ${JSON.stringify(p.damage)}`);
-    for (const [champ, valeurs] of Object.entries(PRECISIONS_ATTAQUE)) {
+    for (const [champ, valeurs] of Object.entries(/** @type {Record<string, readonly any[]>} */ (PRECISIONS_ATTAQUE))) {
       if (champ in p) o.c(`payload.${champ}`, valeurs.includes(p[champ]), `une valeur de la liste fermée (${valeurs.join(', ')}, §9.3), reçu ${JSON.stringify(p[champ])}`);
     }
     if ('others' in p) {
@@ -603,6 +606,12 @@ export const EXEMPLES = geler(/** @type {Exemple[]} */ ([
     message: deLOutil('fx.spell', { casterRef: 'pj:c1', outcome: 'cast', domain: 'air', form: 'concentrate-broken' }) },
   { nom: 'fx.trait : piétinement', effet: 'la tablette montre la bête qui se cabre et retombe sur sa proie (§9.6)', message: deLOutil('fx.trait', { ref: 'p:o', trait: 'trample', targets: [{ ref: 'pj:c1' }] }) },
   { nom: 'fx.point : démence, panique', effet: 'la tablette montre le résultat de la table de démence (§9.7)', message: deLOutil('fx.point', { ref: 'pj:c1', point: 'madness-panic' }) },
+  { nom: 'fx.attack : tir de Yith, empalement et blessure grave', effet: 'la tablette montre l’arc bleu, la gerbe et la plaie (§9.3)',
+    message: deLOutil('fx.attack', { attackerRef: 'pj:c1', targetRef: 'p:o', outcome: 'hit', damage: 9, weapon: 'yith', impale: true, grave: true }) },
+  { nom: 'fx.spell : magie du Mythe', effet: 'la tablette montre les volutes qui avalent la cible (§9.4)',
+    message: deLOutil('fx.spell', { casterRef: 'pj:c1', outcome: 'cast', domain: 'mythos', targets: [{ ref: 'p:o' }] }) },
+  { nom: 'fx.trait : assaut mental', effet: 'la tablette montre les anneaux qui serrent l’esprit de la victime (§9.6)', message: deLOutil('fx.trait', { ref: 'p:o', trait: 'mind-assault', targets: [{ ref: 'pj:c1' }] }) },
+  { nom: 'fx.point : folie permanente', effet: 'la tablette montre la spirale et les yeux autour de l’investigateur (§9.7)', message: deLOutil('fx.point', { ref: 'pj:c1', point: 'insanity-permanent' }) },
   { nom: 'fx.undo : coup annulé', effet: 'le sang du coup s’efface des deux écrans (§9.8)',
     message: deLOutil('fx.undo', { wounds: [{ ref: 'p:o', hpLost: 4 }] }) },
   { nom: 'fx.undo : mort et sort de zone annulés', effet: 'la flaque et le cercle du sort s’effacent (§9.8)',

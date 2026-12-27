@@ -204,6 +204,7 @@ rpg-map-display/                  racine du dépôt — les deux postes de déve
 │   │       ├─ arcaneDoom.js      [Arcane] lot 4, liste commune : folie, corruption et destinée de L’Ombre (contrat §9.7), concentration (§9.4), Traits de créature, piétinement et « se cabrer » compris (§9.6), action épique, abri, mort explosive
 │   │       ├─ arcaneGuns.js      [Arcane] lot 3, liste commune : armes modernes et futuristes, lames énergétiques, champs de force et boucliers, arme enrayée, recharge sans jauge (contrat §9.3 et §9.9)
 │   │       ├─ arcaneMagic.js     [Arcane] lots 2B, 2C et 2E : domaines, formes et issues d'un sort (contrat §9.4), prières (§9.5), points (§9.7)
+│   │       ├─ arcaneMythos.js    [Arcane] lot 5, liste commune : arme de Yith, empalement, blessure grave et arme qui fond de Cthulhu (contrat §9.3), magie du Mythe (§9.4), bourrasque, métamorphose et assaut mental (§9.6), Santé mentale et folies (§9.7)
 │   │       ├─ arcaneStates.js    [Arcane] pinceaux partagés et marques des 26 états d’arcane.js
 │   │       ├─ arcaneTraditions.js [Arcane] lot 4, liste commune : les 32 traditions de magie de L’Ombre (contrat §9.4)
 │   │       ├─ arcaneWarp.js      [Arcane] lot 3, liste commune : disciplines psychiques, phénomènes et périls du Warp (§9.4), possession et mutation (§9.6), pièce du Destin (§9.7), aide, soins et rites (§9.9)

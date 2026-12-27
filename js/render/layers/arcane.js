@@ -17,6 +17,7 @@ import { armOf, armPose, chargeHit, chargeIn, endOf, playAction, playMishap, pla
 import { gunOf, jammed, playDefence, reloadMagazine } from './arcaneGuns.js';
 import { playPoint, playPrayer } from './arcaneMagic.js';
 import { elementalTouch, explode, hitCover, playConcentration, playDeed, playFate, playPower, raiseCover } from './arcaneDoom.js';
+import { gravelyWounded, impale, meltWeapon, mythosArmOf, playMythosPower, playMythosSpell, playSanity } from './arcaneMythos.js';
 import { playTradition } from './arcaneTraditions.js';
 import { playDestiny, playPsychic, playSupport, playWarpTrait } from './arcaneWarp.js';
 import { ArcanePen, TAU, clamp, drawStates, easeOut, hash, hex6, overshoot, smooth, statePose } from './arcaneStates.js';
@@ -879,9 +880,9 @@ export class ArcaneScene {
   }
 
   /**
-   * `weapon`, `move`, `mishap`, `defence`, `others` : précisions facultatives du contrat §9.3. Absentes ou inconnues, le coup garde
+   * `weapon`, `move`, `mishap`, `defence`, `impale`, `grave`, `others` : précisions facultatives du contrat §9.3. Absentes ou inconnues, le coup garde
    * son rendu d'origine.
-   * @param {{ from: Cell, to: Cell, outcome: string, damage?: number, weapon?: string, element?: string, move?: string, mishap?: string, defence?: string, others?: { cell: Cell, damage?: number, defence?: string }[] }} op
+   * @param {{ from: Cell, to: Cell, outcome: string, damage?: number, weapon?: string, element?: string, move?: string, mishap?: string, defence?: string, impale?: boolean, grave?: boolean, others?: { cell: Cell, damage?: number, defence?: string }[] }} op
    */
   attack(op) {
     const attacker = this.actorAt(op.from);
@@ -904,8 +905,9 @@ export class ArcaneScene {
         jammed(this, attacker, line);
         return;
       }
-      if (mishap && !touched) return;
-      const arm = armOf(op.weapon) ?? gunOf(op.weapon);
+      if (op.mishap === 'melt') meltWeapon(this, attacker, line, touched);
+      if ((mishap || op.mishap === 'melt') && !touched) return;
+      const arm = armOf(op.weapon) ?? gunOf(op.weapon) ?? mythosArmOf(op.weapon);
       const close = !arm || arm.close === true;
       const charging = op.move === 'charge';
       const sweeping = op.move === 'sweep';
@@ -940,6 +942,8 @@ export class ArcaneScene {
             arm?.land?.(shot);
             if (close || BODY_WEAPONS.includes(op.weapon ?? '')) elementalTouch(this, target.spot, op.element);
             if (charging) chargeHit(shot);
+            if (op.impale === true) impale(this, line, !arm);
+            if (op.grave === true) gravelyWounded(this, target);
             break;
           case 'miss':
             if (cover) hitCover(this, cover, angle);
@@ -985,13 +989,13 @@ export class ArcaneScene {
       this.within(this.placeOf(caster), () => {
         switch (op.kind) {
           case 'prayer': playPrayer(this, caster, victims, op); break;
-          case 'trait': if (!playPower(this, caster, victims, op) && !playWarpTrait(this, caster, op)) playTrait(this, caster, victims, op); break;
-          case 'point': if (!playFate(this, caster, op) && !playDestiny(this, caster, op)) playPoint(this, caster, victims, op); break;
+          case 'trait': if (!playPower(this, caster, victims, op) && !playMythosPower(this, caster, victims, op) && !playWarpTrait(this, caster, op)) playTrait(this, caster, victims, op); break;
+          case 'point': if (!playFate(this, caster, op) && !playSanity(this, caster, op) && !playDestiny(this, caster, op)) playPoint(this, caster, victims, op); break;
           case 'action':
             if (op.action === 'reload' && !op.progress) reloadMagazine(this, caster);
             else if (!playDeed(this, caster, op) && !playSupport(this, caster, victims, op)) playAction(this, caster, victims, op);
             break;
-          default: if (!playConcentration(this, caster, op) && !playTradition(this, caster, victims, area, op)) playPsychic(this, caster, victims, area, op);
+          default: if (!playConcentration(this, caster, op) && !playMythosSpell(this, caster, victims, area, op) && !playTradition(this, caster, victims, area, op)) playPsychic(this, caster, victims, area, op);
         }
       });
     });
