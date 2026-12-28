@@ -80,7 +80,7 @@ export function normalizeSessionId(brut) {
  *
  * @param {'gm'|'players'} role
  * @param {string} [sessionId]
- * @returns {{element: HTMLElement, update: (status: 'local'|'auth'|'connecting'|'connected'|'warning'|'error'|'offline', detail?: unknown) => void,
+ * @returns {{element: HTMLElement, update: (status: 'local'|'auth'|'connecting'|'connected'|'warning'|'error'|'offline'|'reload', detail?: unknown) => void,
  *   notify: (message: string, durationMs?: number) => void,
  *   diagnostics: ReturnType<typeof mountNetworkDiagnostics>, bindTransport: (transport: Transport|null) => void, remove: () => void}}
  */
@@ -107,7 +107,7 @@ export function createNetworkStatus(role, sessionId = '') {
      * l'état réseau, qui n'a pas changé. Une coupure, une erreur ou une connexion requise passe avant.
      */
     notify(message, durationMs = 5000) {
-      if (['offline', 'error', 'auth'].includes(element.dataset.status ?? '')) return;
+      if (['offline', 'error', 'auth', 'reload'].includes(element.dataset.status ?? '')) return;
       clearTimeout(finAvis);
       element.textContent = message;
       element.style.background = '#775510';
@@ -115,6 +115,9 @@ export function createNetworkStatus(role, sessionId = '') {
       finAvis = setTimeout(() => restaurer(), durationMs);
     },
     update(status, detail) {
+      // Connexion revenue après l'échéance : cette page reste en local jusqu'à son rechargement, quoi
+      // qu'annonce ensuite la connexion. Si le navigateur ne recharge pas, le badge doit le dire (recette du 27/12/2026, E6).
+      if (element.dataset.status === 'reload') return;
       // L'échéance de démarrage peut passer pendant que Google attend une connexion : ce n'est pas
       // le réseau qui manque, et « Reconnexion en cours » ferait attendre au lieu de cliquer.
       if (status === 'offline' && element.dataset.status === 'auth') return;
@@ -129,6 +132,7 @@ export function createNetworkStatus(role, sessionId = '') {
         error: `Erreur réseau — ${/** @type {any} */ (detail)?.message || detail || 'inconnue'}`,
         // C4 (D-10) : la partie de ce poste s'affiche, mais rien ne part ni n'arrive.
         offline: 'Hors ligne — rien n’est partagé. Reconnexion en cours…',
+        reload: 'Connexion revenue, mais rien n’est partagé : rechargez la page',
       };
       const sessionSuffix = role === 'gm' && sessionId ? ` · session ${sessionId}` : '';
       element.dataset.status = status;
@@ -136,7 +140,7 @@ export function createNetworkStatus(role, sessionId = '') {
       restaurer = () => {
         element.textContent = `${messages[status]}${sessionSuffix}`;
         element.style.background =
-          status === 'error' || status === 'offline' ? '#8b1e1e' : status === 'warning' ? '#775510' : status === 'connected' ? '#174f2a' : '#3d3520';
+          status === 'error' || status === 'offline' || status === 'reload' ? '#8b1e1e' : status === 'warning' ? '#775510' : status === 'connected' ? '#174f2a' : '#3d3520';
         element.style.display =
           role === 'players' && status === 'connected' ? 'none' : 'block';
       };

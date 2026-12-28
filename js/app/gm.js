@@ -1586,6 +1586,7 @@ export async function bootstrapGMApp(options = {}) {
   /** Le réseau revient après un démarrage local : on redémarre en ligne, drapeau à jour. */
   const repartirEnLigne = () => {
     noterModificationHorsLigne();
+    networkStatus.update('reload');
     rechargerApresConnexionTardive();
   };
   const tentative = connectSession({
