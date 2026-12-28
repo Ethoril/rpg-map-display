@@ -1146,3 +1146,102 @@ test('Lot 2 — une image sortie du cache et de la pile a tous ses niveaux ferm�
     banc.restaurer();
   }
 });
+
+/**
+ * Récepteur des envois à l'avance, commun aux tests : le module ne crée sa petite toile qu'une fois
+ * et la garde, donc un leurre propre à chaque test ne verrait rien après le premier.
+ * @type {(image: any, args: number[]) => void}
+ */
+let recevoirEnvoi = () => {};
+const documentLeurre = () => ({
+  hidden: false,
+  createElement: () => ({
+    width: 0,
+    height: 0,
+    getContext: () => ({
+      drawImage: (/** @type {any} */ image, /** @type {number[]} */ ...args) => recevoirEnvoi(image, args),
+    }),
+  }),
+});
+
+test('Envoi à l’avance — carte au repos, les niveaux de l’image affichée partent un par un vers la carte graphique ; jamais pendant un geste, jamais ceux d’un étage préchargé', async () => {
+  const banc = bancOctets();
+  const documentOriginal = /** @type {any} */ (globalThis).document;
+  /** @type {{ image: any, args: number[], tour: number }[]} */
+  const envois = [];
+  let tour = 0;
+  recevoirEnvoi = (image, args) => envois.push({ image, args, tour });
+  /** @type {any} */ (globalThis).document = documentLeurre();
+  const horloge = setInterval(() => tour++, 5);
+  const attendre = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms));
+  try {
+    const layer = new BackgroundLayer({ imageFactory: banc.imageFactory, clock: () => 10_000 });
+    await layer.load('/envoi-affiche.webp');
+    const ctx = ctxZoom(1);
+    layer.render(/** @type {any} */ (ctx), 1000, 500);
+    // Geste en cours : une image dessinée toutes les 20 ms pendant 500 ms, bien plus que le repos exigé.
+    const precharge = layer.prefetch([{ url: '/envoi-precharge.webp', crossOrigin: 'anonymous' }]);
+    for (let i = 0; i < 25; i++) {
+      layer.render(/** @type {any} */ (ctx), 1000, 500);
+      await attendre(20);
+    }
+    await precharge;
+    assert.equal(banc.bitmapsDe('/envoi-affiche.webp').length, 4, 'les quatre niveaux sont décodés');
+    assert.equal(banc.bitmapsDe('/envoi-precharge.webp').length, 4, 'ceux de l’étage préchargé aussi');
+    assert.equal(envois.length, 0, 'rien pendant le geste');
+
+    await attendre(1200);
+    const deja = new Set(ctx.sources);
+    const attendus = banc.bitmapsDe('/envoi-affiche.webp').filter((b) => !deja.has(b));
+    assert.ok(attendus.some((b) => b.width === 4000), 'la pleine taille n’a pas encore été tracée');
+    assert.deepEqual(new Set(envois.map((e) => e.image)), new Set(attendus), 'les niveaux affichés jamais tracés, et eux seuls');
+    assert.equal(envois.length, attendus.length, 'chacun une fois');
+    assert.equal(new Set(envois.map((e) => e.tour)).size, envois.length, 'jamais deux dans la même tâche');
+    for (const { args } of envois) {
+      assert.equal(args.length, 8);
+      assert.equal(args[2], args[6], 'à l’échelle 1 : sinon Chrome enverrait une copie réduite');
+      assert.equal(args[3], args[7]);
+    }
+
+    layer.render(/** @type {any} */ (ctx), 1000, 500);
+    await attendre(400);
+    assert.equal(envois.length, attendus.length, 'au repos suivant, rien à renvoyer');
+    await layer.prefetch([]);
+  } finally {
+    clearInterval(horloge);
+    if (documentOriginal === undefined) delete (/** @type {any} */ (globalThis).document);
+    else /** @type {any} */ (globalThis).document = documentOriginal;
+    banc.restaurer();
+  }
+});
+
+test('Envoi à l’avance — pas davantage pendant un geste quand l’habillage demandé est en échec et que le précédent reste affiché', async () => {
+  const banc = bancOctets({
+    fetchRefuse: (url) => url.includes('absente'),
+    imageRefuse: (src) => src.includes('absente'),
+  });
+  const documentOriginal = /** @type {any} */ (globalThis).document;
+  let envois = 0;
+  recevoirEnvoi = () => envois++;
+  /** @type {any} */ (globalThis).document = documentLeurre();
+  try {
+    const layer = new BackgroundLayer({ imageFactory: banc.imageFactory, clock: () => 10_000 });
+    await layer.load('/envoi-habillage.webp', { contextKey: 'rdc' });
+    const ctx = ctxZoom(1);
+    layer.render(/** @type {any} */ (ctx), 1000, 500);
+    await banc.toutFiler();
+    assert.equal(envois, 0, 'envoi armé, pas encore parti');
+    await layer.load('/habillage-absent-absente.webp', { contextKey: 'rdc' }).catch(() => {});
+    assert.equal(layer.status, 'error');
+    for (let i = 0; i < 25; i++) {
+      layer.render(/** @type {any} */ (ctx), 1000, 500);
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    assert.ok(ctx.sources.length > 20, 'l’habillage précédent est bien resté affiché');
+    assert.equal(envois, 0);
+  } finally {
+    if (documentOriginal === undefined) delete (/** @type {any} */ (globalThis).document);
+    else /** @type {any} */ (globalThis).document = documentOriginal;
+    banc.restaurer();
+  }
+});
