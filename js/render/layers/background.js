@@ -84,6 +84,11 @@ const HALF_SCALE = PYRAMID_SCALES[2];
  */
 export const PYRAMID_RESIDENT_LIMIT = 4;
 
+/** Repos de la carte (aucune image dessinée) avant d'envoyer un niveau à la carte graphique. */
+const GPU_UPLOAD_REST_MS = 200;
+/** Côté de la toile des envois : en dessous de ~128 px, Chrome dessine sans la carte graphique. */
+const GPU_UPLOAD_CANVAS_PX = 256;
+
 /**
  * Sentinelles de `decodedAt`, et le choix de `-Infinity` n'est pas une coquetterie.
  *
@@ -195,6 +200,16 @@ let fallbackFrame = 0;
 let fallbackFrameOpen = false;
 /** Une pompe est déjà programmée pour la fin de la tâche en cours. */
 let pumpScheduled = false;
+/**
+ * Niveaux déjà tracés au moins une fois, donc déjà envoyés à la carte graphique (à l'écran, ou à
+ * l'avance par `sendNextLevelToGpu`).
+ * @type {WeakSet<ImageBitmap>}
+ */
+const levelsOnGpu = new WeakSet();
+/** @type {ReturnType<typeof setTimeout>|null} */
+let gpuTimer = null;
+/** Petite toile hors écran qui sert aux envois à l'avance. @type {HTMLCanvasElement|null} */
+let gpuCanvas = null;
 
 /**
  * Horodatage de l'image d'animation courante : `document.timeline.currentTime` est le même pour
@@ -741,6 +756,7 @@ function pumpPyramids() {
 /** Lance le décodage du prochain niveau, s'il y en a un et qu'aucun autre n'est en vol. */
 function runPump() {
   if (pyramidBusy) return;
+  scheduleGpuUpload();
   const job = nextPyramidJob();
   if (!job) return;
   const { entry, scale } = job;
@@ -776,6 +792,57 @@ function runPump() {
       pyramidBusy = false;
       pumpPyramids();
     });
+}
+
+/**
+ * Prochain niveau d'une image **affichée** jamais envoyé à la carte graphique, du plus petit au
+ * plus grand. Pas ceux des étages préchargés : ils prendraient de la mémoire graphique pour des
+ * étages que la table n'ouvrira peut-être pas. Un niveau affiché, lui, y serait de toute façon au
+ * premier zoom.
+ * @returns {ImageBitmap|null}
+ */
+function nextLevelForGpu() {
+  const shown = liveEntries().filter((e) => rankOf(e) === 2 && !e.maskOnly);
+  for (const scale of PYRAMID_SCALES) {
+    for (const entry of shown) {
+      const bitmap = entry.levels?.get(scale);
+      if (bitmap && !levelsOnGpu.has(bitmap)) return bitmap;
+    }
+  }
+  return null;
+}
+
+/**
+ * Programme l'envoi à l'avance du prochain niveau, **carte au repos** : chaque image dessinée
+ * repousse l'échéance.
+ *
+ * Décodé hors fil, un niveau n'est encore qu'en mémoire centrale : Chrome l'envoie à la carte
+ * graphique à son premier tracé, dans l'image d'animation. Relevé le 28/12/2026 (trace, PC) :
+ * 33 ms par image de 30 Mpx, donc 60 à 90 ms au premier zoom d'un étage à deux images.
+ */
+function scheduleGpuUpload() {
+  if (typeof document === 'undefined' || gpuTimer !== null || !nextLevelForGpu()) return;
+  gpuTimer = setTimeout(sendNextLevelToGpu, GPU_UPLOAD_REST_MS);
+}
+
+/** Envoie **un seul** niveau, puis reprogramme : jamais deux envois dans la même tâche. */
+function sendNextLevelToGpu() {
+  gpuTimer = null;
+  if (document.hidden) return;
+  const bitmap = nextLevelForGpu();
+  if (!bitmap) return;
+  if (!gpuCanvas) {
+    gpuCanvas = document.createElement('canvas');
+    gpuCanvas.width = GPU_UPLOAD_CANVAS_PX;
+    gpuCanvas.height = GPU_UPLOAD_CANVAS_PX;
+  }
+  const ctx = gpuCanvas.getContext('2d');
+  if (!ctx) return;
+  levelsOnGpu.add(bitmap);
+  // À l'échelle 1, et c'est voulu : réduite, Chrome enverrait une copie réduite, inutile au zoom.
+  const side = GPU_UPLOAD_CANVAS_PX;
+  ctx.drawImage(bitmap, 0, 0, side, side, 0, 0, side, side);
+  scheduleGpuUpload();
 }
 
 /**
@@ -1793,6 +1860,7 @@ export class BackgroundLayer {
     const bitmap = choice ? (entry.levels.get(choice.scale) ?? null) : null;
     if (bitmap) {
       ctx.drawImage(bitmap, rect.drawX, rect.drawY, rect.drawWidth, rect.drawHeight);
+      levelsOnGpu.add(bitmap);
       this._lastPaintedImage = bitmap;
       if (this.currentContextKey) {
         this.retainedContextKey = this.currentContextKey;
@@ -1844,6 +1912,7 @@ export class BackgroundLayer {
       const level = this._pyramidLevel(ctx, entry, drawWidth, sourceWidth);
       if (!level) return false;
       ctx.drawImage(level, drawX, drawY, drawWidth, drawHeight);
+      levelsOnGpu.add(level);
       this._lastPaintedImage = level;
       this._watch(entry);
       return true;
@@ -1910,6 +1979,9 @@ export class BackgroundLayer {
     this._lastPaintedImage = null;
     if (!ctx || width <= 0 || height <= 0) return;
     this._nextWatched = [];
+    // La carte bouge, quel que soit le chemin de tracé : l'envoi à l'avance attend le prochain repos.
+    if (gpuTimer !== null) clearTimeout(gpuTimer);
+    gpuTimer = null;
     this.renderedFrame = frameStamp();
     if (this.renderedFrame > latestFrame) latestFrame = this.renderedFrame;
 
