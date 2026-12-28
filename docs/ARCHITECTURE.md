@@ -411,6 +411,8 @@ rpg-map-display/                  racine du dépôt — les deux postes de déve
 │                                      mountStage.mjs, mountTransport.mjs → sondes chargées
 │                                      dans la page, typées comme le reste du dépôt
 └─ docs/
+    ├─ images/                    captures d'écran du README (vue joueurs, vue MJ), jamais
+    │                              publiées sur le site
     ├─ CAHIER-DES-CHARGES.md      spécification fonctionnelle (source de vérité du « quoi »)
     ├─ archive/                   documents terminés (chantiers, tranches, briefs, plans, passations) :
     │                              ils gardent le « pourquoi », ne décrivent plus l'état actuel
